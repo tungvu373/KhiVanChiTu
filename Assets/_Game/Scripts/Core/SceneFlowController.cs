@@ -113,16 +113,22 @@ namespace KhiVanChiTu.Remake
                 StartCoroutine(SwitchWorldSceneRoutine(target, ActStageDatabaseSO.GetActLabel(actIndex)));
         }
 
-        public void SwitchToArenaScene(string targetSceneName, string displayTitle)
+        public bool SwitchToArenaScene(string targetSceneName, string displayTitle, Action onFailed = null)
         {
-            if (string.IsNullOrEmpty(targetSceneName) || !IsInGame) return;
+            if (string.IsNullOrEmpty(targetSceneName) || !IsInGame || IsTransitioning)
+            {
+                onFailed?.Invoke();
+                return false;
+            }
             if (ActiveWorldSceneName == targetSceneName)
             {
+                RemakeVfxPool.Instance?.ClearTransientEffects();
+                RemakeLootOrbPool.Instance?.ClearAll();
                 RemakeArenaController.Instance?.ResetForStageChange();
-                return;
+                return true;
             }
-            if (!IsTransitioning)
-                StartCoroutine(SwitchWorldSceneRoutine(targetSceneName, displayTitle));
+            StartCoroutine(SwitchWorldSceneRoutine(targetSceneName, displayTitle, onFailed));
+            return true;
         }
 
         public void ReturnToCampaignWorld()
@@ -224,22 +230,44 @@ namespace KhiVanChiTu.Remake
             IsTransitioning = false;
         }
 
-        private IEnumerator SwitchWorldSceneRoutine(string nextWorldSceneName, string displayTitle)
+        private IEnumerator SwitchWorldSceneRoutine(string nextWorldSceneName, string displayTitle, Action onFailed = null)
         {
             IsTransitioning = true;
             IsInGame = false;
+            RemakeVfxPool.Instance?.ClearTransientEffects();
+            RemakeLootOrbPool.Instance?.ClearAll();
             string title = string.IsNullOrEmpty(displayTitle) ? nextWorldSceneName : displayTitle;
             OnLoadingOverlayChanged?.Invoke(true, 0.15f, $"Đang thu hồi đấu trường & chuyển tới {title}...");
 
-            if (!string.IsNullOrEmpty(ActiveWorldSceneName) && IsSceneLoaded(ActiveWorldSceneName))
+            string prevWorldScene = ActiveWorldSceneName;
+            if (!string.IsNullOrEmpty(prevWorldScene) && IsSceneLoaded(prevWorldScene))
             {
-                yield return SceneManager.UnloadSceneAsync(ActiveWorldSceneName);
+                yield return SceneManager.UnloadSceneAsync(prevWorldScene);
                 yield return Resources.UnloadUnusedAssets();
             }
 
             OnLoadingOverlayChanged?.Invoke(true, 0.45f, $"Đang dựng {title}...");
             yield return LoadSceneAdditiveAsync(nextWorldSceneName, p =>
                 OnLoadingOverlayChanged?.Invoke(true, 0.45f + p * 0.50f, $"Đang tải {title}..."));
+
+            if (!IsSceneLoaded(nextWorldSceneName))
+            {
+                Debug.LogError($"[SceneFlowController] Target arena scene '{nextWorldSceneName}' failed to load; rolling back.");
+                if (!string.IsNullOrEmpty(prevWorldScene) && !IsSceneLoaded(prevWorldScene))
+                    yield return LoadSceneAdditiveAsync(prevWorldScene, _ => { });
+                if (!string.IsNullOrEmpty(prevWorldScene) && IsSceneLoaded(prevWorldScene))
+                {
+                    ActiveWorldSceneName = prevWorldScene;
+                    SetActiveSceneByName(prevWorldScene);
+                    IsInGame = true;
+                    ApplyWorldAudioForScene(prevWorldScene);
+                }
+                OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
+                IsTransitioning = false;
+                onFailed?.Invoke();
+                yield break;
+            }
+
             ActiveWorldSceneName = nextWorldSceneName;
             SetActiveSceneByName(nextWorldSceneName);
 
@@ -256,6 +284,8 @@ namespace KhiVanChiTu.Remake
             IsTransitioning = true;
             SaveService.Save();
             IsInGame = false;
+            RemakeVfxPool.Instance?.ClearTransientEffects();
+            RemakeLootOrbPool.Instance?.ClearAll();
             OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang lưu Tu Vi & rời Đấu Trường...");
 
             yield return UnloadAllInstancesOfScene(UiOverlayScene);

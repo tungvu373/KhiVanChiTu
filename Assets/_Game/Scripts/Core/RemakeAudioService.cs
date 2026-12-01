@@ -639,6 +639,28 @@ namespace KhiVanChiTu.Remake
             PlaySfxOneShot(clip, 0.28f, Random.Range(0.92f, 1.08f));
         }
 
+        public void PlayCritPing()
+        {
+            if (_sfxMuted || Time.unscaledTime - _lastSwordSfxTime < 0.08f) return;
+            _lastSwordSfxTime = Time.unscaledTime;
+            AudioClip clip = AudioDropLoader.LoadSfx("sfx_sword_hit") ?? (audioBank != null ? audioBank.swordHitSfx : null);
+            if (clip != null) PlaySfxOneShot(clip, 0.34f, Random.Range(1.24f, 1.34f));
+        }
+
+        public void PlaySwordForgeCharge()
+        {
+            if (_sfxMuted) return;
+            AudioClip clip = AudioDropLoader.LoadSfx("sfx_sword_forge_charge") ?? (audioBank != null ? audioBank.swordMergeSfx : null);
+            if (clip != null) PlaySfxOneShot(clip, 0.32f, 0.88f);
+        }
+
+        public void PlayBossShieldExpire()
+        {
+            if (_sfxMuted) return;
+            AudioClip clip = audioBank != null ? audioBank.clickSfx : null;
+            if (clip != null) PlaySfxOneShot(clip, 0.42f, 0.62f);
+        }
+
         private void PlaySfxOneShot(AudioClip clip, float relativeVolume, float pitch)
         {
             if (_sfxMuted || clip == null) return;

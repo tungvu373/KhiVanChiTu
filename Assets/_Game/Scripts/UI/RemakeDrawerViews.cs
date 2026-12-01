@@ -31,6 +31,33 @@ namespace KhiVanChiTu.Remake
         private static readonly List<int> _fifaFodderBagIndices = new List<int>();
         private static int _swordBagTapMode = 0; // 0 = Them Phoi, 1 = Chon Chinh, 2 = Xuat Tran
 
+        public static Action OnRequestCloseDrawer;
+        public static Func<bool> IsRevealWaitActive;
+
+        public static void FocusRevealTarget(RemakeRevealRecord rec)
+        {
+            if (rec == null) return;
+            switch (rec.destination)
+            {
+                case RemakeRevealDestination.Alchemy:
+                    if (rec.targetIndex >= 0) _uiAlchemySelectedRealm = rec.targetIndex;
+                    break;
+                case RemakeRevealDestination.Equipment:
+                    if (!string.IsNullOrEmpty(rec.targetId)) _selectedGearUid = rec.targetId;
+                    if (rec.targetIndex >= 0) _selectedEquippedGearSlot = rec.targetIndex;
+                    break;
+                case RemakeRevealDestination.DaoVan:
+                    if (!string.IsNullOrEmpty(rec.targetId)) _selectedDaoVanId = rec.targetId;
+                    break;
+                case RemakeRevealDestination.Skills:
+                    if (rec.targetIndex >= 0) _selectedSkillSlot = rec.targetIndex;
+                    break;
+                case RemakeRevealDestination.Formation:
+                    if (rec.targetIndex >= 0) _selectedFormationIdx = rec.targetIndex;
+                    break;
+            }
+        }
+
         private static Label HeadingLabel(string text, float fontSize = 16.5f, Color? color = null, bool wrap = true)
         {
             var l = new Label(text)
@@ -326,52 +353,79 @@ namespace KhiVanChiTu.Remake
             hero.Add(new Label(rateSummary) { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 4 } });
 
             // ACTION BUTTONS
+            bool waitLocked = IsRevealWaitActive != null && IsRevealWaitActive();
+            bool isTutorialFirstForge = !save.tutorialCompleted && save.totalMerges == 0 && mainLevel == 1;
+            if (isTutorialFirstForge && _fifaFodderBagIndices.Count == 0 && save.swordInventoryLevels.Count > 0)
+            {
+                AutoFillFifaFodders(save, engine, mainLevel);
+                var tutFodders = new List<int>(_fifaFodderBagIndices.Count);
+                for (int i = 0; i < _fifaFodderBagIndices.Count; i++)
+                    tutFodders.Add(save.swordInventoryLevels[_fifaFodderBagIndices[i]]);
+                chance = engine.ComputeFifaSwordMergeChance(mainLevel, tutFodders, false, out fSumDisp, out bSumDisp);
+            }
+
             var actionRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.Center, marginTop = 7 } };
             var forgeBtn = new Button(() =>
             {
-                engine.TryMergeSwordFifa(_fifaMainFromEquipped, _fifaMainIndex, _fifaFodderBagIndices, _useForgeTalisman);
+                if (IsRevealWaitActive != null && IsRevealWaitActive()) return;
+                engine.TryMergeSwordFifa(_fifaMainFromEquipped, _fifaMainIndex, _fifaFodderBagIndices, !isTutorialFirstForge && _useForgeTalisman);
                 _fifaFodderBagIndices.Clear();
                 Refresh();
             })
             {
                 name = mainLevel == 1 ? "btn-sword-merge-1" : "btn-sword-merge-fifa",
-                text = _fifaFodderBagIndices.Count > 0 ? $"Rèn Hợp Nhất ({Mathf.RoundToInt(chance * 100)}%)" : "Rèn Hợp Nhất"
+                text = waitLocked
+                    ? "Đang luyện kiếm…"
+                    : isTutorialFirstForge
+                        ? "Rèn chắc chắn (100%)"
+                        : (_fifaFodderBagIndices.Count > 0 ? $"Rèn Hợp Nhất ({Mathf.RoundToInt(chance * 100)}%)" : "Rèn Hợp Nhất")
             };
             forgeBtn.AddToClassList("btn-primary");
-            forgeBtn.SetEnabled(mainLevel >= 1 && mainLevel < 10 && _fifaFodderBagIndices.Count > 0);
+            forgeBtn.SetEnabled(!waitLocked && mainLevel >= 1 && mainLevel < 10 && _fifaFodderBagIndices.Count > 0);
             forgeBtn.style.marginRight = 5; forgeBtn.style.marginBottom = 4;
             actionRow.Add(forgeBtn);
 
-            var autoFillBtn = new Button(() =>
+            if (!isTutorialFirstForge)
             {
-                AutoFillFifaFodders(save, engine, mainLevel);
-                Refresh();
-            })
-            { name = "btn-sword-autofill", text = "Tự Điền Phôi" };
-            autoFillBtn.AddToClassList("btn-secondary");
-            autoFillBtn.SetEnabled(mainLevel >= 1 && mainLevel < 10 && save.swordInventoryLevels.Count > 0);
-            autoFillBtn.style.marginRight = 4; autoFillBtn.style.marginBottom = 4;
-            actionRow.Add(autoFillBtn);
+                var autoFillBtn = new Button(() =>
+                {
+                    AutoFillFifaFodders(save, engine, mainLevel);
+                    Refresh();
+                })
+                { name = "btn-sword-autofill", text = "Tự Điền Phôi" };
+                autoFillBtn.AddToClassList("btn-secondary");
+                autoFillBtn.SetEnabled(!waitLocked && mainLevel >= 1 && mainLevel < 10 && save.swordInventoryLevels.Count > 0);
+                autoFillBtn.style.marginRight = 4; autoFillBtn.style.marginBottom = 4;
+                actionRow.Add(autoFillBtn);
 
-            var clearBtn = new Button(() => { _fifaFodderBagIndices.Clear(); Refresh(); }) { text = "Xóa Ô" };
-            clearBtn.AddToClassList("btn-compact");
-            clearBtn.SetEnabled(_fifaFodderBagIndices.Count > 0);
-            clearBtn.style.marginRight = 4; clearBtn.style.marginBottom = 4;
-            actionRow.Add(clearBtn);
+                var clearBtn = new Button(() => { _fifaFodderBagIndices.Clear(); Refresh(); }) { text = "Xóa Ô" };
+                clearBtn.AddToClassList("btn-compact");
+                clearBtn.SetEnabled(!waitLocked && _fifaFodderBagIndices.Count > 0);
+                clearBtn.style.marginRight = 4; clearBtn.style.marginBottom = 4;
+                actionRow.Add(clearBtn);
 
-            var taliBtn = new Button(() => { _useForgeTalisman = !_useForgeTalisman; Refresh(); })
-            {
-                text = _useForgeTalisman ? $"Phù +10%: BẬT ({save.forgeTalismanCount})" : $"Phù +10% ({save.forgeTalismanCount})"
-            };
-            taliBtn.AddToClassList("btn-compact");
-            if (_useForgeTalisman) taliBtn.AddToClassList("selected");
-            taliBtn.style.marginRight = 4; taliBtn.style.marginBottom = 4;
-            actionRow.Add(taliBtn);
+                var taliBtn = new Button(() => { _useForgeTalisman = !_useForgeTalisman; Refresh(); })
+                {
+                    text = _useForgeTalisman ? $"Phù +10%: BẬT ({save.forgeTalismanCount})" : $"Phù +10% ({save.forgeTalismanCount})"
+                };
+                taliBtn.AddToClassList("btn-compact");
+                if (_useForgeTalisman) taliBtn.AddToClassList("selected");
+                taliBtn.SetEnabled(!waitLocked);
+                taliBtn.style.marginRight = 4; taliBtn.style.marginBottom = 4;
+                actionRow.Add(taliBtn);
 
-            var quickBtn = new Button(() => { engine.TryQuickMergeSwords(3); _fifaFodderBagIndices.Clear(); Refresh(); }) { text = "Ghép Nhanh Lv.1–3" };
-            quickBtn.AddToClassList("btn-compact");
-            quickBtn.style.marginBottom = 4;
-            actionRow.Add(quickBtn);
+                var quickBtn = new Button(() =>
+                {
+                    if (IsRevealWaitActive != null && IsRevealWaitActive()) return;
+                    engine.TryQuickMergeSwords(3);
+                    _fifaFodderBagIndices.Clear();
+                    Refresh();
+                }) { text = "Ghép Nhanh Lv.1–3" };
+                quickBtn.AddToClassList("btn-compact");
+                quickBtn.SetEnabled(!waitLocked);
+                quickBtn.style.marginBottom = 4;
+                actionRow.Add(quickBtn);
+            }
 
             CreatePcSplit(body, out var swLeft, out var swRight);
             hero.Add(actionRow);
@@ -2637,6 +2691,7 @@ namespace KhiVanChiTu.Remake
             AddChoiceRow(cardGfx, "Mật độ VFX:", new[] { "Tối giản", "Đầy đủ" }, (int)g.vfxDensity, idx => svc?.SetVfxDensity((RemakeVfxDensity)idx));
             AddChoiceRow(cardGfx, "Giới hạn FPS:", new[] { "30 FPS", "60 FPS" }, g.targetFps <= 35 ? 0 : 1, idx => svc?.SetTargetFps(idx == 0 ? 30 : 60));
             AddChoiceRow(cardGfx, "Hiện bộ đếm FPS:", new[] { "Tắt", "Bật" }, g.showFpsCounter ? 1 : 0, idx => svc?.SetShowFpsCounter(idx == 1));
+            AddChoiceRow(cardGfx, "Giảm chớp sáng:", new[] { "Tắt", "Bật" }, g.reduceFlash ? 1 : 0, idx => svc?.SetReduceFlash(idx == 1));
 
             string gpuName = string.IsNullOrEmpty(SystemInfo.graphicsDeviceName) ? "Không rõ" : SystemInfo.graphicsDeviceName;
             cardGfx.Add(new Label($"Trình kết xuất GPU: {gpuName}")
@@ -2934,7 +2989,7 @@ namespace KhiVanChiTu.Remake
             salBtn.SetEnabled(towerOpen && save.demonTowerHighestFloor > 0);
             salBtn.style.marginRight = 6;
             tBtns.Add(salBtn);
-            var enterTowerBtn = new Button(() => engine.TryStartDemonTowerFloor(nextFloor)) { text = $"Khiêu Chiến Tầng {nextFloor}" };
+            var enterTowerBtn = new Button(() => { if (engine.TryStartDemonTowerFloor(nextFloor)) OnRequestCloseDrawer?.Invoke(); }) { text = $"Khiêu Chiến Tầng {nextFloor}" };
             enterTowerBtn.AddToClassList("btn-primary");
             enterTowerBtn.SetEnabled(towerOpen);
             tBtns.Add(enterTowerBtn);
@@ -2990,15 +3045,92 @@ namespace KhiVanChiTu.Remake
             }
             realmCard.Add(tierRow);
 
+            // 3 Distinctive Secret Realm Pre-Entry Choices (Section 5)
+            var realmOptionBox = new VisualElement
+            {
+                style =
+                {
+                    marginTop = 6, paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8,
+                    backgroundColor = new Color(0.95f, 0.98f, 0.96f, 0.92f)
+                }
+            };
+            SetBorderAndRadius(realmOptionBox, new Color(0.18f, 0.56f, 0.44f, 0.42f), 1f, 8f);
+            if (kind == RemakeSecretRealmKind.SwordTomb)
+            {
+                realmOptionBox.Add(new Label("Cổ Kiếm Mục Tiêu (nhấn chọn 1 trong 2 thanh trước khi vào):")
+                {
+                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
+                });
+                var cRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                var c0 = new Button(() => { save.secretSwordCoffinIndex = 0; SaveService.Save(); Refresh(); })
+                {
+                    text = $"Thanh Phong Cổ Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier, 1, 5)} · Hộ Mộ Nhanh"
+                };
+                c0.AddToClassList("btn-compact");
+                if (save.secretSwordCoffinIndex == 0) c0.AddToClassList("selected");
+                c0.style.flexGrow = 1; c0.style.marginRight = 5; c0.style.fontSize = 10.5f; c0.style.whiteSpace = WhiteSpace.Normal;
+                cRow.Add(c0);
+
+                var c1 = new Button(() => { save.secretSwordCoffinIndex = 1; SaveService.Save(); Refresh(); })
+                {
+                    text = $"Huyền Thiết Trọng Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier + 1, 1, 6)} · Hộ Mộ Giáp Dày"
+                };
+                c1.AddToClassList("btn-compact");
+                if (save.secretSwordCoffinIndex == 1) c1.AddToClassList("selected");
+                c1.style.flexGrow = 1; c1.style.fontSize = 10.5f; c1.style.whiteSpace = WhiteSpace.Normal;
+                cRow.Add(c1);
+                realmOptionBox.Add(cRow);
+            }
+            else if (kind == RemakeSecretRealmKind.HerbGarden)
+            {
+                realmOptionBox.Add(new Label("Chế Độ Thu Hoạch (Chạm vào yêu thú mang dấu lá để ưu tiên tiêu diệt):")
+                {
+                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
+                });
+                var hRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                var h0 = new Button(() => { save.secretHerbGuardMode = 0; SaveService.Save(); Refresh(); }) { text = "Thu Hoạch Thường\n(Tự động an toàn)" };
+                h0.AddToClassList("btn-compact");
+                if (save.secretHerbGuardMode == 0) h0.AddToClassList("selected");
+                h0.style.flexGrow = 1; h0.style.marginRight = 5; h0.style.fontSize = 10.5f; h0.style.whiteSpace = WhiteSpace.Normal;
+                hRow.Add(h0);
+
+                var h1 = new Button(() => { save.secretHerbGuardMode = 1; SaveService.Save(); Refresh(); }) { text = "Bảo Hộ Linh Chi\n(+25%–75% Thảo Dược)" };
+                h1.AddToClassList("btn-compact");
+                if (save.secretHerbGuardMode == 1) h1.AddToClassList("selected");
+                h1.style.flexGrow = 1; h1.style.fontSize = 10.5f; h1.style.whiteSpace = WhiteSpace.Normal;
+                hRow.Add(h1);
+                realmOptionBox.Add(hRow);
+            }
+            else
+            {
+                realmOptionBox.Add(new Label("Quyết Định Cuối Đợt 2 (Đào sâu gặp Tinh Anh Đợt 3, thưởng thêm Quặng & Đá Tẩy):")
+                {
+                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
+                });
+                var oRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+                string[] oLabels = { "Hỏi Cuối Đợt 2", "Tự Mang Ra", "Tự Đào Sâu" };
+                for (int oi = 0; oi < 3; oi++)
+                {
+                    int capOi = oi;
+                    var ob = new Button(() => { save.secretOreWave2AutoChoice = capOi; SaveService.Save(); Refresh(); }) { text = oLabels[oi] };
+                    ob.AddToClassList("btn-compact");
+                    if (save.secretOreWave2AutoChoice == oi) ob.AddToClassList("selected");
+                    ob.style.flexGrow = 1; ob.style.marginRight = oi < 2 ? 4 : 0; ob.style.fontSize = 10.5f;
+                    oRow.Add(ob);
+                }
+                realmOptionBox.Add(oRow);
+            }
+            realmCard.Add(realmOptionBox);
+
             var rBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd, marginTop = 7 } };
             var sweepBtn = new Button(() => { engine.TrySweepSecretRealm(kind, _uiSecretRealmTier); Refresh(); }) { text = "Càn Quét Nhanh" };
             sweepBtn.AddToClassList("btn-secondary");
             sweepBtn.SetEnabled(realmOpen && save.secretRealmDailyRemaining > 0 && clearedTier >= _uiSecretRealmTier);
             sweepBtn.style.marginRight = 6;
             rBtns.Add(sweepBtn);
-            var enterBtn = new Button(() => engine.TryEnterSecretRealm(kind, _uiSecretRealmTier)) { text = "Vào Bí Cảnh" };
+            var enterBtn = new Button(() => { if (engine.TryEnterSecretRealm(kind, _uiSecretRealmTier)) OnRequestCloseDrawer?.Invoke(); }) { text = "Vào Bí Cảnh" };
             enterBtn.AddToClassList("btn-primary");
-            enterBtn.SetEnabled(realmOpen && save.secretRealmDailyRemaining > 0);
+            enterBtn.SetEnabled(realmOpen && save.secretRealmDailyRemaining > 0 && engine.ActiveArenaMode == RemakeArenaMode.Campaign);
             rBtns.Add(enterBtn);
             realmCard.Add(rBtns);
             body.Add(realmCard);

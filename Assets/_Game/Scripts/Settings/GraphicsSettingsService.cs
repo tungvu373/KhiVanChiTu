@@ -65,6 +65,7 @@ namespace KhiVanChiTu.Remake
 
         public RemakeGraphicsSettingsData Settings => SaveService.Current.graphics;
         public bool UseFakeBlobShadows => Settings.shadowMode == RemakeShadowMode.Off;
+        public bool ReduceFlash => Settings.reduceFlash;
         public float VfxEmitScale => Settings.vfxDensity == RemakeVfxDensity.Minimal ? 0.40f : 1.00f;
         public float CurrentRenderScale => RenderScaleValues[Mathf.Clamp(Settings.renderScaleIndex, 0, 2)];
 
@@ -145,6 +146,14 @@ namespace KhiVanChiTu.Remake
             Settings.afkDimMode = enabled;
             SaveService.Save();
             ApplyFromSave();
+        }
+
+        public void SetReduceFlash(bool enabled)
+        {
+            if (Settings.reduceFlash == enabled) return;
+            Settings.reduceFlash = enabled;
+            SaveService.Save();
+            OnGraphicsChanged?.Invoke();
         }
 
         public void SetAudioEnabled(bool sound, bool music)

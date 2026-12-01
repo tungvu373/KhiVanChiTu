@@ -560,3 +560,55 @@ MonoBehaviour:
     key: Map/prop_crystal_vein
     displayName: "C\u1EE5m tinh th\u1EC3 Tinh Thi\u1EBFt \u0110\u1ED9ng"
     isMilestone1Priority: 0
+  - code: J1
+    key: HUD/panel_reveal_success_9slice
+    displayName: "Khung Panel K\u1EBFt Qu\u1EA3 Th\xE0nh C\xF4ng"
+    isMilestone1Priority: 0
+  - code: J2
+    key: HUD/panel_reveal_fail_9slice
+    displayName: "Khung Panel K\u1EBFt Qu\u1EA3 Th\u1EA5t B\u1EA1i"
+    isMilestone1Priority: 0
+  - code: J3
+    key: HUD/reveal_pedestal_halo
+    displayName: "V\u1EA7ng H\xE0o Quang B\u1EC7 Th\xE0nh Ph\u1EA9m"
+    isMilestone1Priority: 0
+  - code: J4
+    key: HUD/reveal_badge_first_own_9slice
+    displayName: "Nh\xE3n L\u1EA7n \u0110\u1EA7u S\u1EDF H\u1EEFu"
+    isMilestone1Priority: 0
+  - code: J5
+    key: HUD/reveal_seal_pact
+    displayName: "\u1EA4n Kh\u1EBF \u01AF\u1EDBc / Ph\xF9 \u1EA4n \u0110\xF3ng D\u1EA5u"
+    isMilestone1Priority: 0
+  - code: J6
+    key: HUD/hud_pending_reward_pill
+    displayName: "Bi\u1EC3u T\u01B0\u1EE3ng Th\u1EBB Ch\u1EDD T\u1ED5ng K\u1EBFt HUD"
+    isMilestone1Priority: 0
+  - code: J7
+    key: Stages/panel_boss_clear_choice
+    displayName: "Banner L\u1EF1a Ch\u1ECDn Sau H\u1EA1 Boss X-10"
+    isMilestone1Priority: 0
+  - code: J8
+    key: Stages/secret_herb_guard_card
+    displayName: "Th\u1EBB B\u1EA3o H\u1ED9 Linh Chi (B\xE1ch Th\u1EA3o Vi\xEAn)"
+    isMilestone1Priority: 0
+  - code: J9
+    key: Stages/secret_sword_coffin_card
+    displayName: "Th\u1EBB \u0110\xE1nh Th\u1EE9c C\u1ED5 Ki\u1EBFm (Ki\u1EBFm M\u1ED9 C\u1ED5)"
+    isMilestone1Priority: 0
+  - code: J10
+    key: Stages/secret_ore_deep_card
+    displayName: "Th\u1EBB \u0110\xE0o S\xE2u (Tinh Thi\u1EBFt \u0110\u1ED9ng)"
+    isMilestone1Priority: 0
+  - code: J11
+    key: VFX/vfx_sparkle_4point_star
+    displayName: "Sprite L\xF3e B\u1ED1n C\xE1nh"
+    isMilestone1Priority: 0
+  - code: J12
+    key: VFX/vfx_sword_slash_streak
+    displayName: "Sprite V\u1EC7t \xC1nh Th\xE9p L\u01B0\u1EE1i Ki\u1EBFm"
+    isMilestone1Priority: 0
+  - code: J13
+    key: VFX/vfx_jade_shield_shard
+    displayName: "Sprite M\u1EA3nh Ng\u1ECDc H\u1ED9 Th\u1EC3 Boss"
+    isMilestone1Priority: 0

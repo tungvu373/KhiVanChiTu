@@ -196,8 +196,41 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance?.ReloadFromActiveProfile();
                 GameplayEngine.Instance?.CreateOrSelectCharacter(chosen, _draftGender);
                 RemakeOnlineService.Instance?.SwitchAccountProfile();
-                SceneFlowController.Instance?.EnterWorldAct1();
+                ShowCharacterCreatedReveal(chosen, _draftGender);
             }
+        }
+
+        private void ShowCharacterCreatedReveal(string daoName, RemakeCharacterGender gender)
+        {
+            var root = uiDocument != null ? uiDocument.rootVisualElement : null;
+            if (root == null)
+            {
+                SceneFlowController.Instance?.EnterWorldAct1();
+                return;
+            }
+            var overlay = new RemakeRevealOverlay(
+                root,
+                _ => SceneFlowController.Instance?.EnterWorldAct1(),
+                () => SceneFlowController.Instance?.EnterWorldAct1(),
+                null,
+                null);
+            overlay.EnqueueReveal(new RemakeRevealRecord
+            {
+                category = RemakeRevealCategory.CharacterCreated,
+                isSuccess = true,
+                isFirstOwned = true,
+                skipWaitPhase = true,
+                headerTitle = "Khai Đạo Thành Công",
+                itemTitle = daoName,
+                qualityBadge = CultivationTable.GetGenderLabel(gender),
+                codexIconKey = CultivationTable.GetPortraitCodexKey(gender),
+                reusedIconKey = "CharacterPortrait",
+                changeLinePrimary = "Luyện Khí Tầng 1 · Phi Kiếm Cấp 1 đã sẵn sàng",
+                changeLineSecondary = "Bước vào Đồng Cỏ Thanh Vân, hạ 5 yêu thú để rèn kiếm đầu tiên.",
+                primaryActionLabel = "Nhập đạo",
+                closeLabel = "Nhập đạo",
+                destination = RemakeRevealDestination.HudCombat
+            });
         }
 
         public void RefreshAll()

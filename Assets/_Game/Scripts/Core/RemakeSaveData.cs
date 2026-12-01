@@ -14,6 +14,7 @@ namespace KhiVanChiTu.Remake
         public int targetFps = 60; // 30 or 60
         public bool showFpsCounter = true;
         public bool afkDimMode = false;
+        public bool reduceFlash = false;
         public bool soundEnabled = true;
         public bool musicEnabled = true;
         [Range(0f, 1f)] public float masterVolume = 1.0f;
@@ -163,6 +164,10 @@ namespace KhiVanChiTu.Remake
         public int secretRealmDailyRemaining = 3;
         public long lastSecretRealmResetDayUtc = 0;
         public int[] secretRealmClearedTier = new int[3];
+        public int secretHerbGuardMode = 0;       // 0 = Thu hoach thuong, 1 = Bao ho Linh Chi
+        public int secretSwordCoffinIndex = 0;    // 0 = Co Kiem #1, 1 = Co Kiem #2
+        public int secretOreWave2AutoChoice = 0;  // 0 = Hoi moi luot, 1 = Tu mang ra, 2 = Tu dao sau
+        public int bossFirstClearChoiceShownMask = 0;
         public long tuViDoubleBuffEndUtcTicks = 0;
         public int kyNgoClaimedCount = 0;
 

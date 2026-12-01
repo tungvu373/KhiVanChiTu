@@ -172,6 +172,21 @@ namespace KhiVanChiTu.Remake.Editor
             }
         }
 
+                [MenuItem("KhiVan/Remake/Create Visual Tuning Asset")]
+        public static RemakeVisualTuningSO CreateOrUpdateVisualTuningAsset()
+        {
+            string path = ResourcesRoot + "/RemakeVisualTuning.asset";
+            var tuning = AssetDatabase.LoadAssetAtPath<RemakeVisualTuningSO>(path);
+            if (tuning == null)
+            {
+                tuning = ScriptableObject.CreateInstance<RemakeVisualTuningSO>();
+                AssetDatabase.CreateAsset(tuning, path);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[RemakeM1Builder] Created " + path);
+            }
+            return tuning;
+        }
+
         private static RemakeAudioBankSO CreateOrUpdateAudioBank()
         {
             string path = ResourcesRoot + "/RemakeAudioBank.asset";

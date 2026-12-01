@@ -11,8 +11,31 @@ namespace KhiVanChiTu.Remake
 
         public event Action<Vector3, double, bool> OnDamagePopupRequested;
 
+        public enum VfxVisualPriority
+        {
+            Ambient = 0,
+            NormalHit = 1,
+            Crit = 2,
+            RareOrForge = 3,
+            MajorEvent = 4
+        }
+
+        private struct HitCoalesceEntry
+        {
+            public int cellX;
+            public int cellZ;
+            public float lastTime;
+            public int mergedCount;
+        }
+
+        private readonly HitCoalesceEntry[] _hitCoalesce = new HitCoalesceEntry[8];
+        private int _hitCoalesceCursor;
+        private VfxVisualPriority _dominantPriority;
+        private float _dominantUntilTime;
+
         private ParticleSystem _hitSparks;
         private ParticleSystem _critBurst;
+        private ParticleSystem _critStarFlash;
         private ParticleSystem _deathDissolve;
         private ParticleSystem _shockwaveRing;
         private LineRenderer[] _boltPool;
@@ -29,6 +52,7 @@ namespace KhiVanChiTu.Remake
         private RemakeTribulationVfx _tribulationVfx;
 
         private Material _sparkMat;
+        private Material _critStarMat;
         private Material _wispMat;
         private Material _ringMat;
         private Material _boltMat;
@@ -37,6 +61,7 @@ namespace KhiVanChiTu.Remake
         private Material _wanJianMat;
         private Texture2D _glowTex;
         private Texture2D _streakTex;
+        private Texture2D _star4Tex;
         private Texture2D _bladeRainTex;
         private Texture2D _ringTex;
 
@@ -61,6 +86,7 @@ namespace KhiVanChiTu.Remake
         {
             if (_hitStopToken > 0 && Time.timeScale != 1f) Time.timeScale = 1f;
             if (_sparkMat != null) Destroy(_sparkMat);
+            if (_critStarMat != null) Destroy(_critStarMat);
             if (_wispMat != null) Destroy(_wispMat);
             if (_ringMat != null) Destroy(_ringMat);
             if (_boltMat != null) Destroy(_boltMat);
@@ -69,9 +95,94 @@ namespace KhiVanChiTu.Remake
             if (_wanJianMat != null) Destroy(_wanJianMat);
             if (_glowTex != null) Destroy(_glowTex);
             if (_streakTex != null) Destroy(_streakTex);
+            if (_star4Tex != null) Destroy(_star4Tex);
             if (_bladeRainTex != null) Destroy(_bladeRainTex);
             if (_ringTex != null) Destroy(_ringTex);
             if (Instance == this) Instance = null;
+        }
+
+        public void ClearTransientEffects()
+        {
+            if (_hitStopToken > 0)
+            {
+                _hitStopToken++;
+                Time.timeScale = 1f;
+            }
+            _dominantPriority = VfxVisualPriority.Ambient;
+            _dominantUntilTime = 0f;
+            for (int i = 0; i < _hitCoalesce.Length; i++) _hitCoalesce[i] = default;
+
+            if (_hitSparks != null) _hitSparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_critBurst != null) _critBurst.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_critStarFlash != null) _critStarFlash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_deathDissolve != null) _deathDissolve.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_shockwaveRing != null) _shockwaveRing.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (_wanJianRainPs != null) _wanJianRainPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            if (_boltPool != null)
+            {
+                for (int i = 0; i < _boltPool.Length; i++)
+                {
+                    _boltTimers[i] = 0f;
+                    if (_boltPool[i] != null) _boltPool[i].enabled = false;
+                }
+            }
+            _yinYangTimer = 0f;
+            if (_yinYangDisc != null) _yinYangDisc.SetActive(false);
+            _palmTimer = 0f;
+            if (_palmStrikeDisc != null) _palmStrikeDisc.SetActive(false);
+        }
+
+        private bool TryClaimDominantFlash(VfxVisualPriority priority, float duration)
+        {
+            float now = Time.unscaledTime;
+            if (now < _dominantUntilTime && priority < _dominantPriority)
+                return false;
+            _dominantPriority = priority;
+            _dominantUntilTime = now + Mathf.Max(0.08f, duration);
+            return true;
+        }
+
+        public void SpawnTutorialEmbryoRing(Vector3 worldPos)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.RareOrForge, 0.55f);
+            if (_shockwaveRing != null)
+            {
+                var main = _shockwaveRing.main;
+                main.startColor = new Color(0.55f, 0.96f, 0.82f, 0.72f);
+                _shockwaveRing.transform.position = new Vector3(worldPos.x, 0.14f, worldPos.z);
+                _shockwaveRing.Emit(1);
+            }
+            if (_critStarFlash != null && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
+            {
+                _critStarFlash.transform.position = worldPos + Vector3.up * 0.55f;
+                _critStarFlash.Emit(1);
+            }
+        }
+
+        public void SpawnBossShieldBurst(Vector3 pos, bool shattered)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 0.50f);
+            bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+            if (_shockwaveRing != null)
+            {
+                var main = _shockwaveRing.main;
+                main.startColor = shattered
+                    ? new Color(1.0f, 0.86f, 0.34f, reduceFlash ? 0.38f : 0.70f)
+                    : new Color(0.45f, 0.72f, 0.68f, 0.40f);
+                _shockwaveRing.transform.position = new Vector3(pos.x, 0.22f, pos.z);
+                _shockwaveRing.Emit(1);
+            }
+            if (shattered && _critStarFlash != null && !reduceFlash)
+            {
+                _critStarFlash.transform.position = pos + Vector3.up * 0.95f;
+                _critStarFlash.Emit(2);
+            }
+            if (_deathDissolve != null)
+            {
+                _deathDissolve.transform.position = pos + Vector3.up * 0.75f;
+                _deathDissolve.Emit(shattered ? 10 : 5);
+            }
         }
 
         private void Update()
@@ -153,25 +264,56 @@ namespace KhiVanChiTu.Remake
             OnDamagePopupRequested?.Invoke(worldPos, amount, isCrit);
         }
 
-        public void SpawnSwordHit(Vector3 pos, bool isCrit)
+        public void SpawnSwordHit(Vector3 pos, bool isCrit) => SpawnSwordHit(pos, isCrit, null);
+
+        public void SpawnSwordHit(Vector3 pos, bool isCrit, Vector3? hitDir)
         {
+            var tuning = RemakeVisualTuningSO.Active;
+            float now = Time.unscaledTime;
+            float mergeWin = tuning != null ? tuning.multiSwordCoalesceWindowSec : 0.10f;
+            int cx = Mathf.RoundToInt(pos.x / 0.75f);
+            int cz = Mathf.RoundToInt(pos.z / 0.75f);
+
+            // Merge rapid multi-sword hits on the same target zone within ~0.10s window
+            for (int i = 0; i < _hitCoalesce.Length; i++)
+            {
+                if (_hitCoalesce[i].cellX == cx && _hitCoalesce[i].cellZ == cz && (now - _hitCoalesce[i].lastTime) <= mergeWin)
+                {
+                    _hitCoalesce[i].mergedCount++;
+                    if (!isCrit || _hitCoalesce[i].mergedCount > 2) return;
+                    break;
+                }
+            }
+            _hitCoalesce[_hitCoalesceCursor] = new HitCoalesceEntry { cellX = cx, cellZ = cz, lastTime = now, mergedCount = 1 };
+            _hitCoalesceCursor = (_hitCoalesceCursor + 1) % _hitCoalesce.Length;
+
             float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
+            bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+
+            int minSparks = tuning != null ? tuning.normalHitStreakMin : 2;
+            int maxSparks = tuning != null ? tuning.normalHitStreakMax : 4;
+            int count = Mathf.Clamp(Mathf.RoundToInt(UnityEngine.Random.Range(minSparks, maxSparks + 1) * scale), 2, 5);
+
             if (isCrit && _critBurst != null)
             {
+                bool dominant = TryClaimDominantFlash(VfxVisualPriority.Crit, 0.16f);
                 _critBurst.transform.position = pos;
-                _critBurst.Emit(Mathf.Max(3, Mathf.RoundToInt(9 * scale)));
-                if (_shockwaveRing != null)
+                if (hitDir.HasValue && hitDir.Value.sqrMagnitude > 0.001f)
+                    _critBurst.transform.rotation = Quaternion.LookRotation(hitDir.Value.normalized, Vector3.up);
+                _critBurst.Emit(Mathf.Max(2, Mathf.RoundToInt((dominant ? 5 : 3) * scale)));
+
+                if (_critStarFlash != null && dominant && !reduceFlash)
                 {
-                    var main = _shockwaveRing.main;
-                    main.startColor = new Color(1f, 0.88f, 0.42f, 0.55f);
-                    _shockwaveRing.transform.position = pos + Vector3.up * 0.05f;
-                    _shockwaveRing.Emit(1);
+                    _critStarFlash.transform.position = pos + Vector3.up * 0.08f;
+                    _critStarFlash.Emit(1);
                 }
             }
             else if (_hitSparks != null)
             {
                 _hitSparks.transform.position = pos;
-                _hitSparks.Emit(Mathf.Max(2, Mathf.RoundToInt(5 * scale)));
+                if (hitDir.HasValue && hitDir.Value.sqrMagnitude > 0.001f)
+                    _hitSparks.transform.rotation = Quaternion.LookRotation(hitDir.Value.normalized, Vector3.up);
+                _hitSparks.Emit(count);
             }
         }
 
@@ -363,18 +505,27 @@ namespace KhiVanChiTu.Remake
         {
             _glowTex = CreateRadialGlowTexture(64);
             _streakTex = CreateSpindleStreakTexture(128, 32);
+            _star4Tex = CreateFourPointStarTexture(64);
             _bladeRainTex = CreatePhantomBladeTexture(128, 32);
             _ringTex = CreateShockwaveRingTexture(96);
 
+            Texture2D streakArt = CodexArtLoader.LoadCodexTexture("VFX/vfx_sword_slash_streak") ?? _streakTex;
+            Texture2D star4Art = CodexArtLoader.LoadCodexTexture("VFX/vfx_sparkle_4point_star") ?? _star4Tex;
+
             Shader particleShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-            _sparkMat = CreateTransparentParticleMat(particleShader, _streakTex, new Color(1f, 0.94f, 0.65f, 1f), true);
+            _sparkMat = CreateTransparentParticleMat(particleShader, streakArt, new Color(0.88f, 0.96f, 1.0f, 1f), true);
+            _critStarMat = CreateTransparentParticleMat(particleShader, star4Art, new Color(1.0f, 0.84f, 0.34f, 1f), true);
             _wispMat = CreateTransparentParticleMat(particleShader, _glowTex, new Color(0.75f, 1.0f, 0.90f, 0.92f), true);
             _ringMat = CreateTransparentParticleMat(particleShader, _ringTex, new Color(0.98f, 0.88f, 0.42f, 0.65f), true);
             _boltMat = CreateTransparentParticleMat(particleShader, _streakTex, new Color(0.88f, 0.97f, 1.0f, 1f), true);
 
-            // Stretched Sword-Qi needle slashes instead of round/square blobs!
-            _hitSparks = CreateStreakBurstSystem("VFX_HitSparks", _sparkMat, new Color(0.78f, 0.98f, 0.90f, 1f), 0.22f, 4.2f, 7.8f, 0.08f, 0.14f, 2.6f);
-            _critBurst = CreateStreakBurstSystem("VFX_CritBurst", _sparkMat, new Color(1f, 0.78f, 0.26f, 1f), 0.28f, 5.2f, 9.5f, 0.11f, 0.18f, 3.4f);
+            var tuning = RemakeVisualTuningSO.Active;
+            float hitLife = tuning != null ? (tuning.normalHitLifeMin + tuning.normalHitLifeMax) * 0.5f : 0.15f;
+
+            // Cold steel-silver blade sparks (0.12-0.18s) biased along sword direction + amber crit burst & 4-point star
+            _hitSparks = CreateStreakBurstSystem("VFX_HitSparks", _sparkMat, new Color(0.82f, 0.94f, 1.0f, 1f), hitLife, 3.8f, 6.8f, 0.06f, 0.11f, 2.8f);
+            _critBurst = CreateStreakBurstSystem("VFX_CritBurst", _sparkMat, new Color(1f, 0.78f, 0.26f, 1f), 0.22f, 4.8f, 8.6f, 0.09f, 0.15f, 3.2f);
+            _critStarFlash = CreateFourPointStarSystem("VFX_CritStarFlash", _critStarMat, tuning != null ? tuning.critStarFlashLife : 0.24f);
 
             // Ascending ethereal Spirit Wisps on death/dissolve (zero flat rings or squares!)
             _deathDissolve = CreateSpiritWispSystem("VFX_DeathDissolve", _wispMat, new Color(0.58f, 0.98f, 0.84f, 0.90f));
@@ -476,6 +627,74 @@ namespace KhiVanChiTu.Remake
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
             return ps;
+        }
+
+        private ParticleSystem CreateFourPointStarSystem(string goName, Material mat, float life)
+        {
+            var go = new GameObject(goName);
+            go.transform.SetParent(transform, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.startLifetime = Mathf.Clamp(life, 0.14f, 0.40f);
+            main.startSpeed = 0f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.42f, 0.62f);
+            main.startColor = new Color(1.0f, 0.86f, 0.34f, 0.96f);
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var em = ps.emission;
+            em.enabled = false;
+            var sh = ps.shape;
+            sh.enabled = false;
+
+            var sz = ps.sizeOverLifetime;
+            sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.30f),
+                new Keyframe(0.22f, 1.15f),
+                new Keyframe(1f, 0.15f)));
+
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(new Color(1f, 0.98f, 0.82f), 0f), new GradientColorKey(new Color(1f, 0.78f, 0.24f), 1f) },
+                new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0.90f, 0.28f), new GradientAlphaKey(0f, 1f) });
+            col.color = grad;
+
+            var r = ps.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = mat;
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return ps;
+        }
+
+        private static Texture2D CreateFourPointStarTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Abs((x - half) / half);
+                    float dy = Mathf.Abs((y - half) / half);
+                    float hSpike = Mathf.Exp(-dy * 12f) * Mathf.Clamp01(1f - dx);
+                    float vSpike = Mathf.Exp(-dx * 12f) * Mathf.Clamp01(1f - dy);
+                    float core = Mathf.Exp(-(dx * dx + dy * dy) * 14f);
+                    float a = Mathf.Clamp01(Mathf.Max(core, Mathf.Max(hSpike, vSpike)));
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
         }
 
         private ParticleSystem CreateSpiritWispSystem(string goName, Material mat, Color tint)

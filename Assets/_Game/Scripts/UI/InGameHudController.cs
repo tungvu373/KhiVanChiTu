@@ -211,6 +211,14 @@ namespace KhiVanChiTu.Remake
         private int _lastRespawnDeci = -1;
         private int _lastBrewDeci = -1;
         private VisualElement _cachedAlchemyBrewFill;
+        private RemakeRevealOverlay _revealOverlay;
+        private Button _pendingRewardBtn;
+        private Label _pendingRewardLabel;
+        private float _swordGlintTimer;
+        private float _portraitJadeGlintTimer;
+        private Vector2 _cameraPointerDownPos;
+        private bool _cameraPointerDragged;
+        private bool _bossLoiPhatHintShown;
         private Label _cachedAlchemyBrewLabel;
 
         private void OnEnable()
@@ -232,6 +240,8 @@ namespace KhiVanChiTu.Remake
             UpdateDrawerInlineToast(Time.unscaledDeltaTime);
             UpdateDamagePopups();
             UpdateTutorialPointerPosition();
+            _revealOverlay?.Tick();
+            UpdateHudGlintEffects(Time.unscaledDeltaTime);
         }
 
         private void HandlePcKeyboardHotkeys()
@@ -515,6 +525,18 @@ namespace KhiVanChiTu.Remake
             root.Q<Button>("btn-nav-mainmenu")?.RegisterCallback<ClickEvent>(_ => SceneFlowController.Instance?.OpenCharacterSelect());
 
             root.Q<Button>("btn-close-modal")?.RegisterCallback<ClickEvent>(_ => CloseDrawer());
+
+            RemakeDrawerViews.OnRequestCloseDrawer = CloseDrawer;
+            RemakeDrawerViews.IsRevealWaitActive = () => _revealOverlay != null && _revealOverlay.IsWaiting;
+
+            _revealOverlay = new RemakeRevealOverlay(
+                root,
+                NavigateToRevealDestination,
+                () => { _hudDirty = true; _drawerDirty = true; },
+                HandleBossClearChoice,
+                digDeep => GameplayEngine.Instance?.ResolveOreWave2Decision(digDeep));
+            BuildPendingRewardPill(root);
+
             ApplySafeAreaAndBreakpoints();
         }
 
@@ -534,6 +556,11 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnRespawnStateChanged += HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnOfflineCatchupSummary += HandleOfflineCatchupSummary;
                 GameplayEngine.Instance.OnBossShieldStateChanged += MarkHudDirty;
+                GameplayEngine.Instance.OnRevealReady += HandleRevealReady;
+                GameplayEngine.Instance.OnPendingRevealQueued += HandlePendingRevealQueued;
+                GameplayEngine.Instance.OnBossFirstClearChoiceRequested += HandleBossFirstClearChoiceRequested;
+                GameplayEngine.Instance.OnOreCavernWave2DecisionRequested += HandleOreWave2DecisionRequested;
+                GameplayEngine.Instance.OnTutorialEmbryoCollected += HandleTutorialEmbryoCollected;
             }
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated += RefreshFpsHud;
@@ -563,6 +590,11 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnRespawnStateChanged -= HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnOfflineCatchupSummary -= HandleOfflineCatchupSummary;
                 GameplayEngine.Instance.OnBossShieldStateChanged -= MarkHudDirty;
+                GameplayEngine.Instance.OnRevealReady -= HandleRevealReady;
+                GameplayEngine.Instance.OnPendingRevealQueued -= HandlePendingRevealQueued;
+                GameplayEngine.Instance.OnBossFirstClearChoiceRequested -= HandleBossFirstClearChoiceRequested;
+                GameplayEngine.Instance.OnOreCavernWave2DecisionRequested -= HandleOreWave2DecisionRequested;
+                GameplayEngine.Instance.OnTutorialEmbryoCollected -= HandleTutorialEmbryoCollected;
             }
             if (BootOverlayController.Instance != null)
             {
@@ -613,10 +645,12 @@ namespace KhiVanChiTu.Remake
                 _drawerDirty = true;
         }
 
-        private void HandleBreakthroughOrMergeRefresh(bool _, string __)
+        private void HandleBreakthroughOrMergeRefresh(bool success, string _)
         {
             _hudDirty = true;
             if (_activeDrawer == DrawerKind.Breakthrough) _drawerDirty = true;
+            if (success && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
+                _portraitJadeGlintTimer = 0.85f;
         }
 
         private void HandleSwordMergeRefresh(bool _, int __, float ___)
@@ -776,8 +810,11 @@ namespace KhiVanChiTu.Remake
 
             _cameraDragSurface.RegisterCallback<PointerDownEvent>(evt =>
             {
-                if (!MeadowEnvironmentController.IsRearCombatView || _activeDrawer != DrawerKind.None) return;
+                if (_activeDrawer != DrawerKind.None) return;
                 if (evt.button != 0 && evt.button != 1 && evt.pointerType != UnityEngine.UIElements.PointerType.touch) return;
+                _cameraPointerDownPos = evt.position;
+                _cameraPointerDragged = false;
+                if (!MeadowEnvironmentController.IsRearCombatView) return;
                 _isDraggingCamera = true;
                 _cameraDragPointerId = evt.pointerId;
                 _lastCameraDragPos = evt.position;
@@ -793,6 +830,8 @@ namespace KhiVanChiTu.Remake
                     return;
                 }
                 Vector2 cur = evt.position;
+                if ((cur - _cameraPointerDownPos).sqrMagnitude > 36f)
+                    _cameraPointerDragged = true;
                 Vector2 delta = cur - _lastCameraDragPos;
                 _lastCameraDragPos = cur;
                 if (delta.sqrMagnitude > 0.001f)
@@ -801,8 +840,19 @@ namespace KhiVanChiTu.Remake
 
             _cameraDragSurface.RegisterCallback<PointerUpEvent>(evt =>
             {
+                bool wasDrag = _cameraPointerDragged;
                 if (evt.pointerId == _cameraDragPointerId)
                     EndCameraDrag();
+                if (!wasDrag && _activeDrawer == DrawerKind.None && (_revealOverlay == null || !_revealOverlay.IsBusy))
+                {
+                    var engine = GameplayEngine.Instance;
+                    if (engine != null && engine.ActiveArenaMode == RemakeArenaMode.SecretRealm && engine.ActiveSecretRealmKind == RemakeSecretRealmKind.HerbGarden)
+                    {
+                        Vector2 screenPt = new Vector2(evt.position.x / Mathf.Max(1f, uiDocument.rootVisualElement.resolvedStyle.width) * Screen.width,
+                            (1f - evt.position.y / Mathf.Max(1f, uiDocument.rootVisualElement.resolvedStyle.height)) * Screen.height);
+                        RemakeArenaController.Instance?.TrySelectMonsterAtScreenPoint(screenPt);
+                    }
+                }
             });
 
             _cameraDragSurface.RegisterCallback<PointerCaptureOutEvent>(_ =>
@@ -1022,7 +1072,14 @@ namespace KhiVanChiTu.Remake
                 _wrapBreakthrough.style.display = engine.IsBreakthroughReady ? DisplayStyle.Flex : DisplayStyle.None;
 
             if (_miniRealmStage != null)
-                _miniRealmStage.text = $"{CultivationTable.GetRealmShortName(save.realmIndex, save.subStage)} · {save.activeAct + 1}-{save.activeStage}";
+            {
+                string miniHint = "";
+                if (engine.PendingAutoReveals.Count > 0) miniHint = " · Có thành quả mới";
+                else if (engine.CanChallengeActBossNow()) miniHint = $" · Đã mở Boss {save.activeAct + 1}-10";
+                else if (save.swordInventoryLevels.Count > 0) miniHint = " · Có thể rèn";
+                _miniRealmStage.text = $"{CultivationTable.GetRealmShortName(save.realmIndex, save.subStage)} · {save.activeAct + 1}-{save.activeStage}{miniHint}";
+            }
+            RefreshPendingRewardPill();
             if (_miniTuViFill != null) _miniTuViFill.style.width = Length.Percent(pct);
             if (_btnMiniBreakthrough != null)
                 _btnMiniBreakthrough.style.display = engine.IsBreakthroughReady ? DisplayStyle.Flex : DisplayStyle.None;
@@ -1090,6 +1147,193 @@ namespace KhiVanChiTu.Remake
             ApplyLeftHudVisibility();
             RefreshFpsHud();
             HandleBossStatus(engine.HasActiveBoss ? engine.ActiveBossName : null, engine.ActiveBossHp, engine.ActiveBossMaxHp);
+        }
+
+                private void BuildPendingRewardPill(VisualElement root)
+        {
+            if (root == null) return;
+            var existing = root.Q<Button>("btn-pending-reward-pill");
+            if (existing != null) existing.RemoveFromHierarchy();
+
+            _pendingRewardBtn = new Button(() =>
+            {
+                var eng = GameplayEngine.Instance;
+                if (eng == null || _revealOverlay == null) return;
+                var list = eng.ConsumePendingReveals();
+                RefreshPendingRewardPill();
+                if (list.Count > 0) _revealOverlay.ShowPendingSummary(list);
+            })
+            {
+                name = "btn-pending-reward-pill",
+                style =
+                {
+                    position = Position.Absolute,
+                    right = 14,
+                    top = 98,
+                    flexDirection = FlexDirection.Row,
+                    alignItems = Align.Center,
+                    paddingLeft = 10,
+                    paddingRight = 12,
+                    paddingTop = 6,
+                    paddingBottom = 6,
+                    backgroundColor = new Color(0.99f, 0.96f, 0.87f, 0.96f),
+                    borderTopWidth = 2f, borderRightWidth = 2f, borderBottomWidth = 2f, borderLeftWidth = 2f,
+                    borderTopColor = new Color(0.76f, 0.56f, 0.16f), borderRightColor = new Color(0.76f, 0.56f, 0.16f),
+                    borderBottomColor = new Color(0.76f, 0.56f, 0.16f), borderLeftColor = new Color(0.76f, 0.56f, 0.16f),
+                    borderTopLeftRadius = 18f, borderTopRightRadius = 18f, borderBottomLeftRadius = 18f, borderBottomRightRadius = 18f,
+                    display = DisplayStyle.None
+                }
+            };
+            var pillBg = CodexArtLoader.LoadCodexTexture("HUD/hud_pending_reward_pill");
+            if (pillBg != null) _pendingRewardBtn.style.backgroundImage = new StyleBackground(pillBg);
+
+            _pendingRewardLabel = new Label("Thành quả mới (1)")
+            {
+                pickingMode = PickingMode.Ignore,
+                style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.45f, 0.28f, 0.04f) }
+            };
+            _pendingRewardBtn.Add(_pendingRewardLabel);
+            root.Add(_pendingRewardBtn);
+        }
+
+        private void RefreshPendingRewardPill()
+        {
+            if (_pendingRewardBtn == null || GameplayEngine.Instance == null) return;
+            int count = GameplayEngine.Instance.PendingAutoReveals.Count;
+            _pendingRewardBtn.style.display = count > 0 && !_isMiniMode ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_pendingRewardLabel != null && count > 0)
+                _pendingRewardLabel.text = count == 1 ? "Thành quả mới (1)" : $"Thành quả mới ({count})";
+        }
+
+        private void HandleRevealReady(RemakeRevealRecord rec)
+        {
+            if (rec == null || _revealOverlay == null) return;
+            _hudDirty = true;
+            if (_activeDrawer != DrawerKind.None) _drawerDirty = true;
+            _revealOverlay.EnqueueReveal(rec);
+        }
+
+        private void HandlePendingRevealQueued(RemakeRevealRecord _)
+        {
+            RefreshPendingRewardPill();
+            _hudDirty = true;
+        }
+
+        private void HandleBossFirstClearChoiceRequested(RemakeBossClearChoicePayload payload)
+        {
+            _revealOverlay?.ShowBossClearChoice(payload);
+        }
+
+        private void HandleOreWave2DecisionRequested()
+        {
+            _revealOverlay?.ShowOreWave2Choice();
+        }
+
+        private void HandleTutorialEmbryoCollected(bool isTutorial, int level)
+        {
+            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) return;
+            _swordGlintTimer = 0.72f;
+        }
+
+        private void HandleBossClearChoice(RemakeBossClearChoicePayload payload, bool advanceToNextAct)
+        {
+            var eng = GameplayEngine.Instance;
+            if (eng == null || payload == null) return;
+            if (advanceToNextAct)
+            {
+                if (payload.canAdvanceNow)
+                    eng.TrySelectStage(payload.nextDifficulty, payload.nextActIndex, payload.nextStageNumber);
+                else
+                    OpenDrawer(DrawerKind.Breakthrough);
+            }
+            else
+            {
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, "Ở lại săn phôi kiếm & thảo dược tại Đồng Cỏ!", RemakeNotifyZone.CombatTicker);
+            }
+            _hudDirty = true;
+        }
+
+        private void NavigateToRevealDestination(RemakeRevealRecord rec)
+        {
+            if (rec == null) return;
+            RemakeDrawerViews.FocusRevealTarget(rec);
+            switch (rec.destination)
+            {
+                case RemakeRevealDestination.HudCombat:
+                    CloseDrawer();
+                    break;
+                case RemakeRevealDestination.SwordPath:
+                    OpenDrawer(DrawerKind.SwordPath);
+                    break;
+                case RemakeRevealDestination.Alchemy:
+                    OpenDrawer(DrawerKind.Alchemy);
+                    break;
+                case RemakeRevealDestination.Equipment:
+                    OpenDrawer(DrawerKind.Equipment);
+                    break;
+                case RemakeRevealDestination.DaoVan:
+                    OpenDrawer(DrawerKind.DaoVan);
+                    break;
+                case RemakeRevealDestination.Skills:
+                    OpenDrawer(DrawerKind.Skills);
+                    break;
+                case RemakeRevealDestination.Breakthrough:
+                    OpenDrawer(DrawerKind.Breakthrough);
+                    break;
+                case RemakeRevealDestination.Formation:
+                    OpenDrawer(DrawerKind.Formation);
+                    break;
+                case RemakeRevealDestination.Companion:
+                    OpenDrawer(DrawerKind.Companions);
+                    break;
+                case RemakeRevealDestination.Codex:
+                    OpenDrawer(DrawerKind.Codex);
+                    break;
+                case RemakeRevealDestination.ImmortalGate:
+                    OpenDrawer(DrawerKind.ImmortalGate);
+                    break;
+                case RemakeRevealDestination.CharacterDetail:
+                    OpenDrawer(DrawerKind.CharacterDetail);
+                    break;
+            }
+        }
+
+        private void UpdateHudGlintEffects(float dt)
+        {
+            if (_swordGlintTimer > 0f && uiDocument != null && uiDocument.rootVisualElement != null)
+            {
+                _swordGlintTimer = Mathf.Max(0f, _swordGlintTimer - dt);
+                float t = _swordGlintTimer / 0.72f;
+                float pulse = Mathf.Sin(t * Mathf.PI);
+                var swordBtn = uiDocument.rootVisualElement.Q<Button>("btn-nav-sword");
+                var baguaBtn = uiDocument.rootVisualElement.Q<Button>("btn-cluster-cultivation");
+                VisualElement targetBtn = _cultivationExpanded ? (VisualElement)swordBtn : baguaBtn;
+                if (targetBtn != null)
+                {
+                    float s = 1f + 0.14f * pulse;
+                    targetBtn.style.scale = new Scale(new Vector3(s, s, 1f));
+                    Color c = Color.Lerp(new Color(0.76f, 0.56f, 0.16f), new Color(1f, 0.92f, 0.45f), pulse);
+                    targetBtn.style.borderTopColor = c; targetBtn.style.borderRightColor = c;
+                    targetBtn.style.borderBottomColor = c; targetBtn.style.borderLeftColor = c;
+                }
+                if (_swordGlintTimer <= 0.001f)
+                {
+                    if (swordBtn != null) swordBtn.style.scale = new Scale(Vector3.one);
+                    if (baguaBtn != null) baguaBtn.style.scale = new Scale(Vector3.one);
+                }
+            }
+
+            if (_portraitJadeGlintTimer > 0f && _avatarPortrait != null)
+            {
+                _portraitJadeGlintTimer = Mathf.Max(0f, _portraitJadeGlintTimer - dt);
+                float pulse = Mathf.Sin((_portraitJadeGlintTimer / 0.85f) * Mathf.PI);
+                Color rim = Color.Lerp(new Color(0.18f, 0.58f, 0.46f), new Color(0.55f, 1f, 0.82f), pulse);
+                _avatarPortrait.style.borderTopColor = rim; _avatarPortrait.style.borderRightColor = rim;
+                _avatarPortrait.style.borderBottomColor = rim; _avatarPortrait.style.borderLeftColor = rim;
+                float bw = 2f + 2f * pulse;
+                _avatarPortrait.style.borderTopWidth = bw; _avatarPortrait.style.borderRightWidth = bw;
+                _avatarPortrait.style.borderBottomWidth = bw; _avatarPortrait.style.borderLeftWidth = bw;
+            }
         }
 
         private void RefreshQuestTracker()
@@ -1245,6 +1489,11 @@ namespace KhiVanChiTu.Remake
                 }
                 if (mode == 1)
                 {
+                    if (!_bossLoiPhatHintShown && engine.IsSkillUnlocked(0))
+                    {
+                        _bossLoiPhatHintShown = true;
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, "Boss bật Hộ Thể! Dùng Lôi Phạt [1] để phá khiên nhanh!", RemakeNotifyZone.CombatTicker);
+                    }
                     float shieldPct = Mathf.Clamp01((float)(engine.BossShieldHp / System.Math.Max(1.0, engine.BossShieldMaxHp))) * 100f;
                     int pctInt = Mathf.RoundToInt(shieldPct);
                     int deci = Mathf.RoundToInt(Mathf.Max(0f, engine.BossShieldTimeRemaining) * 10f);
@@ -1253,20 +1502,24 @@ namespace KhiVanChiTu.Remake
                         _lastBossShieldPct = pctInt;
                         _lastBossShieldDeci = deci;
                         if (_bossShieldLabel != null)
-                            _bossShieldLabel.text = $"Hộ Thể {pctInt}% · {deci * 0.1f:0.0}s (Dùng Chiêu Phá!)";
+                            _bossShieldLabel.text = $"Hộ Thể {pctInt}% · {deci * 0.1f:0.0}s (Phá bằng Lôi Phạt!)";
                         if (_bossShieldFill != null)
                             _bossShieldFill.style.width = Length.Percent(shieldPct);
                     }
                 }
                 else if (mode == 2)
                 {
-                    int deci = Mathf.RoundToInt(Mathf.Max(0f, engine.BossBrokenRemaining) * 10f);
+                    bool stunned = engine.IsBossStunned;
+                    float shownSec = stunned ? engine.BossStunRemaining : engine.BossBrokenRemaining;
+                    int deci = Mathf.RoundToInt(Mathf.Max(0f, shownSec) * 10f) + (stunned ? 1000 : 0);
                     if (deci != _lastBossShieldDeci)
                     {
                         _lastBossShieldDeci = deci;
                         float breakPct = Mathf.Clamp01(engine.BossBrokenRemaining / 5f) * 100f;
                         if (_bossShieldLabel != null)
-                            _bossShieldLabel.text = $"PHÁ HỘ THỂ! Choáng {deci * 0.1f:0.0}s (+35% ST)";
+                            _bossShieldLabel.text = stunned
+                                ? $"Sơ hở · Choáng {Mathf.Max(0f, engine.BossStunRemaining):0.0}s (+35% ST)"
+                                : $"Sơ hở · +35% Sát Thương ({Mathf.Max(0f, engine.BossBrokenRemaining):0.0}s)";
                         if (_bossShieldFill != null)
                             _bossShieldFill.style.width = Length.Percent(breakPct);
                     }
@@ -1562,6 +1815,7 @@ namespace KhiVanChiTu.Remake
             _isMiniMode = isMini;
             if (BootOverlayController.Instance != null)
                 BootOverlayController.Instance.IsMiniModeActive = isMini;
+            _revealOverlay?.SetMiniMode(isMini);
             if (miniChanged)
             {
                 var eng = GameplayEngine.Instance;
@@ -1575,11 +1829,11 @@ namespace KhiVanChiTu.Remake
             _safeRoot.EnableInClassList("mini-mode", isMini);
             _safeRoot.EnableInClassList("desktop-wide", isDesktop);
 
-            // On PC/Laptop landscape, open the horizontal 6-button Cultivation Dock by default once (user can still collapse via Bagua!)
+            // PC 16:9: brand-new accounts start with compact dock; returning accounts open once and preserve user's toggle across resize.
             if (isDesktop && !_desktopDockInitialized)
             {
                 _desktopDockInitialized = true;
-                _cultivationExpanded = true;
+                _cultivationExpanded = SaveService.Current.tutorialCompleted;
                 ApplyClusterVisibility();
             }
 

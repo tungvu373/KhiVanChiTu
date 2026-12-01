@@ -338,9 +338,10 @@ namespace KhiVanChiTu.Remake
             if (knockDir.sqrMagnitude > 0.001f) knockDir.Normalize();
 
             _target.ApplyDamage(dmg, isCrit, knockDir);
-            RemakeVfxPool.Instance?.SpawnSwordHit(hitPoint, isCrit);
+            RemakeVfxPool.Instance?.SpawnSwordHit(hitPoint, isCrit, _dashImpactDirection);
             RemakeVfxPool.Instance?.RequestDamagePopup(hitPoint + Vector3.up * 0.5f, dmg, isCrit);
-            RemakeAudioService.Instance?.PlaySwordHit();
+            if (isCrit) RemakeAudioService.Instance?.PlayCritPing();
+            else RemakeAudioService.Instance?.PlaySwordHit();
 
             _punchTimer = 0.09f;
             float cd = CultivationTable.CalculateSwordAttackCooldown(_swordLevel);

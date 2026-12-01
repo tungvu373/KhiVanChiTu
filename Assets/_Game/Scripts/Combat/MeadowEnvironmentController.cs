@@ -64,6 +64,9 @@ namespace KhiVanChiTu.Remake
         private Color _baseEqColor;
         private Color _baseGroundColor;
         private Color _baseFogColor;
+        private ParticleSystem _ambientPollenPs;
+        private Material _ambientPollenMat;
+        private Texture2D _ambientPollenTex;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -91,6 +94,8 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            if (_ambientPollenMat != null) Destroy(_ambientPollenMat);
+            if (_ambientPollenTex != null) Destroy(_ambientPollenTex);
             if (Instance == this) Instance = null;
         }
 
@@ -102,7 +107,109 @@ namespace KhiVanChiTu.Remake
             _baseGroundColor = RenderSettings.ambientGroundColor;
             _baseFogColor = RenderSettings.fogColor;
             TryBindCodexMapTextures();
+            ApplyArenaReadabilityTint();
+            CreateAmbientPollenMotes();
             UpdateResponsiveCameraFov();
+        }
+
+        private void ApplyArenaReadabilityTint()
+        {
+            if (grassChunkRenderers == null) return;
+            float b = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.battlegroundGrassBrightness : 0.88f;
+            // Slightly calm grass brightness in Act 1 Meadow so cold steel sword glints & loot pop clearly;
+            // keep Demon Tower floor contrast crisp so floor runes & monster shadows stay readable.
+            Color floorTint = worldTheme == WorldThemePreset.Act1Meadow
+                ? new Color(b, b * 0.99f, b * 0.96f, 1f)
+                : worldTheme == WorldThemePreset.DemonTower
+                    ? new Color(0.92f, 0.92f, 0.90f, 1f)
+                    : Color.white;
+            for (int i = 0; i < grassChunkRenderers.Length; i++)
+            {
+                var r = grassChunkRenderers[i];
+                if (r == null || r.sharedMaterial == null) continue;
+                var mpb = new MaterialPropertyBlock();
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_BaseColor", floorTint);
+                r.SetPropertyBlock(mpb);
+            }
+        }
+
+        private void CreateAmbientPollenMotes()
+        {
+            if (worldTheme == WorldThemePreset.DemonTower) return; // Keep Demon Tower crisp & uncluttered
+            var go = new GameObject("AmbientPerimeterPollen");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 0.7f, 0f);
+            _ambientPollenPs = go.AddComponent<ParticleSystem>();
+            var main = _ambientPollenPs.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.maxParticles = 14;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(4.2f, 6.8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.16f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(1.0f, 0.97f, 0.84f, 0.55f),
+                new Color(0.76f, 0.98f, 0.88f, 0.45f));
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+            var em = _ambientPollenPs.emission;
+            em.rateOverTime = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 3.5f;
+
+            var sh = _ambientPollenPs.shape;
+            sh.enabled = true;
+            sh.shapeType = ParticleSystemShapeType.Donut;
+            sh.radius = 7.4f;        // Outer perimeter ring (sparse toward center!)
+            sh.donutRadius = 2.4f;
+            sh.rotation = new Vector3(90f, 0f, 0f);
+
+            var col = _ambientPollenPs.colorOverLifetime;
+            col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.65f, 0.25f), new GradientAlphaKey(0.55f, 0.75f), new GradientAlphaKey(0f, 1f) });
+            col.color = grad;
+
+            _ambientPollenTex = new Texture2D(32, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                {
+                    float dx = (x - 15.5f) / 15.5f;
+                    float dy = (y - 15.5f) / 15.5f;
+                    float r2 = dx * dx + dy * dy;
+                    float a = r2 < 0.92f ? Mathf.Exp(-r2 * 5.0f) : 0f;
+                    _ambientPollenTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            _ambientPollenTex.Apply(false, true);
+
+            Shader s = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            _ambientPollenMat = new Material(s) { mainTexture = _ambientPollenTex, color = Color.white };
+            if (_ambientPollenMat.HasProperty("_BaseMap")) _ambientPollenMat.SetTexture("_BaseMap", _ambientPollenTex);
+            if (_ambientPollenMat.HasProperty("_Surface"))
+            {
+                _ambientPollenMat.SetFloat("_Surface", 1f);
+                _ambientPollenMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                _ambientPollenMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                _ambientPollenMat.SetInt("_ZWrite", 0);
+                _ambientPollenMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            }
+            var pr = _ambientPollenPs.GetComponent<ParticleSystemRenderer>();
+            pr.sharedMaterial = _ambientPollenMat;
+            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pr.receiveShadows = false;
+        }
+
+        private void SyncAmbientPollenEmission()
+        {
+            if (_ambientPollenPs == null) return;
+            var gfx = GraphicsSettingsService.Instance;
+            bool pauseAmbient = (gfx != null && gfx.Settings.afkDimMode) ||
+                                (BootOverlayController.Instance != null && BootOverlayController.Instance.IsMiniModeActive);
+            float baseRate = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 3.5f;
+            float scale = gfx != null ? gfx.VfxEmitScale : 1f;
+            var em = _ambientPollenPs.emission;
+            em.rateOverTime = pauseAmbient ? 0f : baseRate * scale;
         }
 
         private void LateUpdate()
@@ -111,6 +218,7 @@ namespace KhiVanChiTu.Remake
                 UpdateResponsiveCameraFov();
             float dt = Time.deltaTime;
             UpdateCameraPose(dt);
+            SyncAmbientPollenEmission();
 
             // Zero-cost RenderSettings storm darkening & sharp lightning sky flash during 15s Tribulation
             float targetStorm = _stormActive ? 1f : 0f;
@@ -283,8 +391,13 @@ namespace KhiVanChiTu.Remake
 
         public void TriggerTribulationSkyFlash(float intensity, Color flashTint)
         {
-            _skyFlashTimer = Mathf.Lerp(0.16f, 0.28f, Mathf.Clamp01(intensity));
-            _skyFlashTint = Color.Lerp(Color.white, flashTint, 0.38f);
+            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash)
+            {
+                _skyFlashTimer = 0f;
+                return;
+            }
+            _skyFlashTimer = Mathf.Lerp(0.14f, 0.24f, Mathf.Clamp01(intensity));
+            _skyFlashTint = Color.Lerp(Color.white, flashTint, 0.45f);
         }
 
         private void UpdateResponsiveCameraFov()

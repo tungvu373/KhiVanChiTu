@@ -34,7 +34,22 @@ namespace KhiVanChiTu.Remake
             public float baseScale;
             public Color color;
             public bool hasBeam;
+            public bool isTutorialSpiral;
+            public float spiralPhase;
             public bool active;
+        }
+
+        public void ClearAll()
+        {
+            for (int i = 0; i < PoolSize; i++)
+            {
+                _pool[i].active = false;
+                _pool[i].isTutorialSpiral = false;
+                if (_pool[i].root != null) _pool[i].root.SetActive(false);
+                if (_pool[i].beamRenderer != null) _pool[i].beamRenderer.gameObject.SetActive(false);
+            }
+            _activeOrbCount = 0;
+            _normalOrbsThisFrame = 0;
         }
 
         private const int PoolSize = 28;
@@ -96,7 +111,16 @@ namespace KhiVanChiTu.Remake
                     continue;
                 }
 
-                if (slot.elapsed < slot.bounceDuration)
+                if (slot.isTutorialSpiral && slot.elapsed < slot.bounceDuration)
+                {
+                    float u = slot.elapsed / Mathf.Max(0.05f, slot.bounceDuration);
+                    float ang = slot.spiralPhase + u * Mathf.PI * 3.4f;
+                    float rad = Mathf.Lerp(0.82f, 0.06f, u);
+                    float y = Mathf.Lerp(0.16f, 0.92f, u);
+                    slot.root.transform.position = new Vector3(slot.scatterPos.x + Mathf.Cos(ang) * rad, y, slot.scatterPos.z + Mathf.Sin(ang) * rad);
+                    slot.root.transform.localScale = Vector3.one * (slot.baseScale * Mathf.Lerp(0.75f, 1.25f, u));
+                }
+                else if (slot.elapsed < slot.bounceDuration)
                 {
                     float u = slot.elapsed / slot.bounceDuration;
                     float arc = Mathf.Sin(u * Mathf.PI) * (slot.hasBeam ? 1.15f : 0.72f);
@@ -134,7 +158,7 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        public void SpawnMonsterDrops(Vector3 worldPos, bool isBoss, bool droppedHerb, bool droppedSword, RemakeRarity? equipRarity)
+        public void SpawnMonsterDrops(Vector3 worldPos, bool isBoss, bool droppedHerb, bool droppedSword, RemakeRarity? equipRarity, bool isTutorialEmbryo = false)
         {
             if (_lastOrbFrame != Time.frameCount)
             {
@@ -143,22 +167,59 @@ namespace KhiVanChiTu.Remake
             }
 
             bool minimal = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal;
-            int tuViOrbs = minimal ? 1 : (isBoss ? 4 : 2);
-            int ltOrbs = minimal ? 1 : (isBoss ? 4 : 1);
+            bool hasNotableDrop = droppedSword || isTutorialEmbryo || (equipRarity.HasValue && equipRarity.Value >= RemakeRarity.Huyen);
+            int tuViOrbs = hasNotableDrop ? 1 : (minimal ? 1 : (isBoss ? 3 : 2));
+            int ltOrbs = hasNotableDrop ? 0 : (minimal ? 1 : (isBoss ? 3 : 1));
 
             for (int i = 0; i < tuViOrbs && _normalOrbsThisFrame < MaxNormalOrbsPerFrame; i++, _normalOrbsThisFrame++)
                 SpawnOrb(worldPos, RemakeLootOrbKind.TuViGold, Color.white);
             for (int i = 0; i < ltOrbs && _normalOrbsThisFrame < MaxNormalOrbsPerFrame; i++, _normalOrbsThisFrame++)
                 SpawnOrb(worldPos, RemakeLootOrbKind.LinhThachCyan, Color.white);
-            if (droppedHerb && _normalOrbsThisFrame < MaxNormalOrbsPerFrame)
+            if (droppedHerb && !isTutorialEmbryo && _normalOrbsThisFrame < MaxNormalOrbsPerFrame)
             {
                 _normalOrbsThisFrame++;
                 SpawnOrb(worldPos, RemakeLootOrbKind.HerbGreen, Color.white);
             }
             if (droppedSword)
-                SpawnOrb(worldPos, RemakeLootOrbKind.SwordEmbryoBeam, new Color(1.0f, 0.72f, 0.18f, 1f));
+            {
+                SpawnOrb(worldPos, RemakeLootOrbKind.SwordEmbryoBeam, new Color(1.0f, 0.78f, 0.24f, 1f));
+                if (isTutorialEmbryo)
+                {
+                    RemakeVfxPool.Instance?.SpawnTutorialEmbryoRing(worldPos);
+                    SpawnTutorialSpiralMote(worldPos, 0f);
+                    SpawnTutorialSpiralMote(worldPos, Mathf.PI);
+                }
+            }
             if (equipRarity.HasValue && (!minimal || equipRarity.Value >= RemakeRarity.Linh))
                 SpawnOrb(worldPos, RemakeLootOrbKind.EquipmentRarityBeam, GetRarityColor(equipRarity.Value));
+        }
+
+        private void SpawnTutorialSpiralMote(Vector3 origin, float startAngle)
+        {
+            ref OrbSlot slot = ref _pool[_cursor];
+            _cursor = (_cursor + 1) % PoolSize;
+
+            Color c = new Color(0.56f, 0.96f, 0.84f, 1f);
+            slot.startPos = new Vector3(origin.x, 0.16f, origin.z);
+            slot.scatterPos = new Vector3(origin.x, 0f, origin.z);
+            slot.elapsed = 0f;
+            slot.bounceDuration = 0.72f;
+            slot.totalDuration = 1.28f;
+            slot.baseScale = 0.24f;
+            slot.color = c;
+            slot.hasBeam = false;
+            slot.isTutorialSpiral = true;
+            slot.spiralPhase = startAngle;
+            bool wasActive = slot.active;
+            slot.active = true;
+            if (!wasActive) _activeOrbCount++;
+
+            slot.orbMpb.SetColor(ColorPropId, c);
+            slot.orbRenderer.SetPropertyBlock(slot.orbMpb);
+            if (slot.beamRenderer != null) slot.beamRenderer.gameObject.SetActive(false);
+            slot.root.transform.position = slot.startPos;
+            slot.root.transform.localScale = Vector3.one * slot.baseScale;
+            slot.root.SetActive(true);
         }
 
         public void SpawnOrb(Vector3 origin, RemakeLootOrbKind kind, Color customTint)

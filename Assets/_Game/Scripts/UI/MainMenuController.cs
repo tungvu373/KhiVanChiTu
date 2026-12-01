@@ -24,6 +24,9 @@ namespace KhiVanChiTu.Remake
         private Button _btnOpenCharSelect;
         private Button _btnPlayContinue;
         private Button _btnResetSave;
+        private VisualElement _sunbeamGlint;
+        private float _nextSunbeamTime;
+        private float _sunbeamAnimProgress = -1f;
 
         private void OnEnable()
         {
@@ -43,6 +46,36 @@ namespace KhiVanChiTu.Remake
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= RefreshGraphicsButtons;
         }
 
+        private void Update()
+        {
+            if (_sunbeamGlint == null) return;
+            var gfx = GraphicsSettingsService.Instance;
+            if (gfx != null && (gfx.ReduceFlash || gfx.Settings.vfxDensity == RemakeVfxDensity.Minimal))
+            {
+                _sunbeamGlint.style.opacity = 0f;
+                return;
+            }
+            float now = Time.unscaledTime;
+            if (_sunbeamAnimProgress < 0f)
+            {
+                if (now >= _nextSunbeamTime) _sunbeamAnimProgress = 0f;
+                return;
+            }
+            _sunbeamAnimProgress += Time.unscaledDeltaTime * 0.65f;
+            if (_sunbeamAnimProgress >= 1f)
+            {
+                _sunbeamAnimProgress = -1f;
+                _sunbeamGlint.style.opacity = 0f;
+                var t = RemakeVisualTuningSO.Active;
+                _nextSunbeamTime = now + Random.Range(t.menuSunbeamIntervalMin, t.menuSunbeamIntervalMax);
+                return;
+            }
+            float xPct = Mathf.Lerp(-12f, 108f, _sunbeamAnimProgress);
+            float alpha = Mathf.Sin(_sunbeamAnimProgress * Mathf.PI) * 0.24f;
+            _sunbeamGlint.style.left = Length.Percent(xPct);
+            _sunbeamGlint.style.opacity = alpha;
+        }
+
         private void BindUi()
         {
             if (uiDocument == null) uiDocument = GetComponent<UIDocument>();
@@ -57,6 +90,28 @@ namespace KhiVanChiTu.Remake
 
             var bgSlot = root.Q("menu-bg-slot");
             CodexArtLoader.ApplyIconOrPlaceholder(bgSlot, "Backgrounds/bg_main_menu_daylight", "[A11: Nền Sơn Môn Ban Ngày]");
+
+            if (bgSlot != null && bgSlot.Q("menu-sunbeam-glint") == null)
+            {
+                _sunbeamGlint = new VisualElement
+                {
+                    name = "menu-sunbeam-glint",
+                    pickingMode = PickingMode.Ignore,
+                    style =
+                    {
+                        position = Position.Absolute,
+                        top = Length.Percent(8),
+                        left = Length.Percent(-15),
+                        width = 110,
+                        height = Length.Percent(70),
+                        backgroundColor = new Color(1.0f, 0.96f, 0.78f, 0.16f),
+                        rotate = new Rotate(Angle.Degrees(18f)),
+                        opacity = 0f
+                    }
+                };
+                bgSlot.Add(_sunbeamGlint);
+                _nextSunbeamTime = Time.unscaledTime + 3.5f;
+            }
 
             _portraitSlot = root.Q("menu-portrait-slot");
             _avatarFrameSlot = root.Q("menu-avatar-frame");

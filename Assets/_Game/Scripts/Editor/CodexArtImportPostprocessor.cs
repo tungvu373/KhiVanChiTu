@@ -52,6 +52,11 @@ namespace KhiVanChiTu.Remake.Editor
                 importer.spriteBorder = new Vector4(128, 56, 128, 52);
             else if (rel.Equals("HUD/hud_btn_secondary_9slice.png", StringComparison.OrdinalIgnoreCase))
                 importer.spriteBorder = new Vector4(116, 42, 116, 42);
+            else if (rel.Equals("HUD/panel_reveal_success_9slice.png", StringComparison.OrdinalIgnoreCase) ||
+                     rel.Equals("HUD/panel_reveal_fail_9slice.png", StringComparison.OrdinalIgnoreCase))
+                importer.spriteBorder = new Vector4(72, 72, 72, 72);
+            else if (rel.Equals("HUD/reveal_badge_first_own_9slice.png", StringComparison.OrdinalIgnoreCase))
+                importer.spriteBorder = new Vector4(56, 20, 56, 20);
             importer.mipmapEnabled = isMapGround;
             bool hasAlpha = !p.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase);
             importer.alphaIsTransparency = hasAlpha;
@@ -300,6 +305,21 @@ namespace KhiVanChiTu.Remake.Editor
             Add("I10", "Map/tex_secret_ore_floor", "Sàn khoáng mạch Tinh Thiết Động", false);
             Add("I11", "Map/tex_secret_ore_sky", "Giếng trời Tinh Thiết Động", false);
             Add("I12", "Map/prop_crystal_vein", "Cụm tinh thể Tinh Thiết Động", false);
+
+            // Nhom J (13 — Reveal Panel chung, Boss Choice, 3 Bi Canh & VFX Sparkles)
+            Add("J1", "HUD/panel_reveal_success_9slice", "Khung Panel Kết Quả Thành Công", false);
+            Add("J2", "HUD/panel_reveal_fail_9slice", "Khung Panel Kết Quả Thất Bại", false);
+            Add("J3", "HUD/reveal_pedestal_halo", "Vầng Hào Quang Bệ Thành Phẩm", false);
+            Add("J4", "HUD/reveal_badge_first_own_9slice", "Nhãn Lần Đầu Sở Hữu", false);
+            Add("J5", "HUD/reveal_seal_pact", "Ấn Khế Ước / Phù Ấn Đóng Dấu", false);
+            Add("J6", "HUD/hud_pending_reward_pill", "Biểu Tượng Thẻ Chờ Tổng Kết HUD", false);
+            Add("J7", "Stages/panel_boss_clear_choice", "Banner Lựa Chọn Sau Hạ Boss X-10", false);
+            Add("J8", "Stages/secret_herb_guard_card", "Thẻ Bảo Hộ Linh Chi (Bách Thảo Viên)", false);
+            Add("J9", "Stages/secret_sword_coffin_card", "Thẻ Đánh Thức Cổ Kiếm (Kiếm Mộ Cổ)", false);
+            Add("J10", "Stages/secret_ore_deep_card", "Thẻ Đào Sâu (Tinh Thiết Động)", false);
+            Add("J11", "VFX/vfx_sparkle_4point_star", "Sprite Lóe Bốn Cánh", false);
+            Add("J12", "VFX/vfx_sword_slash_streak", "Sprite Vệt Ánh Thép Lưỡi Kiếm", false);
+            Add("J13", "VFX/vfx_jade_shield_shard", "Sprite Mảnh Ngọc Hộ Thể Boss", false);
 
             return items;
         }
