@@ -50,6 +50,42 @@ namespace KhiVanChiTu.Remake
         private bool _finalWaveIsBoss;
         private Vector3 _baseGroundRingScale = Vector3.one;
         private float _formationPulseTimer;
+        private RemakeMonsterActor _manualPriorityTarget;
+
+        public void SetManualPriorityTarget(RemakeMonsterActor target)
+        {
+            _manualPriorityTarget = (target != null && target.IsAlive) ? target : null;
+        }
+
+        public bool TrySelectMonsterAtScreenPoint(Vector2 screenPos)
+        {
+            Camera cam = Camera.main;
+            if (cam == null || _activeMonsters.Count == 0) return false;
+            RemakeMonsterActor best = null;
+            float bestDistSq = 68f * 68f;
+            for (int i = 0; i < _activeMonsters.Count; i++)
+            {
+                var m = _activeMonsters[i];
+                if (m == null || !m.IsAlive) continue;
+                Vector3 sp = cam.WorldToScreenPoint(m.HitTargetPoint);
+                if (sp.z <= 0f) continue;
+                float dx = sp.x - screenPos.x;
+                float dy = sp.y - screenPos.y;
+                float d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq)
+                {
+                    bestDistSq = d2;
+                    best = m;
+                }
+            }
+            if (best != null)
+            {
+                _manualPriorityTarget = best;
+                RemakeVfxPool.Instance?.SpawnTutorialEmbryoRing(best.transform.position);
+                return true;
+            }
+            return false;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -112,6 +148,7 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnTribulationStrike += HandleTribulationStrike;
                 GameplayEngine.Instance.OnRespawnStateChanged += HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnBreakthroughResolved += HandleBreakthroughRealmVisual;
+                GameplayEngine.Instance.OnBossShieldTransition += HandleBossShieldTransition;
             }
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged += HandleGraphicsChanged;
@@ -127,9 +164,27 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnTribulationStrike -= HandleTribulationStrike;
                 GameplayEngine.Instance.OnRespawnStateChanged -= HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnBreakthroughResolved -= HandleBreakthroughRealmVisual;
+                GameplayEngine.Instance.OnBossShieldTransition -= HandleBossShieldTransition;
             }
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= HandleGraphicsChanged;
+        }
+
+        private void HandleBossShieldTransition(RemakeBossShieldEventKind kind)
+        {
+            for (int i = 0; i < _activeMonsters.Count; i++)
+            {
+                var m = _activeMonsters[i];
+                if (m != null && m.IsAlive && m.Definition != null && m.Definition.isBoss)
+                {
+                    m.TriggerBossShieldTransition(kind);
+                    if (kind == RemakeBossShieldEventKind.Shattered)
+                        RemakeVfxPool.Instance?.SpawnBossShieldBurst(m.transform.position, true);
+                    else if (kind == RemakeBossShieldEventKind.Expired)
+                        RemakeVfxPool.Instance?.SpawnBossShieldBurst(m.transform.position, false);
+                    break;
+                }
+            }
         }
 
         private void HandleBreakthroughRealmVisual(bool success, string _)
@@ -277,6 +332,10 @@ namespace KhiVanChiTu.Remake
         public RemakeMonsterActor AcquireTarget(int swordIndex)
         {
             if (_activeMonsters.Count == 0) return null;
+            if (_manualPriorityTarget != null && _manualPriorityTarget.IsAlive)
+                return _manualPriorityTarget;
+            _manualPriorityTarget = null;
+
             int aliveCount = 0;
             for (int i = 0; i < _activeMonsters.Count; i++)
                 if (_activeMonsters[i] != null && _activeMonsters[i].IsAlive) aliveCount++;
@@ -372,7 +431,7 @@ namespace KhiVanChiTu.Remake
             // Strict Wave-Based Spawning: NEVER trickle-spawn replacements while current wave still has alive monsters!
             if (_activeMonsters.Count > 0 || _spawnCooldown > 0f) return;
             var engine = GameplayEngine.Instance;
-            if (engine == null || engine.IsInTribulation || engine.IsRespawning) return;
+            if (engine == null || engine.IsInTribulation || engine.IsRespawning || engine.IsAwaitingOreWave2Decision) return;
 
             var stage = engine.GetCurrentStageSpec();
             GameplayEngine.GetWavePlan(engine.ActiveArenaMode, stage.isBossStage, engine.ActiveChallengeFloor,
@@ -385,6 +444,17 @@ namespace KhiVanChiTu.Remake
                     _currentWaveIndex = 1; // Continuous idle wave loop in Campaign
                 else
                     return; // Challenge mode ends on last kill
+            }
+
+            // Tinh Thiet Dong Wave 2 decision check before spawning Elite Wave 3
+            if (engine.ActiveArenaMode == RemakeArenaMode.SecretRealm &&
+                engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern &&
+                _currentWaveIndex == 3 &&
+                !engine.OreWave3Approved)
+            {
+                _currentWaveIndex = 2; // Hold until player chooses Extract vs Dig Deeper
+                engine.RequestOreWave2Decision();
+                return;
             }
 
             int count = _waveCounts[Mathf.Clamp(_currentWaveIndex - 1, 0, _waveCounts.Length - 1)];
@@ -417,7 +487,16 @@ namespace KhiVanChiTu.Remake
                 var srSpec = CultivationTable.GetSecretRealmTierSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
                 if (pool != null && pool.Length > 0)
                 {
-                    SpawnWaveRingCustom(pool, count, srSpec.hp, srSpec.dmg, center, isFinalWave);
+                    double hpScale = (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern && isFinalWave) ? 1.25 : 1.0;
+                    SpawnWaveRingCustom(pool, count, srSpec.hp * hpScale, srSpec.dmg, center, isFinalWave);
+                    if (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.HerbGarden && engine.IsHerbGuardModeActive && _activeMonsters.Count > 0)
+                    {
+                        _activeMonsters[0].SetHerbGuardInvader(true);
+                    }
+                    if (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.SwordTomb && _currentWaveIndex == 1)
+                    {
+                        RemakeVfxPool.Instance?.SpawnTutorialEmbryoRing(center + new Vector3(0f, 0.2f, 2.4f));
+                    }
                     banner = isFinalWave ? $"{srSpec.title} — Đợt Cuối (Thủ Vệ Tinh Anh)!" : $"{srSpec.title} — Đợt {_currentWaveIndex}/{_totalWaves}";
                 }
             }
@@ -506,6 +585,9 @@ namespace KhiVanChiTu.Remake
 
         private void HandleMonsterDied(RemakeMonsterActor deadActor)
         {
+            if (deadActor != null && deadActor.IsHerbGuardInvader)
+                GameplayEngine.Instance?.NotifyHerbGuardInvaderDefeated();
+            if (_manualPriorityTarget == deadActor) _manualPriorityTarget = null;
             _activeMonsters.Remove(deadActor);
             ReturnMonsterToPool(deadActor);
             GameplayEngine.Instance?.ReportWaveState(_currentWaveIndex, _totalWaves, _activeMonsters.Count, null);

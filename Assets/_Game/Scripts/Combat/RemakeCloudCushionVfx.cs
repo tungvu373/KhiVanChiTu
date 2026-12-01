@@ -397,18 +397,19 @@ namespace KhiVanChiTu.Remake
 
         private void UpdateEmissionRates()
         {
-            float aliveFactor = Mathf.Clamp01(1f - _dissolveAmount * 1.3f);
+            bool afkDim = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.afkDimMode;
+            float aliveFactor = afkDim ? 0f : Mathf.Clamp01(1f - _dissolveAmount * 1.3f);
             if (cloudWispsPs != null)
             {
                 var em = cloudWispsPs.emission;
-                em.rateOverTime = Mathf.Lerp(16.0f, 28f, _tribBlend) * _densityFactor * aliveFactor;
+                em.rateOverTime = Mathf.Lerp(14.0f, 26f, _tribBlend) * _densityFactor * aliveFactor;
                 var vel = cloudWispsPs.velocityOverLifetime;
                 vel.orbitalY = new ParticleSystem.MinMaxCurve(Mathf.Lerp(0.62f, 2.5f, _tribBlend));
             }
             if (spiritMotesPs != null)
             {
                 var em = spiritMotesPs.emission;
-                em.rateOverTime = Mathf.Lerp(6.0f, 18f, _tribBlend) * _densityFactor * aliveFactor;
+                em.rateOverTime = Mathf.Lerp(4.5f, 16f, _tribBlend) * _densityFactor * aliveFactor;
             }
         }
 
@@ -427,14 +428,16 @@ namespace KhiVanChiTu.Remake
             }
 
             float alpha = Mathf.Clamp01(1f - _dissolveAmount);
+            float centerOpacity = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.cloudCenterOpacity : 0.72f;
             if (_cloudMat != null)
             {
-                Color c = new Color(body.r, body.g, body.b, alpha * 0.96f);
+                // Slightly softer center opacity so the cultivator's robes & rim wisps read cleanly over the meadow
+                Color c = new Color(body.r, body.g, body.b, alpha * centerOpacity);
                 if (_cloudMat.HasProperty(BaseColorId)) _cloudMat.SetColor(BaseColorId, c);
                 if (_cloudMat.HasProperty(ColorId)) _cloudMat.SetColor(ColorId, c);
                 if (_cloudMat.HasProperty(EmissionColorId))
                 {
-                    float emStrength = Mathf.Lerp(0.18f, 0.52f, _tribBlend) * alpha;
+                    float emStrength = Mathf.Lerp(0.14f, 0.48f, _tribBlend) * alpha;
                     _cloudMat.SetColor(EmissionColorId, rim * emStrength);
                 }
             }

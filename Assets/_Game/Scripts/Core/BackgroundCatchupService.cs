@@ -62,13 +62,10 @@ namespace KhiVanChiTu.Remake
 
             if (elapsedSeconds < 3.0) return;
 
-            // Cap offline progression at 12 hours per session; short tab-hide gets 100%, >30m gets 85% Be Quan
-            double clampedSeconds = Math.Min(elapsedSeconds, 12.0 * 3600.0);
-            double efficiency = clampedSeconds <= 1800.0 ? 1.0 : 0.85;
-
+            // Piecewise monotonic Be Quan: 100% for first 30m (1800s), 85% for portion > 30m, capped at 12h
             if (GameplayEngine.Instance != null)
             {
-                GameplayEngine.Instance.ApplyCatchupSimulation(clampedSeconds, efficiency);
+                GameplayEngine.Instance.ApplyOfflineCatchup(elapsedSeconds);
             }
         }
     }

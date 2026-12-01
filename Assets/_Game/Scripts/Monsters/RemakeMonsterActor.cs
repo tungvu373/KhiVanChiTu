@@ -24,6 +24,15 @@ namespace KhiVanChiTu.Remake
         private MaterialPropertyBlock _mpb;
         private GameObject _shadowDisc;
         private GameObject _bossAuraRing;
+        private Transform _bossShieldRoot;
+        private readonly Transform[] _bossShieldShards = new Transform[3];
+        private readonly MeshRenderer[] _bossShieldRenderers = new MeshRenderer[3];
+        private Material _bossShieldMat;
+        private Texture2D _bossShieldTex;
+        private float _bossShieldBurstTimer;
+        private bool _bossShieldBurstShattered;
+        private GameObject _herbInvaderMark;
+        public bool IsHerbGuardInvader { get; private set; }
         private Transform _hpBarRoot;
         private Transform _hpBarFill;
         private Transform _hpBarTrail;
@@ -118,6 +127,8 @@ namespace KhiVanChiTu.Remake
             {
                 _bossAuraRing.transform.Rotate(0f, 55f * dt, 0f, Space.Self);
             }
+
+            UpdateBossShieldVisual(dt);
 
             if (_playerTarget == null) return;
             var engine = GameplayEngine.Instance;
@@ -236,10 +247,120 @@ namespace KhiVanChiTu.Remake
                 RemakeAudioService.Instance?.PlayMonsterSpawn(def.ResolveAudioFamily(), def.monsterId);
         }
 
+        public void SetHerbGuardInvader(bool isInvader)
+        {
+            IsHerbGuardInvader = isInvader;
+            if (_herbInvaderMark != null) _herbInvaderMark.SetActive(isInvader);
+        }
+
+        public void TriggerBossShieldTransition(RemakeBossShieldEventKind kind)
+        {
+            if (_bossShieldRoot == null || Definition == null || !Definition.isBoss) return;
+            var tuning = RemakeVisualTuningSO.Active;
+            if (kind == RemakeBossShieldEventKind.Activated)
+            {
+                _bossShieldBurstTimer = 0f;
+                _bossShieldRoot.gameObject.SetActive(true);
+                PositionBossShieldShards(tuning != null ? tuning.bossShieldOrbitRadius : 1.45f, 1f, 1f);
+            }
+            else if (kind == RemakeBossShieldEventKind.Shattered)
+            {
+                _bossShieldBurstShattered = true;
+                _bossShieldBurstTimer = tuning != null ? tuning.bossShieldBreakBurstSec : 0.48f;
+                _bossShieldRoot.gameObject.SetActive(true);
+            }
+            else if (kind == RemakeBossShieldEventKind.Expired)
+            {
+                _bossShieldBurstShattered = false;
+                _bossShieldBurstTimer = tuning != null ? tuning.bossShieldExpireFadeSec : 0.42f;
+                _bossShieldRoot.gameObject.SetActive(true);
+            }
+            else
+            {
+                _bossShieldBurstTimer = 0f;
+                _bossShieldRoot.gameObject.SetActive(false);
+            }
+        }
+
+        private void UpdateBossShieldVisual(float dt)
+        {
+            if (_bossShieldRoot == null || Definition == null || !Definition.isBoss) return;
+            var engine = GameplayEngine.Instance;
+            var tuning = RemakeVisualTuningSO.Active;
+            float baseRadius = tuning != null ? tuning.bossShieldOrbitRadius : 1.45f;
+            float spinSpd = tuning != null ? tuning.bossShieldSpinDegPerSec : 68f;
+
+            if (_bossShieldBurstTimer > 0f)
+            {
+                float maxDur = _bossShieldBurstShattered
+                    ? (tuning != null ? tuning.bossShieldBreakBurstSec : 0.48f)
+                    : (tuning != null ? tuning.bossShieldExpireFadeSec : 0.42f);
+                _bossShieldBurstTimer = Mathf.Max(0f, _bossShieldBurstTimer - dt);
+                float u = 1f - (_bossShieldBurstTimer / Mathf.Max(0.05f, maxDur));
+                // Shattered = shards burst OUTWARD; Expired = shards contract & fade INWARD!
+                float rad = _bossShieldBurstShattered
+                    ? Mathf.Lerp(baseRadius, baseRadius * 2.35f, u * (2f - u))
+                    : Mathf.Lerp(baseRadius, baseRadius * 0.25f, u * u);
+                float alpha = 1f - u;
+                float scale = _bossShieldBurstShattered ? Mathf.Lerp(1.05f, 0.55f, u) : Mathf.Lerp(0.95f, 0.30f, u);
+                _bossShieldRoot.Rotate(0f, (_bossShieldBurstShattered ? spinSpd * 2.2f : -spinSpd * 0.6f) * dt, 0f, Space.Self);
+                PositionBossShieldShards(rad, scale, alpha);
+                if (_bossShieldBurstTimer <= 0f) _bossShieldRoot.gameObject.SetActive(false);
+                return;
+            }
+
+            if (engine != null && engine.BossShieldActive)
+            {
+                if (!_bossShieldRoot.gameObject.activeSelf)
+                    _bossShieldRoot.gameObject.SetActive(true);
+                float hpRatio = engine.BossShieldMaxHp > 0 ? Mathf.Clamp01((float)(engine.BossShieldHp / engine.BossShieldMaxHp)) : 1f;
+                // Gradually crack/pulse faster as real shield HP drops
+                float crackSpin = Mathf.Lerp(spinSpd * 1.85f, spinSpd, hpRatio);
+                _bossShieldRoot.Rotate(0f, crackSpin * dt, 0f, Space.Self);
+                float pulse = 1f + (1f - hpRatio) * 0.10f * Mathf.Sin(Time.time * 18f);
+                PositionBossShieldShards(baseRadius * pulse, Mathf.Lerp(0.86f, 1.04f, hpRatio), Mathf.Lerp(0.58f, 0.94f, hpRatio), 1f - hpRatio);
+            }
+            else if (_bossShieldRoot.gameObject.activeSelf)
+            {
+                _bossShieldRoot.gameObject.SetActive(false);
+            }
+        }
+
+        private void PositionBossShieldShards(float radius, float scaleMult, float alpha, float crackFactor = 0f)
+        {
+            Color jade = Color.Lerp(new Color(0.32f, 0.90f, 0.74f, alpha), new Color(1.0f, 0.84f, 0.34f, alpha), crackFactor);
+            for (int i = 0; i < 3; i++)
+            {
+                var tr = _bossShieldShards[i];
+                if (tr == null) continue;
+                float ang = (i * 120f) * Mathf.Deg2Rad;
+                tr.localPosition = new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius);
+                tr.localRotation = Quaternion.Euler(0f, -(i * 120f) + 90f, 0f);
+                tr.localScale = new Vector3(1.15f * scaleMult, 0.72f * scaleMult, 1f);
+                var mr = _bossShieldRenderers[i];
+                if (mr != null)
+                {
+                    mr.GetPropertyBlock(_mpb);
+                    _mpb.SetColor(ColorPropId, jade);
+                    mr.SetPropertyBlock(_mpb);
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_bossShieldMat != null) Destroy(_bossShieldMat);
+            if (_bossShieldTex != null) Destroy(_bossShieldTex);
+        }
+
         public void DespawnImmediate()
         {
             IsAlive = false;
             _isDying = false;
+            IsHerbGuardInvader = false;
+            _bossShieldBurstTimer = 0f;
+            if (_bossShieldRoot != null) _bossShieldRoot.gameObject.SetActive(false);
+            if (_herbInvaderMark != null) _herbInvaderMark.SetActive(false);
             gameObject.SetActive(false);
         }
 
@@ -450,6 +571,77 @@ namespace KhiVanChiTu.Remake
             _hpBarFill = fillQuad.transform;
 
             barGo.SetActive(false);
+
+            // Boss X-10 3-Shard Jade Barrier Ring (cracks with real shield HP; bursts outward on break, contracts inward on expire)
+            var shieldGo = new GameObject("BossJadeShieldRing");
+            shieldGo.transform.SetParent(transform, false);
+            shieldGo.transform.localPosition = new Vector3(0f, 1.05f, 0f);
+            _bossShieldRoot = shieldGo.transform;
+            Texture2D shardArt = CodexArtLoader.LoadCodexTexture("VFX/vfx_jade_shield_shard");
+            if (shardArt == null)
+            {
+                _bossShieldTex = CreateProceduralShieldShardTexture(64, 64);
+                shardArt = _bossShieldTex;
+            }
+            Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? unlit;
+            _bossShieldMat = new Material(pShader) { mainTexture = shardArt, color = Color.white };
+            if (_bossShieldMat.HasProperty("_BaseMap")) _bossShieldMat.SetTexture("_BaseMap", shardArt);
+            if (_bossShieldMat.HasProperty("_Surface"))
+            {
+                _bossShieldMat.SetFloat("_Surface", 1f);
+                _bossShieldMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                _bossShieldMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                _bossShieldMat.SetInt("_ZWrite", 0);
+                _bossShieldMat.SetInt("_Cull", 0);
+                _bossShieldMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _bossShieldMat.renderQueue = 3010;
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                var q = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
+                q.name = $"ShieldShard_{i}";
+                q.transform.SetParent(_bossShieldRoot, false);
+                var mr = q.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = _bossShieldMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                _bossShieldShards[i] = q.transform;
+                _bossShieldRenderers[i] = mr;
+            }
+            shieldGo.SetActive(false);
+
+            // Herb Garden leaf-marked invader beacon (for Bách Thảo Viên Bảo Hộ Linh Chi)
+            _herbInvaderMark = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
+            _herbInvaderMark.name = "HerbInvaderMark";
+            _herbInvaderMark.transform.SetParent(transform, false);
+            _herbInvaderMark.transform.localPosition = new Vector3(0f, 2.55f, 0f);
+            _herbInvaderMark.transform.localScale = new Vector3(0.42f, 0.42f, 1f);
+            var hMr = _herbInvaderMark.GetComponent<MeshRenderer>();
+            hMr.sharedMaterial = new Material(unlit) { color = new Color(0.24f, 0.90f, 0.44f, 0.95f) };
+            hMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            hMr.receiveShadows = false;
+            _herbInvaderMark.SetActive(false);
+        }
+
+        private static Texture2D CreateProceduralShieldShardTexture(int w, int h)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            for (int y = 0; y < h; y++)
+            {
+                float ny = (y / (float)(h - 1)) * 2f - 1f;
+                for (int x = 0; x < w; x++)
+                {
+                    float nx = (x / (float)(w - 1)) * 2f - 1f;
+                    float arc = Mathf.Abs(ny - (0.28f - nx * nx * 0.42f));
+                    float mask = Mathf.Abs(nx) < 0.88f && arc < 0.34f
+                        ? Mathf.Clamp01(1f - arc / 0.34f) * Mathf.Clamp01((0.88f - Mathf.Abs(nx)) / 0.16f)
+                        : 0f;
+                    float rim = arc > 0.20f && arc < 0.34f ? 1f : 0.72f;
+                    tex.SetPixel(x, y, new Color(rim, 1f, rim, mask * 0.92f));
+                }
+            }
+            tex.Apply(false, true);
+            return tex;
         }
     }
 }

@@ -273,7 +273,7 @@ namespace KhiVanChiTu.Remake
 
         public static readonly IReadOnlyList<MainQuestSpec> MainQuests = new[]
         {
-            new MainQuestSpec { id = "q1_kill5", title = "Tiêu diệt 5 Yêu Thú tại Đồng Cỏ 1-1", targetRoute = "arena", targetCount = 5, rewardLinhThach = 120, rewardDaoPoints = 0, rewardSwordLevel = 1 },
+            new MainQuestSpec { id = "q1_kill5", title = "Hạ 5 yêu thú để nhận phôi kiếm đầu tiên", targetRoute = "arena", targetCount = 5, rewardLinhThach = 120, rewardDaoPoints = 0, rewardSwordLevel = 1 },
             new MainQuestSpec { id = "q2_merge_lv2", title = "Mở Kiếm Lộ và ghép thành Kiếm Cấp 2", targetRoute = "swordpath", targetCount = 1, rewardLinhThach = 200, rewardDaoPoints = 1, rewardSwordLevel = 0 },
             new MainQuestSpec { id = "q3_reach_t4", title = "Tu luyện đạt Luyện Khí Tầng 4 (Mở Đạo Vận & Lôi Phạt)", targetRoute = "breakthrough", targetCount = 4, rewardLinhThach = 300, rewardDaoPoints = 1, rewardSwordLevel = 0 },
             new MainQuestSpec { id = "q4_daovan_skill", title = "Nâng Đạo Tâm trên Cây Đạo Vận", targetRoute = "daovan", targetCount = 1, rewardLinhThach = 450, rewardDaoPoints = 1, rewardSwordLevel = 0 },

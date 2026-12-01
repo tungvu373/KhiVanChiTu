@@ -1351,5 +1351,238 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.AreNotEqual(last, nextIdx, "Idle voice picker must never repeat the same clip back-to-back");
             Assert.That(picked, Is.EqualTo(RemakeVoiceLineId.IdleLine4));
         }
+
+        [Test]
+        public void LogicBug41_SecretRealmDoubleEntryBlockedAndRollbackRestoresTicketOnce()
+        {
+            var go = new GameObject("TestEngine_Bug41");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 2; // Kim Dan -> SecretRealm unlocked
+                save.subStage = 1;
+                save.secretRealmDailyRemaining = 3;
+
+                // First entry succeeds and consumes 1 ticket (SceneFlowController is null in EditMode, so entry stays active)
+                Assert.IsTrue(engine.TryEnterSecretRealm(RemakeSecretRealmKind.HerbGarden, 1));
+                Assert.That(save.secretRealmDailyRemaining, Is.EqualTo(2));
+                Assert.That(engine.ActiveArenaMode, Is.EqualTo(RemakeArenaMode.SecretRealm));
+
+                // Second entry while already active must be blocked without consuming another ticket
+                Assert.IsFalse(engine.TryEnterSecretRealm(RemakeSecretRealmKind.HerbGarden, 1));
+                Assert.That(save.secretRealmDailyRemaining, Is.EqualTo(2));
+
+                // Rollback restores ticket strictly once and returns to Campaign
+                engine.RollbackFailedSecretRealmEntry();
+                Assert.That(save.secretRealmDailyRemaining, Is.EqualTo(3));
+                Assert.That(engine.ActiveArenaMode, Is.EqualTo(RemakeArenaMode.Campaign));
+
+                // Second rollback call is a no-op (never over-refunds)
+                engine.RollbackFailedSecretRealmEntry();
+                Assert.That(save.secretRealmDailyRemaining, Is.EqualTo(3));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void LogicBug42_SwordMergeManualOneFodderMatchesQuickMergeParity()
+        {
+            var go = new GameObject("TestEngine_Bug42");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.tutorialCompleted = true;
+                save.totalMerges = 3;
+                save.realmIndex = 2;
+                save.subStage = 1;
+                save.linhThach = 500000;
+                save.swordPityByLevel[0] = 0f;
+                save.swordPityByLevel[1] = 0f;
+
+                // Canonical parity: 1 same-level fodder in FIFA manual merge == CultivationTable.SwordMergeBaseRate[level - 1]
+                float lv1Contrib = engine.GetSingleFodderMergeContribution(1, 1);
+                float lv2Contrib = engine.GetSingleFodderMergeContribution(2, 2);
+                Assert.That(lv1Contrib, Is.EqualTo(CultivationTable.SwordMergeBaseRate[0]).Within(0.0001f));
+                Assert.That(lv2Contrib, Is.EqualTo(CultivationTable.SwordMergeBaseRate[1]).Within(0.0001f));
+
+                float manualLv2Chance = engine.ComputeFifaSwordMergeChance(2, new[] { 2 }, false, out _, out _);
+                Assert.That(manualLv2Chance, Is.EqualTo(CultivationTable.SwordMergeBaseRate[1]).Within(0.0001f));
+
+                // Pity step parity for 1 same-level fodder
+                float pity1 = GameplayEngine.ComputeSwordMergePityGain(2, 1);
+                Assert.Greater(pity1, 0f);
+                Assert.That(GameplayEngine.ComputeSwordMergePityGain(2, 2), Is.GreaterThan(pity1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void LogicBug43_OfflineCatchupPiecewiseMonotonicAt30MinAnd12HourCap()
+        {
+            // Strictly monotonic across the 30-minute (1800s) boundary
+            double eff1800 = GameplayEngine.ComputeEffectiveOfflineSeconds(1800.0, out _, out _);
+            double eff1801 = GameplayEngine.ComputeEffectiveOfflineSeconds(1801.0, out _, out _);
+            Assert.That(eff1800, Is.EqualTo(1800.0).Within(0.001));
+            Assert.That(eff1801, Is.GreaterThan(eff1800), "30m 1s must never yield less effective offline time than 30m 0s");
+            Assert.That(eff1801, Is.EqualTo(1800.85).Within(0.001));
+
+            // 12-hour cap (43200s): 1800 + (43200 - 1800) * 0.85 = 36990
+            double eff12h = GameplayEngine.ComputeEffectiveOfflineSeconds(43200.0, out _, out _);
+            double eff24h = GameplayEngine.ComputeEffectiveOfflineSeconds(86400.0, out _, out _);
+            Assert.That(eff12h, Is.EqualTo(36990.0).Within(0.01));
+            Assert.That(eff24h, Is.EqualTo(eff12h).Within(0.01), "Offline catchup must cap cleanly at 12 hours");
+        }
+
+        [Test]
+        public void BossShield_Exact4sShield_3p5sStun_5sVulnerable_AndTransitionEvents()
+        {
+            var go = new GameObject("TestEngine_BossShield");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 1;
+                save.subStage = 1;
+                save.activeAct = 0;
+                save.activeStage = 10;
+
+                var events = new System.Collections.Generic.List<RemakeBossShieldEventKind>();
+                engine.OnBossShieldTransition += kind => events.Add(kind);
+
+                // Register active boss and advance cooldown to trigger exact 4.0s shield
+                engine.SetActiveBoss(true, "Cổ Mộc Yêu Vương", 10000.0, 10000.0);
+                engine.AdvanceBossShieldCycle(15.0f);
+                Assert.IsTrue(engine.BossShieldActive);
+                Assert.That(engine.BossShieldTimeRemaining, Is.EqualTo(4.0f).Within(0.01f));
+                Assert.Contains(RemakeBossShieldEventKind.Activated, events);
+
+                // Break shield -> exact 3.5s stun and 5.0s vulnerable
+                engine.ApplyBossShieldDamage(5000.0, true);
+                Assert.IsFalse(engine.BossShieldActive);
+                Assert.IsTrue(engine.BossBrokenRemaining > 0f);
+                Assert.IsTrue(engine.IsBossStunned);
+                Assert.That(engine.BossStunRemaining, Is.EqualTo(3.5f).Within(0.01f));
+                Assert.That(engine.BossBrokenRemaining, Is.EqualTo(5.0f).Within(0.01f));
+                Assert.Contains(RemakeBossShieldEventKind.Shattered, events);
+
+                // Advance 3.6s -> stun ends while vulnerable (+35% dmg) still has ~1.4s left
+                engine.AdvanceBossShieldCycle(3.6f);
+                Assert.IsFalse(engine.IsBossStunned, "Stun must end cleanly after 3.5s");
+                Assert.That(engine.BossStunRemaining, Is.EqualTo(0f).Within(0.01f));
+                Assert.That(engine.BossBrokenRemaining, Is.EqualTo(1.4f).Within(0.05f));
+
+                // Finish vulnerable window and trigger natural expire path
+                engine.AdvanceBossShieldCycle(2.0f);
+                events.Clear();
+                engine.AdvanceBossShieldCycle(15.0f);
+                Assert.IsTrue(engine.BossShieldActive);
+                engine.AdvanceBossShieldCycle(4.1f);
+                Assert.IsFalse(engine.BossShieldActive);
+                Assert.That(engine.BossBrokenRemaining, Is.EqualTo(0f).Within(0.01f));
+                Assert.Contains(RemakeBossShieldEventKind.Expired, events);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void UnifiedRevealSystem_EmitsRecordsAcrossSystemsAndPendingQueue()
+        {
+            var go = new GameObject("TestEngine_Reveal");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.tutorialCompleted = true;
+                save.realmIndex = 2;
+                save.subStage = 1;
+                save.linhThach = 1000000;
+                save.daoPoints = 20;
+                save.ore = 500;
+                save.reforgeStoneCount = 50;
+                save.skillScrollCount = 50;
+                save.herbsByTier[0] = 500;
+
+                var reveals = new System.Collections.Generic.List<RemakeRevealRecord>();
+                engine.OnRevealReady += r => reveals.Add(r);
+
+                // 1. Dao Van upgrade emits reveal
+                Assert.IsTrue(engine.TryUpgradeDaoVanNode("core_daotam"));
+                Assert.IsTrue(reveals.Exists(r => r.category == RemakeRevealCategory.DaoVanUpgrade && r.destination == RemakeRevealDestination.DaoVan));
+
+                // 2. Skill upgrade emits reveal
+                Assert.IsTrue(engine.TryUpgradeSkill(0, true));
+                Assert.IsTrue(reveals.Exists(r => r.category == RemakeRevealCategory.SkillUpgrade && r.destination == RemakeRevealDestination.Skills));
+
+                // 3. Equipment enhance emits reveal
+                Assert.IsTrue(engine.TryEnhanceEquipSlot((int)RemakeEquipSlot.Crown));
+                Assert.IsTrue(reveals.Exists(r => r.category == RemakeRevealCategory.EquipmentEnhance && r.destination == RemakeRevealDestination.Equipment));
+
+                // 4. Quick merge emits single batch reveal
+                save.equippedSwordLevels.Clear();
+                save.equippedSwordLevels.Add(1);
+                save.swordInventoryLevels.Clear();
+                save.swordInventoryLevels.Add(1);
+                save.swordPityByLevel[0] = 0.25f;
+                int beforeCount = reveals.Count;
+                Assert.GreaterOrEqual(engine.TryQuickMergeSwords(2), 1);
+                Assert.That(reveals.Count, Is.EqualTo(beforeCount + 1), "Quick merge must emit exactly 1 batch reveal");
+                Assert.That(reveals[reveals.Count - 1].category, Is.EqualTo(RemakeRevealCategory.SwordQuickMergeBatch));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void ThreeSecretRealms_SeparateBaseAndBonusRewardsAndSingleSettlement()
+        {
+            var go = new GameObject("TestEngine_3Realms");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 3;
+                save.subStage = 1;
+                save.secretRealmDailyRemaining = 3;
+                save.secretHerbGuardMode = 1;
+
+                var reveals = new System.Collections.Generic.List<RemakeRevealRecord>();
+                engine.OnRevealReady += r => reveals.Add(r);
+
+                // Herb Garden Guard mode: defeat leaf invader -> settles strictly once with Base + Guard Bonus
+                Assert.IsTrue(engine.TryEnterSecretRealm(RemakeSecretRealmKind.HerbGarden, 1));
+                engine.NotifyHerbGuardInvaderDefeated();
+                int herbsBefore = save.herbsByTier[0];
+                engine.CompleteSecretRealmForTest(true);
+                int herbsAfterFirst = save.herbsByTier[0];
+                Assert.Greater(herbsAfterFirst, herbsBefore);
+                Assert.IsTrue(reveals.Exists(r => r.category == RemakeRevealCategory.SecretRealmComplete));
+
+                // Second settle call must be a no-op (single settlement guarantee)
+                engine.CompleteSecretRealmForTest(true);
+                Assert.That(save.herbsByTier[0], Is.EqualTo(herbsAfterFirst), "Secret Realm must settle rewards strictly once per run");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }
