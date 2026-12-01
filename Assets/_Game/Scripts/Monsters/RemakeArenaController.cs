@@ -10,6 +10,9 @@ namespace KhiVanChiTu.Remake
 
         [Header("Arena References")]
         [SerializeField] private Transform playerTransform;
+        [SerializeField] private GameObject femalePlayerVisual;
+        [SerializeField] private GameObject malePlayerVisual;
+        [SerializeField] private RemakeCloudCushionVfx cloudCushion;
         [SerializeField] private Transform swordsRoot;
         [SerializeField] private Transform groundFormationRing;
         [SerializeField] private RemakeFlyingSwordActor flyingSwordPrefab;
@@ -17,17 +20,36 @@ namespace KhiVanChiTu.Remake
         [SerializeField] private MonsterDefinitionSO act1BossMonster;
 
         public Vector3 PlayerWorldPosition => playerTransform != null ? playerTransform.position : Vector3.zero;
+        // RemakePlayer_Xianxia.fbx faces local +Z (facing the Northern Mountains & combat arena forward).
+        public Vector3 PlayerFacingDirection => playerTransform != null ? playerTransform.forward : Vector3.forward;
 
         private readonly Dictionary<string, Queue<RemakeMonsterActor>> _monsterPools = new Dictionary<string, Queue<RemakeMonsterActor>>();
         private readonly List<RemakeMonsterActor> _activeMonsters = new List<RemakeMonsterActor>();
         private readonly List<RemakeFlyingSwordActor> _activeSwords = new List<RemakeFlyingSwordActor>();
 
         private Animator _playerAnimator;
+        private bool _hasPlayerCastParam;
+        private bool _hasPlayerTribParam;
+        private bool _hasPlayerRespawnParam;
+        private float _swordCommandAnimCooldown;
+        private static readonly int HashCastSkill = Animator.StringToHash("CastSkill");
+        private static readonly int HashInTribulation = Animator.StringToHash("InTribulation");
+        private static readonly int HashIsRespawning = Animator.StringToHash("IsRespawning");
         private GameObject _playerShadowDisc;
         private LineRenderer _playerRealmRing;
         private Material _playerRealmRingMat;
+        private Renderer[] _playerMeshRenderers;
+        private Vector3 _playerBaseScale = Vector3.one * 1.25f;
+        private float _respawnAnimTimer;
+        private bool _playerDissolved;
         private float _spawnCooldown;
         private float _waveCheckTimer = 0.25f;
+        private int _currentWaveIndex;
+        private int _totalWaves = 3;
+        private int[] _waveCounts = { 3, 3, 4 };
+        private bool _finalWaveIsBoss;
+        private Vector3 _baseGroundRingScale = Vector3.one;
+        private float _formationPulseTimer;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -43,17 +65,41 @@ namespace KhiVanChiTu.Remake
                 return;
             }
             Instance = this;
+            if (groundFormationRing != null)
+                _baseGroundRingScale = groundFormationRing.localScale;
 
             if (playerTransform != null)
             {
-                playerTransform.localScale = Vector3.one * 1.25f;
-                _playerAnimator = playerTransform.GetComponentInChildren<Animator>();
+                _playerBaseScale = Vector3.one * 1.25f;
+                playerTransform.localScale = _playerBaseScale;
+                SyncPlayerGenderVisual();
+                EnsureCloudCushion();
                 CreatePlayerShadowDisc();
                 CreatePlayerRealmAura();
                 SyncPlayerRealmAura();
             }
 
             PrewarmMonsterPools();
+        }
+
+        public void SyncPlayerGenderVisual()
+        {
+            if (playerTransform == null) return;
+            var gender = SaveService.Current != null ? SaveService.Current.gender : RemakeCharacterGender.Female;
+            if (femalePlayerVisual != null && malePlayerVisual != null)
+            {
+                femalePlayerVisual.SetActive(gender == RemakeCharacterGender.Female);
+                malePlayerVisual.SetActive(gender == RemakeCharacterGender.Male);
+                GameObject activeGo = gender == RemakeCharacterGender.Male ? malePlayerVisual : femalePlayerVisual;
+                _playerAnimator = activeGo.GetComponentInChildren<Animator>(true);
+                _playerMeshRenderers = activeGo.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            }
+            else
+            {
+                _playerAnimator = playerTransform.GetComponentInChildren<Animator>();
+                _playerMeshRenderers = playerTransform.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            }
+            CachePlayerAnimatorParams();
         }
 
         private void OnEnable()
@@ -64,6 +110,8 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnSkillCast += HandleSkillCast;
                 GameplayEngine.Instance.OnTribulationStateChanged += HandleTribulationStateChanged;
                 GameplayEngine.Instance.OnTribulationStrike += HandleTribulationStrike;
+                GameplayEngine.Instance.OnRespawnStateChanged += HandleRespawnStateChanged;
+                GameplayEngine.Instance.OnBreakthroughResolved += HandleBreakthroughRealmVisual;
             }
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged += HandleGraphicsChanged;
@@ -77,9 +125,51 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnSkillCast -= HandleSkillCast;
                 GameplayEngine.Instance.OnTribulationStateChanged -= HandleTribulationStateChanged;
                 GameplayEngine.Instance.OnTribulationStrike -= HandleTribulationStrike;
+                GameplayEngine.Instance.OnRespawnStateChanged -= HandleRespawnStateChanged;
+                GameplayEngine.Instance.OnBreakthroughResolved -= HandleBreakthroughRealmVisual;
             }
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= HandleGraphicsChanged;
+        }
+
+        private void HandleBreakthroughRealmVisual(bool success, string _)
+        {
+            if (success) SyncPlayerRealmAura();
+        }
+
+        private void EnsureCloudCushion()
+        {
+            if (playerTransform == null) return;
+            if (cloudCushion == null)
+                cloudCushion = playerTransform.GetComponentInChildren<RemakeCloudCushionVfx>(true);
+            if (cloudCushion == null)
+            {
+                var prefab = Resources.Load<RemakeCloudCushionVfx>("VFX/VFX_PlayerCloudCushion");
+                if (prefab != null)
+                {
+                    cloudCushion = Instantiate(prefab, playerTransform, false);
+                    cloudCushion.name = "PlayerCloudCushion";
+                    cloudCushion.transform.localPosition = RemakeCloudCushionVfx.BaseCloudLocalOffset;
+                    cloudCushion.transform.localRotation = Quaternion.identity;
+                    cloudCushion.transform.localScale = Vector3.one;
+                }
+                else
+                {
+                    var go = new GameObject("PlayerCloudCushion");
+                    go.transform.SetParent(playerTransform, false);
+                    go.transform.localPosition = RemakeCloudCushionVfx.BaseCloudLocalOffset;
+                    cloudCushion = go.AddComponent<RemakeCloudCushionVfx>();
+                    cloudCushion.InitializeRuntime(null);
+                }
+            }
+            ApplyPlayerSeatHeight(RemakeCloudCushionVfx.BaseSeatLocalY);
+        }
+
+        private void ApplyPlayerSeatHeight(float localY)
+        {
+            Vector3 seatPos = new Vector3(0f, localY, 0f);
+            if (femalePlayerVisual != null) femalePlayerVisual.transform.localPosition = seatPos;
+            if (malePlayerVisual != null) malePlayerVisual.transform.localPosition = seatPos;
         }
 
         private void OnDestroy()
@@ -95,37 +185,86 @@ namespace KhiVanChiTu.Remake
             SpawnNextWaveIfNeeded();
         }
 
+        public void TriggerFormationResonance(float duration = 5.5f)
+        {
+            _formationPulseTimer = Mathf.Max(_formationPulseTimer, duration);
+        }
+
         private void Update()
         {
             if (SceneFlowController.Instance != null && !SceneFlowController.Instance.IsInGame) return;
 
-            _spawnCooldown -= Time.deltaTime;
-            _waveCheckTimer += Time.deltaTime;
-            if (_waveCheckTimer >= 0.25f)
-            {
-                _waveCheckTimer = 0f;
-                SpawnNextWaveIfNeeded();
-            }
+            var engine = GameplayEngine.Instance;
+            bool respawning = engine != null && engine.IsRespawning;
+            bool inTrib = engine != null && engine.IsInTribulation;
 
-            // Keep ground formation ring & realm aura rotating (faster during 15s Tribulation Seclusion!)
-            bool inTrib = GameplayEngine.Instance != null && GameplayEngine.Instance.IsInTribulation;
-            if (groundFormationRing != null)
-                groundFormationRing.Rotate(0f, 0f, (inTrib ? 92f : 18f) * Time.deltaTime, Space.Self);
-            if (_playerRealmRing != null)
-                _playerRealmRing.transform.Rotate(0f, (inTrib ? -135f : -24f) * Time.deltaTime, 0f, Space.Self);
-
-            // Face closest active enemy cleanly
-            if (playerTransform != null && _activeMonsters.Count > 0)
+            if (respawning && playerTransform != null)
             {
-                RemakeMonsterActor nearest = FindNearestActive();
-                if (nearest != null)
+                // Play collapse animation (0..0.72s), then dissolve into ascending Spirit Motes (tan bien)!
+                _respawnAnimTimer += Time.deltaTime;
+                if (!_playerDissolved && _respawnAnimTimer >= 0.72f)
                 {
-                    Vector3 look = nearest.transform.position - playerTransform.position;
-                    look.y = 0f;
-                    if (look.sqrMagnitude > 0.01f)
-                        playerTransform.rotation = Quaternion.Slerp(playerTransform.rotation, Quaternion.LookRotation(look), 7f * Time.deltaTime);
+                    _playerDissolved = true;
+                    RemakeVfxPool.Instance?.SpawnDeathDissolve(PlayerWorldPosition + Vector3.up * 0.35f);
+                }
+                if (_respawnAnimTimer >= 0.68f)
+                {
+                    float vanishT = Mathf.Clamp01((_respawnAnimTimer - 0.68f) / 0.38f);
+                    float s = Mathf.Lerp(1f, 0.02f, vanishT * vanishT);
+                    playerTransform.localScale = _playerBaseScale * s;
+                    cloudCushion?.SetDissolveProgress(vanishT);
+                    if (vanishT >= 0.99f)
+                        SetPlayerVisualVisible(false);
+                }
+                else
+                {
+                    cloudCushion?.SetDissolveProgress(Mathf.Clamp01(_respawnAnimTimer / 0.68f) * 0.28f);
                 }
             }
+
+            if (cloudCushion != null)
+            {
+                float seatY = cloudCushion.TickCloud(Time.deltaTime);
+                ApplyPlayerSeatHeight(seatY);
+            }
+
+            if (!respawning && !inTrib)
+            {
+                _spawnCooldown -= Time.deltaTime;
+                _waveCheckTimer += Time.deltaTime;
+                if (_waveCheckTimer >= 0.25f)
+                {
+                    _waveCheckTimer = 0f;
+                    SpawnNextWaveIfNeeded();
+                }
+
+                if (_swordCommandAnimCooldown > 0f)
+                    _swordCommandAnimCooldown -= Time.deltaTime;
+                else if (_activeMonsters.Count > 0)
+                {
+                    _swordCommandAnimCooldown = 8.0f;
+                    TriggerPlayerCastAnim();
+                }
+            }
+
+            if (_formationPulseTimer > 0f)
+                _formationPulseTimer = Mathf.Max(0f, _formationPulseTimer - Time.deltaTime);
+
+            // Ground formation ring & realm aura: calm steady rotation, amplified & lingering when Formation active or skill cast!
+            bool hasActiveForm = SaveService.Current != null && SaveService.Current.activeMainFormation >= 0;
+            if (groundFormationRing != null)
+            {
+                float ringSpd = inTrib ? 92f : (_formationPulseTimer > 0f ? 32f : hasActiveForm ? 20f : 11f);
+                groundFormationRing.Rotate(0f, 0f, ringSpd * Time.deltaTime, Space.Self);
+                float pulseBoost = _formationPulseTimer > 0f
+                    ? 1.14f + 0.06f * Mathf.Sin(Time.time * 3.6f)
+                    : hasActiveForm
+                        ? 1.05f + 0.03f * Mathf.Sin(Time.time * 2.0f)
+                        : 1.0f;
+                groundFormationRing.localScale = _baseGroundRingScale * pulseBoost;
+            }
+            if (_playerRealmRing != null)
+                _playerRealmRing.transform.Rotate(0f, (inTrib ? -135f : -18f) * Time.deltaTime, 0f, Space.Self);
         }
 
         public bool HasAliveTarget()
@@ -179,7 +318,7 @@ namespace KhiVanChiTu.Remake
             if (flyingSwordPrefab == null || swordsRoot == null) return;
             var save = SaveService.Current;
             int maxSlots = CultivationTable.GetMaxSwordSlotsForRealm(save.realmIndex);
-            int targetCount = Mathf.Clamp(save.equippedSwordLevels.Count, 1, maxSlots);
+            int targetCount = Mathf.Clamp(save.equippedSwordLevels.Count, 0, maxSlots);
 
             while (_activeSwords.Count < targetCount)
             {
@@ -207,6 +346,7 @@ namespace KhiVanChiTu.Remake
                 ReturnMonsterToPool(_activeMonsters[i]);
             }
             _activeMonsters.Clear();
+            _currentWaveIndex = 0;
             _spawnCooldown = 0f;
             GameplayEngine.Instance?.SetActiveBoss(false, "", 0, 0);
             SpawnNextWaveIfNeeded();
@@ -229,93 +369,117 @@ namespace KhiVanChiTu.Remake
 
         private void SpawnNextWaveIfNeeded()
         {
-            if (_spawnCooldown > 0f) return;
+            // Strict Wave-Based Spawning: NEVER trickle-spawn replacements while current wave still has alive monsters!
+            if (_activeMonsters.Count > 0 || _spawnCooldown > 0f) return;
             var engine = GameplayEngine.Instance;
-            if (engine == null || engine.IsInTribulation) return;
+            if (engine == null || engine.IsInTribulation || engine.IsRespawning) return;
 
             var stage = engine.GetCurrentStageSpec();
+            GameplayEngine.GetWavePlan(engine.ActiveArenaMode, stage.isBossStage, engine.ActiveChallengeFloor,
+                out _totalWaves, out _waveCounts, out _finalWaveIsBoss);
+
+            _currentWaveIndex++;
+            if (_currentWaveIndex > _totalWaves)
+            {
+                if (engine.ActiveArenaMode == RemakeArenaMode.Campaign)
+                    _currentWaveIndex = 1; // Continuous idle wave loop in Campaign
+                else
+                    return; // Challenge mode ends on last kill
+            }
+
+            int count = _waveCounts[Mathf.Clamp(_currentWaveIndex - 1, 0, _waveCounts.Length - 1)];
+            bool isFinalWave = _currentWaveIndex >= _totalWaves;
             Vector3 center = PlayerWorldPosition;
+            MonsterDefinitionSO[] pool = ResolveNormalPool(engine);
+            MonsterDefinitionSO bossDef = ResolveBossDefinition(engine);
+
+            string banner = null;
 
             if (engine.ActiveArenaMode == RemakeArenaMode.DemonTower)
             {
-                if (_activeMonsters.Count > 0) return;
                 var towerSpec = CultivationTable.GetDemonTowerFloorSpec(engine.ActiveChallengeFloor);
-                if (towerSpec.enemyCount == 1)
+                if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
-                    MonsterDefinitionSO bossDef = ResolveBossDefinition(engine);
-                    if (bossDef != null)
-                    {
-                        SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, center + new Vector3(1.1f, 0f, 2.5f));
-                        engine.SetActiveBoss(true, $"Hộ Tháp Tầng {engine.ActiveChallengeFloor}", towerSpec.hp, towerSpec.hp);
-                    }
+                    SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, center + new Vector3(1.0f, 0f, 2.6f));
+                    engine.SetActiveBoss(true, $"Hộ Tháp Tầng {engine.ActiveChallengeFloor}", towerSpec.hp, towerSpec.hp);
+                    MeadowEnvironmentController.Instance?.AddCameraTrauma(0.24f);
+                    banner = $"Hộ Tháp Thủ Lĩnh Tầng {engine.ActiveChallengeFloor} xuất hiện!";
                 }
-                else
+                else if (pool != null && pool.Length > 0)
                 {
-                    MonsterDefinitionSO[] pool = ResolveNormalPool(engine);
-                    if (pool != null && pool.Length > 0)
-                    {
-                        for (int i = 0; i < engine.ChallengeKillsRemaining; i++)
-                        {
-                            float rad = (i * (360f / Mathf.Max(1, engine.ChallengeKillsRemaining))) * Mathf.Deg2Rad;
-                            Vector3 pos = center + new Vector3(Mathf.Cos(rad) * 3.8f, 0f, Mathf.Sin(rad) * 4.5f);
-                            SpawnOneCustom(pool[i % pool.Length], towerSpec.hp, towerSpec.dmg, pos);
-                        }
-                    }
+                    double waveHp = _finalWaveIsBoss ? Math.Round(towerSpec.hp * 0.22) : towerSpec.hp;
+                    SpawnWaveRingCustom(pool, count, waveHp, towerSpec.dmg, center, isFinalWave && !_finalWaveIsBoss);
+                    banner = isFinalWave ? $"Tầng {engine.ActiveChallengeFloor} — Đợt Cuối (Tinh Anh)!" : $"Vạn Yêu Tháp T{engine.ActiveChallengeFloor} — Đợt {_currentWaveIndex}/{_totalWaves}";
                 }
-                _spawnCooldown = 0.7f;
-                return;
             }
-
-            if (engine.ActiveArenaMode == RemakeArenaMode.SecretRealm)
+            else if (engine.ActiveArenaMode == RemakeArenaMode.SecretRealm)
             {
-                if (_activeMonsters.Count > 0) return;
                 var srSpec = CultivationTable.GetSecretRealmTierSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
-                MonsterDefinitionSO[] pool = ResolveNormalPool(engine);
                 if (pool != null && pool.Length > 0)
                 {
-                    int spawnCnt = Mathf.Clamp(engine.ChallengeKillsRemaining, 1, 6);
-                    for (int i = 0; i < spawnCnt; i++)
-                    {
-                        float rad = (i * (360f / spawnCnt) + 20f) * Mathf.Deg2Rad;
-                        Vector3 pos = center + new Vector3(Mathf.Cos(rad) * 4.0f, 0f, Mathf.Sin(rad) * 4.8f);
-                        SpawnOneCustom(pool[i % pool.Length], srSpec.hp, srSpec.dmg, pos);
-                    }
+                    SpawnWaveRingCustom(pool, count, srSpec.hp, srSpec.dmg, center, isFinalWave);
+                    banner = isFinalWave ? $"{srSpec.title} — Đợt Cuối (Thủ Vệ Tinh Anh)!" : $"{srSpec.title} — Đợt {_currentWaveIndex}/{_totalWaves}";
                 }
-                _spawnCooldown = 0.7f;
-                return;
             }
-
-            if (stage.isBossStage)
+            else if (_finalWaveIsBoss && isFinalWave)
             {
-                MonsterDefinitionSO bossDef = ResolveBossDefinition(engine);
-                if (_activeMonsters.Count == 0 && bossDef != null)
+                if (bossDef != null)
                 {
-                    SpawnOne(bossDef, stage, center + new Vector3(1.2f, 0f, 2.2f));
+                    SpawnOne(bossDef, stage, center + new Vector3(1.1f, 0f, 2.4f));
                     engine.SetActiveBoss(true, bossDef.displayName, stage.enemyHp * bossDef.hpMultiplier, stage.enemyHp * bossDef.hpMultiplier);
-                    _spawnCooldown = 0.8f;
+                    MeadowEnvironmentController.Instance?.AddCameraTrauma(0.28f);
+                    banner = $"Thủ Lĩnh {bossDef.displayName} giáng lâm!";
                 }
-                return;
+            }
+            else if (pool != null && pool.Length > 0)
+            {
+                double hpMult = stage.isBossStage ? 0.20 : 1.0; // Vanguard wave before Boss X-10
+                SpawnWaveRingCampaign(pool, count, stage, center, hpMult, isFinalWave && !stage.isBossStage);
+                if (_currentWaveIndex >= 2)
+                    banner = isFinalWave ? $"Ải {stage.stageCode} — Đợt Cuối (Yêu Thú Tinh Anh)!" : $"Ải {stage.stageCode} — Đợt {_currentWaveIndex}/{_totalWaves}";
+                else if (stage.isBossStage)
+                    banner = $"Ải Boss {stage.stageCode} — Dọn Hộ Vệ Đợt 1/{_totalWaves}!";
             }
 
-            const int desired = 6;
-            MonsterDefinitionSO[] normPool = ResolveNormalPool(engine);
-            if (_activeMonsters.Count < desired && normPool != null && normPool.Length > 0)
+            RemakeVfxPool.Instance?.SpawnDeathDissolve(center + Vector3.up * 0.3f);
+            engine.ReportWaveState(_currentWaveIndex, _totalWaves, _activeMonsters.Count, banner);
+        }
+
+        private void SpawnWaveRingCampaign(MonsterDefinitionSO[] pool, int count, ActStageDatabaseSO.StageSpec stage, Vector3 center, double hpScale, bool includeElite)
+        {
+            float baseAngle = UnityEngine.Random.Range(0f, 360f);
+            float sector = 360f / Mathf.Max(1, count);
+            for (int i = 0; i < count; i++)
             {
-                int toSpawn = desired - _activeMonsters.Count;
-                float baseAngle = UnityEngine.Random.Range(0f, 360f);
-                float sector = 360f / Mathf.Max(1, toSpawn);
-                for (int i = 0; i < toSpawn; i++)
-                {
-                    MonsterDefinitionSO def = normPool[UnityEngine.Random.Range(0, normPool.Length)];
-                    if (def == null) continue;
-                    float deg = baseAngle + i * sector + UnityEngine.Random.Range(-22f, 22f);
-                    float rad = deg * Mathf.Deg2Rad;
-                    float rx = UnityEngine.Random.Range(3.3f, 4.2f);
-                    float rz = UnityEngine.Random.Range(4.2f, 6.2f);
-                    Vector3 spawnPos = center + new Vector3(Mathf.Cos(rad) * rx, 0f, Mathf.Sin(rad) * rz);
-                    SpawnOne(def, stage, spawnPos);
-                }
-                _spawnCooldown = 0.65f;
+                MonsterDefinitionSO def = pool[UnityEngine.Random.Range(0, pool.Length)];
+                if (def == null) continue;
+                bool isElite = includeElite && i == 0;
+                float deg = baseAngle + i * sector + UnityEngine.Random.Range(-18f, 18f);
+                float rad = deg * Mathf.Deg2Rad;
+                Vector3 pos = center + new Vector3(Mathf.Cos(rad) * UnityEngine.Random.Range(3.4f, 4.3f), 0f, Mathf.Sin(rad) * UnityEngine.Random.Range(4.0f, 5.8f));
+                double hp = Math.Round(stage.enemyHp * def.hpMultiplier * hpScale * (isElite ? 1.35 : 1.0));
+                double dmg = Math.Round(stage.enemyDamage * def.damageMultiplier * (isElite ? 1.15 : 1.0));
+                SpawnOneCustom(def, hp, dmg, pos);
+                if (isElite && _activeMonsters.Count > 0)
+                    _activeMonsters[_activeMonsters.Count - 1].transform.localScale *= 1.18f;
+            }
+        }
+
+        private void SpawnWaveRingCustom(MonsterDefinitionSO[] pool, int count, double baseHp, double baseDmg, Vector3 center, bool includeElite)
+        {
+            float baseAngle = UnityEngine.Random.Range(0f, 360f);
+            float sector = 360f / Mathf.Max(1, count);
+            for (int i = 0; i < count; i++)
+            {
+                MonsterDefinitionSO def = pool[i % pool.Length];
+                if (def == null) continue;
+                bool isElite = includeElite && i == 0;
+                float deg = baseAngle + i * sector + UnityEngine.Random.Range(-16f, 16f);
+                float rad = deg * Mathf.Deg2Rad;
+                Vector3 pos = center + new Vector3(Mathf.Cos(rad) * 3.9f, 0f, Mathf.Sin(rad) * 4.8f);
+                SpawnOneCustom(def, baseHp * (isElite ? 1.35 : 1.0), baseDmg * (isElite ? 1.15 : 1.0), pos);
+                if (isElite && _activeMonsters.Count > 0)
+                    _activeMonsters[_activeMonsters.Count - 1].transform.localScale *= 1.18f;
             }
         }
 
@@ -344,18 +508,73 @@ namespace KhiVanChiTu.Remake
         {
             _activeMonsters.Remove(deadActor);
             ReturnMonsterToPool(deadActor);
-            _spawnCooldown = 0.35f;
+            GameplayEngine.Instance?.ReportWaveState(_currentWaveIndex, _totalWaves, _activeMonsters.Count, null);
+            if (_activeMonsters.Count == 0)
+            {
+                bool wasBoss = deadActor != null && deadActor.Definition != null && deadActor.Definition.isBoss;
+                _spawnCooldown = wasBoss ? 2.2f : 1.05f; // Celebratory breather after Boss before repeat, calm wave pause otherwise
+            }
+        }
+
+        private void SetPlayerVisualVisible(bool visible)
+        {
+            if (_playerMeshRenderers != null)
+            {
+                for (int i = 0; i < _playerMeshRenderers.Length; i++)
+                    if (_playerMeshRenderers[i] != null) _playerMeshRenderers[i].enabled = visible;
+            }
+            if (_playerRealmRing != null) _playerRealmRing.enabled = visible;
+            if (_playerShadowDisc != null)
+            {
+                bool useFake = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.UseFakeBlobShadows;
+                _playerShadowDisc.SetActive(visible && useFake);
+            }
+        }
+
+        private void HandleRespawnStateChanged(bool respawning)
+        {
+            SetPlayerAnimBool(_hasPlayerRespawnParam, HashIsRespawning, respawning);
+            if (respawning)
+            {
+                _respawnAnimTimer = 0f;
+                _playerDissolved = false;
+                SetPlayerVisualVisible(true);
+                if (playerTransform != null) playerTransform.localScale = _playerBaseScale;
+                for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+                    ReturnMonsterToPool(_activeMonsters[i]);
+                _activeMonsters.Clear();
+                _currentWaveIndex = 0;
+                _spawnCooldown = 0f;
+                GameplayEngine.Instance?.ReportWaveState(1, _totalWaves, 0, null);
+            }
+            else
+            {
+                _respawnAnimTimer = 0f;
+                _playerDissolved = false;
+                cloudCushion?.SetDissolveProgress(0f);
+                SetPlayerVisualVisible(true);
+                if (playerTransform != null) playerTransform.localScale = _playerBaseScale;
+                RemakeVfxPool.Instance?.SpawnDeathDissolve(PlayerWorldPosition + Vector3.up * 0.45f);
+                _currentWaveIndex = 0;
+                _spawnCooldown = 0.45f;
+                SpawnNextWaveIfNeeded();
+            }
         }
 
         private void HandleLoiPhatCast(Vector3 targetPos, double damage, bool isCrit)
         {
+            TriggerPlayerCastAnim();
+            _swordCommandAnimCooldown = 6.5f;
             RemakeVfxPool.Instance?.SpawnLoiPhatLightning(targetPos);
             MeadowEnvironmentController.Instance?.AddCameraTrauma(0.35f);
+            TriggerFormationResonance(2.5f);
             DamageEnemiesInRadius(targetPos, 4.0f, damage, 1.2f, 0.65, Vector3.zero, false);
         }
 
         private void HandleTribulationStateChanged(bool entering)
         {
+            SetPlayerAnimBool(_hasPlayerTribParam, HashInTribulation, entering);
+            cloudCushion?.SetTribulationActive(entering);
             MeadowEnvironmentController.Instance?.SetTribulationStormMode(entering);
             RemakeVfxPool.Instance?.SetTribulationSeclusionVisual(entering, PlayerWorldPosition);
 
@@ -398,7 +617,10 @@ namespace KhiVanChiTu.Remake
         private void HandleSkillCast(int slot, Vector3 targetPos, double damage, bool isCrit)
         {
             if (slot == 0) return; // Already handled by OnLoiPhatCast
+            TriggerPlayerCastAnim();
+            _swordCommandAnimCooldown = 6.5f;
             MeadowEnvironmentController.Instance?.AddCameraTrauma(slot == 3 ? 0.50f : 0.30f);
+            TriggerFormationResonance(slot == 1 ? 5.0f : 3.0f);
 
             switch (slot)
             {
@@ -421,18 +643,28 @@ namespace KhiVanChiTu.Remake
         {
             float radSq = radius * radius;
             float inSq = innerRadius * innerRadius;
-            for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+            var engine = GameplayEngine.Instance;
+            engine?.BeginAoEDamageBatch();
+            try
             {
-                var m = _activeMonsters[i];
-                if (m == null || !m.IsAlive) continue;
-                float distSq = (m.transform.position - center).sqrMagnitude;
-                if (distSq <= radSq)
+                for (int i = _activeMonsters.Count - 1; i >= 0; i--)
                 {
-                    double dmg = distSq < inSq ? fullDmg : fullDmg * outerRatio;
-                    Vector3 push = knockBias.sqrMagnitude > 0.01f ? knockBias : (m.transform.position - PlayerWorldPosition).normalized;
-                    m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push);
-                    RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint, dmg, true);
+                    if (i >= _activeMonsters.Count) continue;
+                    var m = _activeMonsters[i];
+                    if (m == null || !m.IsAlive) continue;
+                    float distSq = (m.transform.position - center).sqrMagnitude;
+                    if (distSq <= radSq)
+                    {
+                        double dmg = distSq < inSq ? fullDmg : fullDmg * outerRatio;
+                        Vector3 push = knockBias.sqrMagnitude > 0.01f ? knockBias : (m.transform.position - PlayerWorldPosition).normalized;
+                        m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push);
+                        RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint, dmg, true);
+                    }
                 }
+            }
+            finally
+            {
+                engine?.EndAoEDamageBatch();
             }
         }
 
@@ -440,6 +672,8 @@ namespace KhiVanChiTu.Remake
         {
             bool useFakeShadow = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.UseFakeBlobShadows;
             if (_playerShadowDisc != null) _playerShadowDisc.SetActive(useFakeShadow);
+            if (cloudCushion != null && SaveService.Current != null)
+                cloudCushion.ApplyGraphicsDensity(SaveService.Current.graphics.vfxDensity);
             for (int i = 0; i < _activeMonsters.Count; i++)
             {
                 if (_activeMonsters[i] != null) _activeMonsters[i].SyncShadowSetting(useFakeShadow);
@@ -521,14 +755,24 @@ namespace KhiVanChiTu.Remake
         {
             if (playerTransform == null) return;
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _playerShadowDisc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            _playerShadowDisc = RemakeRenderPrimitive.Create(PrimitiveType.Cylinder);
             _playerShadowDisc.name = "PlayerBlobShadow";
-            Destroy(_playerShadowDisc.GetComponent<Collider>());
             _playerShadowDisc.transform.SetParent(playerTransform, false);
             _playerShadowDisc.transform.localPosition = new Vector3(0f, 0.02f, 0f);
             _playerShadowDisc.transform.localScale = new Vector3(1.1f, 0.01f, 1.1f);
             var mr = _playerShadowDisc.GetComponent<MeshRenderer>();
-            mr.sharedMaterial = new Material(unlit) { color = new Color(0.08f, 0.16f, 0.08f, 0.48f) };
+            var shMat = new Material(unlit) { color = new Color(0.06f, 0.14f, 0.08f, 0.28f) };
+            if (shMat.HasProperty("_BaseColor")) shMat.SetColor("_BaseColor", new Color(0.06f, 0.14f, 0.08f, 0.28f));
+            if (shMat.HasProperty("_Surface"))
+            {
+                shMat.SetFloat("_Surface", 1f);
+                shMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                shMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                shMat.SetInt("_ZWrite", 0);
+                shMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                shMat.renderQueue = 2550;
+            }
+            mr.sharedMaterial = shMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
         }
@@ -558,10 +802,37 @@ namespace KhiVanChiTu.Remake
             _playerRealmRing = lr;
         }
 
+        private void CachePlayerAnimatorParams()
+        {
+            _hasPlayerCastParam = false;
+            _hasPlayerTribParam = false;
+            _hasPlayerRespawnParam = false;
+            if (_playerAnimator == null || _playerAnimator.runtimeAnimatorController == null) return;
+            foreach (AnimatorControllerParameter p in _playerAnimator.parameters)
+            {
+                if (p.nameHash == HashCastSkill) _hasPlayerCastParam = true;
+                else if (p.nameHash == HashInTribulation) _hasPlayerTribParam = true;
+                else if (p.nameHash == HashIsRespawning) _hasPlayerRespawnParam = true;
+            }
+        }
+
+        private void TriggerPlayerCastAnim()
+        {
+            if (_hasPlayerCastParam && _playerAnimator != null)
+                _playerAnimator.SetTrigger(HashCastSkill);
+        }
+
+        private void SetPlayerAnimBool(bool hasParam, int hash, bool val)
+        {
+            if (hasParam && _playerAnimator != null)
+                _playerAnimator.SetBool(hash, val);
+        }
+
         public void SyncPlayerRealmAura()
         {
-            if (_playerRealmRingMat == null) return;
             int realm = SaveService.Current != null ? SaveService.Current.realmIndex : 0;
+            cloudCushion?.SyncRealm(realm);
+            if (_playerRealmRingMat == null) return;
             Color c = realm switch
             {
                 0 => new Color(0.45f, 0.92f, 0.74f, 0.80f), // Luyen Khi - Thanh Ngoc

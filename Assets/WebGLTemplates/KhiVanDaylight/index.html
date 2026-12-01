@@ -261,7 +261,7 @@
           }
         };
 
-        // Unlock WebAudio cleanly on iPhone Safari touch
+        // Unlock WebAudio cleanly on iPhone Safari touch + tab return
         var unlockAudio = function () {
           try {
             if (window.WEBAudio && window.WEBAudio.audioContext && window.WEBAudio.audioContext.state === "suspended") {
@@ -269,10 +269,111 @@
             }
           } catch (e) {}
         };
+        window.addEventListener("touchstart", unlockAudio, { passive: true });
         window.addEventListener("touchend", unlockAudio, { passive: true });
         window.addEventListener("pointerup", unlockAudio, { passive: true });
+        document.addEventListener("visibilitychange", function () {
+          if (document.visibilityState === "visible") setTimeout(unlockAudio, 120);
+        });
+
+        // Restoring a WebGL context does not rebuild Unity's GPU resources.
+        var graphicsRecovery = null;
+        var reloadAfterGraphicsRestore = function () {
+          if (!graphicsRecovery || !graphicsRecovery.restored || graphicsRecovery.reloading || document.hidden) return;
+          graphicsRecovery.reloading = true;
+          graphicsRecovery.saved.then(function (saved) {
+            if (!saved || document.hidden) {
+              graphicsRecovery.reloading = false;
+              graphicsRecovery.message.textContent = saved
+                ? "Đồ họa đã sẵn sàng. Đang chờ mở lại trang..."
+                : "Chưa xác nhận được bản lưu mới nhất. Bạn có thể tải lại để tiếp tục từ bản lưu trước.";
+              return;
+            }
+            var key = "khivan-graphics-reload-at:" + location.pathname;
+            try {
+              var lastReload = Number(sessionStorage.getItem(key) || 0);
+              if (Date.now() - lastReload < 30000) {
+                graphicsRecovery.message.textContent = "Đồ họa bị gián đoạn nhiều lần. Hãy tải lại trang để tiếp tục.";
+                return;
+              }
+              sessionStorage.setItem(key, String(Date.now()));
+            } catch (_) {
+              return;
+            }
+            graphicsRecovery.message.textContent = "Đã lưu tiến trình. Đang mở lại trò chơi...";
+            location.reload();
+          });
+        };
+        canvas.addEventListener("webglcontextlost", function (e) {
+          e.preventDefault();
+          if (graphicsRecovery) return;
+          var box = document.createElement("div");
+          box.style.cssText = "padding:8px 14px;border-radius:10px;background:#d94136;color:#fff;font-size:13px;";
+          var message = document.createElement("div");
+          message.textContent = "Đồ họa bị gián đoạn. Đang lưu tiến trình và chờ khôi phục...";
+          var reload = document.createElement("button");
+          reload.type = "button";
+          reload.textContent = "Tải lại trò chơi";
+          reload.style.cssText = "margin-top:6px;pointer-events:auto;";
+          reload.onclick = function () {
+            reload.disabled = true;
+            graphicsRecovery.saved.then(function () { location.reload(); });
+          };
+          box.appendChild(message);
+          box.appendChild(reload);
+          warningBanner.appendChild(box);
+          warningBanner.style.display = "block";
+          var checkpoint = window.KhiVanSaveBeforeGraphicsReload
+            ? window.KhiVanSaveBeforeGraphicsReload()
+            : Promise.resolve(false);
+          graphicsRecovery = {
+            message: message,
+            restored: false,
+            reloading: false,
+            saved: Promise.race([
+              checkpoint.catch(function () { return false; }),
+              new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 3000); })
+            ])
+          };
+        }, false);
+        canvas.addEventListener("webglcontextrestored", function () {
+          if (!graphicsRecovery) return;
+          graphicsRecovery.restored = true;
+          reloadAfterGraphicsRestore();
+        }, false);
+        document.addEventListener("visibilitychange", reloadAfterGraphicsRestore);
+
+        // Keep canvas flush with Safari dynamic address bar / Android viewport resize
+        if (window.visualViewport) {
+          var resizeTimer = null;
+          var syncViewport = function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+              var c = document.getElementById("unity-container");
+              if (c) c.style.height = window.visualViewport.height + "px";
+            }, 80);
+          };
+          window.visualViewport.addEventListener("resize", syncViewport);
+          syncViewport();
+        }
       })();
 
+      var isMobileBrowser = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
+      // Cap desktop WebGL backbuffer to <= 1920x1080 (2.07 MP) & DPR <= 1.25 so Windows 125%-200% DPI / 1440p / 4K
+      // browsers do not blow up UI Toolkit & WebGL compositor fillrate (4x-10x more pixels than iOS Safari!).
+      function computeOptimalDpr() {
+        var raw = window.devicePixelRatio || 1;
+        if (isMobileBrowser) return Math.min(raw, 1.5);
+        var capped = Math.min(raw, 1.25);
+        var cssW = Math.max(1, window.innerWidth || 1280);
+        var cssH = Math.max(1, window.innerHeight || 720);
+        var maxPixels = 1920 * 1080;
+        var scaledPixels = (cssW * capped) * (cssH * capped);
+        if (scaledPixels > maxPixels) {
+          capped = Math.max(0.85, Math.sqrt(maxPixels / (cssW * cssH)));
+        }
+        return capped;
+      }
       var buildUrl = "Build";
       var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
       var config = {
@@ -295,7 +396,12 @@
         productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
         productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
         showBanner: unityShowBanner,
-        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        devicePixelRatio: computeOptimalDpr(),
+        webglContextAttributes: {
+          antialias: false,
+          preserveDrawingBuffer: false,
+          powerPreference: isMobileBrowser ? "default" : "high-performance"
+        },
       };
 
       var script = document.createElement("script");

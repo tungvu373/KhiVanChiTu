@@ -38,12 +38,17 @@ namespace KhiVanChiTu.Remake
         }
 
         private const int PoolSize = 28;
+        private const int MaxNormalOrbsPerFrame = 8;
         private readonly OrbSlot[] _pool = new OrbSlot[PoolSize];
         private int _cursor;
+        private int _lastOrbFrame = -1;
+        private int _normalOrbsThisFrame;
         private Material _unlitOrbMat;
         private Material _beamMat;
         private Texture2D _softGlowTex;
         private Texture2D _beamGradTex;
+        private Camera _cachedMainCam;
+        private int _activeOrbCount;
         private static readonly int ColorPropId = Shader.PropertyToID("_BaseColor");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -67,11 +72,15 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
+            if (_activeOrbCount <= 0) return;
+
             Vector3 playerPos = RemakeArenaController.Instance != null
                 ? RemakeArenaController.Instance.PlayerWorldPosition + Vector3.up * 1.15f
                 : Vector3.up * 1.15f;
             float dt = Time.deltaTime;
-            Camera cam = Camera.main;
+            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+                _cachedMainCam = Camera.main;
+            Camera cam = _cachedMainCam;
 
             for (int i = 0; i < PoolSize; i++)
             {
@@ -82,6 +91,7 @@ namespace KhiVanChiTu.Remake
                 if (slot.elapsed >= slot.totalDuration)
                 {
                     slot.active = false;
+                    _activeOrbCount = Mathf.Max(0, _activeOrbCount - 1);
                     slot.root.SetActive(false);
                     continue;
                 }
@@ -111,22 +121,40 @@ namespace KhiVanChiTu.Remake
                 }
 
                 if (cam != null && slot.orbRenderer != null)
+                {
                     slot.orbRenderer.transform.rotation = cam.transform.rotation;
+                    if (slot.hasBeam && slot.beamRenderer != null && slot.beamRenderer.gameObject.activeSelf)
+                    {
+                        Vector3 lookFlat = cam.transform.position - slot.root.transform.position;
+                        lookFlat.y = 0f;
+                        if (lookFlat.sqrMagnitude > 0.001f)
+                            slot.beamRenderer.transform.rotation = Quaternion.LookRotation(-lookFlat.normalized, Vector3.up);
+                    }
+                }
             }
         }
 
         public void SpawnMonsterDrops(Vector3 worldPos, bool isBoss, bool droppedHerb, bool droppedSword, RemakeRarity? equipRarity)
         {
+            if (_lastOrbFrame != Time.frameCount)
+            {
+                _lastOrbFrame = Time.frameCount;
+                _normalOrbsThisFrame = 0;
+            }
+
             bool minimal = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal;
             int tuViOrbs = minimal ? 1 : (isBoss ? 4 : 2);
             int ltOrbs = minimal ? 1 : (isBoss ? 4 : 1);
 
-            for (int i = 0; i < tuViOrbs; i++)
+            for (int i = 0; i < tuViOrbs && _normalOrbsThisFrame < MaxNormalOrbsPerFrame; i++, _normalOrbsThisFrame++)
                 SpawnOrb(worldPos, RemakeLootOrbKind.TuViGold, Color.white);
-            for (int i = 0; i < ltOrbs; i++)
+            for (int i = 0; i < ltOrbs && _normalOrbsThisFrame < MaxNormalOrbsPerFrame; i++, _normalOrbsThisFrame++)
                 SpawnOrb(worldPos, RemakeLootOrbKind.LinhThachCyan, Color.white);
-            if (droppedHerb)
+            if (droppedHerb && _normalOrbsThisFrame < MaxNormalOrbsPerFrame)
+            {
+                _normalOrbsThisFrame++;
                 SpawnOrb(worldPos, RemakeLootOrbKind.HerbGreen, Color.white);
+            }
             if (droppedSword)
                 SpawnOrb(worldPos, RemakeLootOrbKind.SwordEmbryoBeam, new Color(1.0f, 0.72f, 0.18f, 1f));
             if (equipRarity.HasValue && (!minimal || equipRarity.Value >= RemakeRarity.Linh))
@@ -158,8 +186,10 @@ namespace KhiVanChiTu.Remake
             slot.totalDuration = beam ? 1.15f : 0.78f;
             slot.baseScale = beam ? 0.42f : 0.28f;
             slot.color = c;
+            bool wasActive = slot.active;
             slot.hasBeam = beam;
             slot.active = true;
+            if (!wasActive) _activeOrbCount++;
 
             slot.orbMpb.SetColor(ColorPropId, c);
             slot.orbRenderer.SetPropertyBlock(slot.orbMpb);
@@ -202,18 +232,16 @@ namespace KhiVanChiTu.Remake
                 var root = new GameObject($"LootOrb_{i}");
                 root.transform.SetParent(transform, false);
 
-                var orbGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var orbGo = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
                 orbGo.name = "OrbGlow";
-                Destroy(orbGo.GetComponent<Collider>());
                 orbGo.transform.SetParent(root.transform, false);
                 var orbMr = orbGo.GetComponent<MeshRenderer>();
                 orbMr.sharedMaterial = _unlitOrbMat;
                 orbMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 orbMr.receiveShadows = false;
 
-                var beamGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                var beamGo = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
                 beamGo.name = "LootBeam";
-                Destroy(beamGo.GetComponent<Collider>());
                 beamGo.transform.SetParent(root.transform, false);
                 beamGo.transform.localPosition = new Vector3(0f, 2.2f, 0f);
                 beamGo.transform.localScale = new Vector3(0.55f, 4.6f, 1f);
@@ -237,17 +265,26 @@ namespace KhiVanChiTu.Remake
 
         private static void ConfigureTransparentBlend(Material mat)
         {
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", mat.mainTexture);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            mat.SetInt("_ZWrite", 0);
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f);
+            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            if (mat.HasProperty("_SrcBlendAlpha")) mat.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            if (mat.HasProperty("_DstBlendAlpha")) mat.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
+            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             mat.renderQueue = 3020;
         }
 
         private static Texture2D CreateGlowTex()
         {
             const int sz = 32;
-            var t = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            var t = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             for (int y = 0; y < sz; y++)
                 for (int x = 0; x < sz; x++)
                 {
@@ -255,7 +292,8 @@ namespace KhiVanChiTu.Remake
                     float dy = (y + 0.5f) / sz * 2f - 1f;
                     float d = Mathf.Sqrt(dx * dx + dy * dy);
                     float a = Mathf.Clamp01(1f - d);
-                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
+                    a *= a;
+                    t.SetPixel(x, y, new Color(a, a, a, a));
                 }
             t.Apply();
             return t;
@@ -264,7 +302,7 @@ namespace KhiVanChiTu.Remake
         private static Texture2D CreateBeamTex()
         {
             const int w = 16, h = 64;
-            var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
             for (int y = 0; y < h; y++)
             {
                 float vy = y / (float)(h - 1);
@@ -273,7 +311,7 @@ namespace KhiVanChiTu.Remake
                 {
                     float hx = Mathf.Abs((x + 0.5f) / w * 2f - 1f);
                     float a = Mathf.Clamp01((1f - hx) * (1f - hx)) * Mathf.Clamp01(verticalFade);
-                    t.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                    t.SetPixel(x, y, new Color(a, a, a, a));
                 }
             }
             t.Apply();

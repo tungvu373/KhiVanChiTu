@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using UnityEngine.TextCore.LowLevel;
 using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
 
@@ -38,12 +39,13 @@ namespace KhiVanChiTu.Remake.Editor
             var volumeProfile = CreateOrUpdateDaylightVolumeProfile();
 
             var flyingSwordPrefab = CreateFlyingSwordPrefab();
-            CloneCleanPlayerPrefab(PrefabsRoot + "/Player/RemakePlayer.prefab");
+            WebGlPrefabOptimizerTool.BuildXianxiaPlayerPrefab(PrefabsRoot + "/Player/RemakePlayer.prefab");
+            WebGlPrefabOptimizerTool.BuildXianxiaMalePlayerPrefab(PrefabsRoot + "/Player/RemakePlayer_Male.prefab");
             var act1Monsters = CreateAct1Monsters();
             CloneCleanModelPrefab("Assets/Prefabs/Enemy1.prefab", PrefabsRoot + "/Monsters/Monster_Act2_Bear.prefab");
             CloneCleanModelPrefab("Assets/Prefabs/Enemy2.prefab", PrefabsRoot + "/Monsters/Monster_Act3_ThunderSpirit.prefab");
 
-            // Optimize meshes (589K->6K tris), downscale textures (2K->256/512px) and detach FBX refs for WebGL
+            // Optimize Mixamo prefabs cleanly (preserving UVs & weights) and apply Sunlit Xianxia textures
             WebGlPrefabOptimizerTool.OptimizeAllGamePrefabs();
 
             var act2Monsters = CreateAct2Monsters(act1Monsters);
@@ -56,6 +58,7 @@ namespace KhiVanChiTu.Remake.Editor
 
             BuildBootScene(panelSettings, audioBank);
             BuildMainMenuScene(panelSettings);
+            BuildCharacterSelectScene(panelSettings, defaultArt, volumeProfile);
             BuildUiOverlayScene(panelSettings);
             string[] act1Paths =
             {
@@ -81,13 +84,17 @@ namespace KhiVanChiTu.Remake.Editor
             BuildWorldActScene(0, defaultArt, volumeProfile, flyingSwordPrefab, act1Paths);
             BuildWorldActScene(1, defaultArt, volumeProfile, flyingSwordPrefab, act2Paths);
             BuildWorldActScene(2, defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.DemonTower, ScenesRoot + "/05_World_DemonTower.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb, ScenesRoot + "/06_World_Secret_SwordTomb.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden, ScenesRoot + "/07_World_Secret_HerbGarden.unity", defaultArt, volumeProfile, flyingSwordPrefab, act1Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretOreCavern, ScenesRoot + "/08_World_Secret_OreCavern.unity", defaultArt, volumeProfile, flyingSwordPrefab, act2Paths);
 
             CreateOrUpdateBuildProfile();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             // Always return active scene to 00_Boot so pressing Play in Unity Editor boots full HUD+Systems cleanly
             EditorSceneManager.OpenScene(ScenesRoot + "/00_Boot.unity", OpenSceneMode.Single);
-            Debug.Log("[RemakeM1Builder] Built all M1/M1.5/M2 scenes (Boot, Menu, UI, Act 1-3), optimized WebGL prefabs, and 120 stages cleanly.");
+            Debug.Log("[RemakeM1Builder] Built all scenes (Boot, Menu, UI, Act 1-3, DemonTower, 3 Secret Realms), optimized WebGL prefabs, and 120 stages cleanly.");
         }
 
         [MenuItem("KhiVan/Remake/Build Local WebGL (Builds/LocalWeb)")]
@@ -113,9 +120,14 @@ namespace KhiVanChiTu.Remake.Editor
                 {
                     ScenesRoot + "/00_Boot.unity",
                     ScenesRoot + "/01_MainMenu.unity",
+                    ScenesRoot + "/01b_CharacterSelect.unity",
                     ScenesRoot + "/02_World_Act1_Meadow.unity",
                     ScenesRoot + "/03_World_Act2_Wasteland.unity",
                     ScenesRoot + "/04_World_Act3_JadePeaks.unity",
+                    ScenesRoot + "/05_World_DemonTower.unity",
+                    ScenesRoot + "/06_World_Secret_SwordTomb.unity",
+                    ScenesRoot + "/07_World_Secret_HerbGarden.unity",
+                    ScenesRoot + "/08_World_Secret_OreCavern.unity",
                     ScenesRoot + "/99_UI_Overlay.unity"
                 };
 
@@ -152,6 +164,7 @@ namespace KhiVanChiTu.Remake.Editor
                 DataRoot + "/BuildProfiles",
                 DefaultArtRoot,
                 "Assets/_Game/UI/Themes",
+                ResourcesRoot + "/Fonts",
                 ResourcesRoot + "/CodexDrop"
             })
             {
@@ -172,6 +185,7 @@ namespace KhiVanChiTu.Remake.Editor
             }
             bank.menuBgm = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/nhạcmenu.mp3");
             bank.gameBgm = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/NhạcNềnInGame.mp3");
+            bank.bossBgm = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/combat.mp3");
             bank.clickSfx = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/click.mp3");
             bank.swordHitSfx = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/sword.mp3");
             bank.swordMergeSfx = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/mergesword.mp3");
@@ -181,36 +195,210 @@ namespace KhiVanChiTu.Remake.Editor
             return bank;
         }
 
-        private static FontAsset CreateOrUpdateVietnameseFontAsset()
+        private const string FontPathBeVietnamRegular = "Assets/_Game/UI/Fonts/BeVietnamPro/BeVietnamPro-Regular.ttf";
+        private const string FontPathBeVietnamSemiBold = "Assets/_Game/UI/Fonts/BeVietnamPro/BeVietnamPro-SemiBold.ttf";
+        private const string FontPathCormorantBold = "Assets/Import/Asset/Font/Cormorant/Cormorant-Bold.otf";
+        private const string FontPathCharmBold = "Assets/_Game/UI/Fonts/Charm/Charm-Bold.ttf";
+        private const string FontPathBabylonicaRegular = "Assets/Import/Asset/Font/Babylonica/Babylonica-Regular.ttf";
+        private const string FontPathSymbolFallback = "Assets/Resources/SourceSansPro-Regular.ttf";
+
+        [MenuItem("KhiVan/Remake/Rebuild Vietnamese Font Assets")]
+        public static void RebuildVietnameseFontAssetsMenu()
         {
-            string assetPath = ResourcesRoot + "/RemakeFontSDF.asset";
+            EnsureFolders();
+            var baseFont = CreateOrUpdateVietnameseFontAsset(forceRebuild: true);
+            var theme = CreateOrUpdateThemeStyleSheet();
+            CreateOrUpdatePanelSettings(baseFont, theme);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[RemakeM1Builder] Rebuilt Vietnamese SDF font family (Cormorant Bold, Be Vietnam Pro Regular/SemiBold, Charm Bold, Babylonica Regular + Symbol Fallback).");
+        }
+
+        private static FontAsset CreateOrUpdateVietnameseFontAsset(bool forceRebuild = false)
+        {
+            EnsureFolder(ResourcesRoot + "/Fonts");
+
+            string fallbackPath = ResourcesRoot + "/Fonts/RemakeFont_SymbolFallbackSDF.asset";
+            string semiBoldPath = ResourcesRoot + "/Fonts/RemakeFont_UiSemiBoldSDF.asset";
+            string cormorantPath = ResourcesRoot + "/Fonts/RemakeFont_CormorantBoldSDF.asset";
+            string charmPath = ResourcesRoot + "/Fonts/RemakeFont_CharmBoldSDF.asset";
+            string babylonicaPath = ResourcesRoot + "/Fonts/RemakeFont_BabylonicaSDF.asset";
+            string baseUiPath = ResourcesRoot + "/RemakeFontSDF.asset";
+
+            var fallbackFont = CreateOrUpdateSingleSdfFontAsset(
+                FontPathSymbolFallback,
+                fallbackPath,
+                "RemakeFont_SymbolFallbackSDF",
+                samplingPointSize: 64,
+                atlasPadding: 6,
+                atlasSize: 1024,
+                normalStyle: 0f,
+                boldStyle: 0.35f,
+                boldSpacing: 0f,
+                fallback: null,
+                forceRebuild: forceRebuild);
+
+            var semiBoldFont = CreateOrUpdateSingleSdfFontAsset(
+                FontPathBeVietnamSemiBold,
+                semiBoldPath,
+                "RemakeFont_UiSemiBoldSDF",
+                samplingPointSize: 64,
+                atlasPadding: 6,
+                atlasSize: 1024,
+                normalStyle: 0f,
+                boldStyle: 0.15f,
+                boldSpacing: 0f,
+                fallback: fallbackFont,
+                forceRebuild: forceRebuild);
+
+            CreateOrUpdateSingleSdfFontAsset(
+                FontPathCormorantBold,
+                cormorantPath,
+                "RemakeFont_CormorantBoldSDF",
+                samplingPointSize: 72,
+                atlasPadding: 7,
+                atlasSize: 1024,
+                normalStyle: 0.10f,
+                boldStyle: 0.18f,
+                boldSpacing: 0f,
+                fallback: fallbackFont,
+                forceRebuild: forceRebuild);
+
+            CreateOrUpdateSingleSdfFontAsset(
+                FontPathCharmBold,
+                charmPath,
+                "RemakeFont_CharmBoldSDF",
+                samplingPointSize: 72,
+                atlasPadding: 7,
+                atlasSize: 1024,
+                normalStyle: 0.04f,
+                boldStyle: 0.12f,
+                boldSpacing: 0f,
+                fallback: fallbackFont,
+                forceRebuild: forceRebuild);
+
+            CreateOrUpdateSingleSdfFontAsset(
+                FontPathBabylonicaRegular,
+                babylonicaPath,
+                "RemakeFont_BabylonicaSDF",
+                samplingPointSize: 72,
+                atlasPadding: 7,
+                atlasSize: 1024,
+                normalStyle: 0.44f,
+                boldStyle: 0.56f,
+                boldSpacing: 0f,
+                fallback: fallbackFont,
+                forceRebuild: forceRebuild);
+
+            var baseUiFont = CreateOrUpdateSingleSdfFontAsset(
+                FontPathBeVietnamRegular,
+                baseUiPath,
+                "RemakeFontSDF",
+                samplingPointSize: 64,
+                atlasPadding: 6,
+                atlasSize: 1024,
+                normalStyle: 0f,
+                boldStyle: 0.35f,
+                boldSpacing: 0f,
+                fallback: fallbackFont,
+                forceRebuild: forceRebuild);
+
+            // Map SemiBold/Bold (weight 600 & 700 -> indices 6, 7) on Be Vietnam Pro Regular directly to genuine Be Vietnam Pro SemiBold!
+            if (baseUiFont != null && semiBoldFont != null && baseUiFont.fontWeightTable != null && baseUiFont.fontWeightTable.Length >= 8)
+            {
+                baseUiFont.fontWeightTable[6] = new FontWeightPair { regularTypeface = semiBoldFont };
+                baseUiFont.fontWeightTable[7] = new FontWeightPair { regularTypeface = semiBoldFont };
+                EditorUtility.SetDirty(baseUiFont);
+            }
+
+            return baseUiFont;
+        }
+
+        private static FontAsset CreateOrUpdateSingleSdfFontAsset(
+            string sourceFontPath,
+            string assetPath,
+            string assetName,
+            int samplingPointSize,
+            int atlasPadding,
+            int atlasSize,
+            float normalStyle,
+            float boldStyle,
+            float boldSpacing,
+            FontAsset fallback,
+            bool forceRebuild)
+        {
+            Font sourceFont = AssetDatabase.LoadAssetAtPath<Font>(sourceFontPath);
+            if (sourceFont == null)
+                throw new InvalidOperationException($"Source font not found at: {sourceFontPath}");
+
             var existing = AssetDatabase.LoadAssetAtPath<FontAsset>(assetPath);
-            if (existing != null) return existing;
+            bool sourceMatches = existing != null && existing.sourceFontFile == sourceFont;
+            if (existing != null && sourceMatches && !forceRebuild)
+            {
+                ConfigureFontAssetProperties(existing, normalStyle, boldStyle, boldSpacing, fallback);
+                return existing;
+            }
 
-            Font sourceFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/Resources/SourceSansPro-Regular.ttf");
-            if (sourceFont == null)
-                sourceFont = AssetDatabase.LoadAssetAtPath<Font>("Assets/Import/Asset/Font/Source Sans Pro/SourceSansPro-Semibold.ttf");
+            if (existing != null)
+                AssetDatabase.DeleteAsset(assetPath);
 
-            if (sourceFont == null)
-                throw new InvalidOperationException("SourceSansPro Vietnamese TTF font not found.");
+            FontAsset fontAsset = FontAsset.CreateFontAsset(
+                sourceFont,
+                samplingPointSize,
+                atlasPadding,
+                GlyphRenderMode.SDFAA,
+                atlasSize,
+                atlasSize,
+                AtlasPopulationMode.Dynamic,
+                enableMultiAtlasSupport: true);
 
-            FontAsset fontAsset = FontAsset.CreateFontAsset(sourceFont);
-            fontAsset.name = "RemakeFontSDF";
+            fontAsset.name = assetName;
             AssetDatabase.CreateAsset(fontAsset, assetPath);
 
-            // Save atlas texture & material as subassets so Dynamic font atlas works in builds
             if (fontAsset.material != null)
             {
-                fontAsset.material.name = "RemakeFontSDF_Material";
+                fontAsset.material.name = assetName + "_Material";
                 AssetDatabase.AddObjectToAsset(fontAsset.material, fontAsset);
             }
             if (fontAsset.atlasTexture != null)
             {
-                fontAsset.atlasTexture.name = "RemakeFontSDF_Atlas";
+                fontAsset.atlasTexture.name = assetName + "_Atlas";
                 AssetDatabase.AddObjectToAsset(fontAsset.atlasTexture, fontAsset);
             }
-            EditorUtility.SetDirty(fontAsset);
+
+            ConfigureFontAssetProperties(fontAsset, normalStyle, boldStyle, boldSpacing, fallback);
             return fontAsset;
+        }
+
+        private static void ConfigureFontAssetProperties(
+            FontAsset fontAsset,
+            float normalStyle,
+            float boldStyle,
+            float boldSpacing,
+            FontAsset fallback)
+        {
+            if (fontAsset == null) return;
+            var so = new SerializedObject(fontAsset);
+            var regW = so.FindProperty("m_RegularStyleWeight");
+            if (regW != null) regW.floatValue = normalStyle;
+            var regS = so.FindProperty("m_RegularStyleSpacing");
+            if (regS != null) regS.floatValue = 0f;
+            var boldW = so.FindProperty("m_BoldStyleWeight");
+            if (boldW != null) boldW.floatValue = boldStyle;
+            var boldS = so.FindProperty("m_BoldStyleSpacing");
+            if (boldS != null) boldS.floatValue = boldSpacing;
+            var clearDyn = so.FindProperty("m_ClearDynamicDataOnBuild");
+            if (clearDyn != null) clearDyn.boolValue = true;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            if (fallback != null && fallback != fontAsset)
+            {
+                if (fontAsset.fallbackFontAssetTable == null)
+                    fontAsset.fallbackFontAssetTable = new List<FontAsset>();
+                fontAsset.fallbackFontAssetTable.Clear();
+                fontAsset.fallbackFontAssetTable.Add(fallback);
+            }
+            EditorUtility.SetDirty(fontAsset);
         }
 
         private static ThemeStyleSheet CreateOrUpdateThemeStyleSheet()
@@ -250,9 +438,15 @@ namespace KhiVanChiTu.Remake.Editor
                 AssetDatabase.CreateAsset(ts, textSettingsPath);
             }
 
-            // Bind SourceSansPro Vietnamese FontAsset cleanly as default font
+            // Bind Be Vietnam Pro Regular (with SemiBold weight table) as default font + SourceSansPro Symbol fallback
             var defaultFontProp = typeof(TextSettings).GetProperty("defaultFontAsset", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             defaultFontProp?.SetValue(ts, fontAsset);
+            var fallbackFont = AssetDatabase.LoadAssetAtPath<FontAsset>(ResourcesRoot + "/Fonts/RemakeFont_SymbolFallbackSDF.asset");
+            if (fallbackFont != null)
+            {
+                var fallbackProp = typeof(TextSettings).GetProperty("fallbackFontAssets", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                fallbackProp?.SetValue(ts, new List<FontAsset> { fallbackFont });
+            }
             EditorUtility.SetDirty(ts);
 
             ps.textSettings = ts;
@@ -278,6 +472,17 @@ namespace KhiVanChiTu.Remake.Editor
             public Material jadeCliffMat;
             public Material desertRockMat;
             public Material jadeSpireMat;
+            public Material towerFloorMat;
+            public Material swordTombFloorMat;
+            public Material herbGardenFloorMat;
+            public Material oreCavernFloorMat;
+            public Material towerPropMat;
+            public Material swordTombPropMat;
+            public Material herbGardenPropMat;
+            public Material oreCavernPropMat;
+            public Material towerAccentMat;
+            public Material swordAccentMat;
+            public Material oreAccentMat;
             public Mesh groundChunkMesh;
         }
 
@@ -450,6 +655,95 @@ namespace KhiVanChiTu.Remake.Editor
                 m.enableInstancing = true;
             });
 
+            var towerFloorTex = GenerateOrLoadTexture(DefaultArtRoot + "/default_tower_floor.png", 256, 256, false, (x, y, w, h) =>
+            {
+                bool seam = (x % 64 < 3) || (y % 64 < 3);
+                float n = Mathf.PerlinNoise(x * 0.06f, y * 0.06f);
+                Color stone = Color.Lerp(new Color(0.84f, 0.86f, 0.82f), new Color(0.94f, 0.92f, 0.86f), n);
+                return seam ? new Color(0.76f, 0.64f, 0.34f, 1f) : stone;
+            });
+            var swordFloorTex = GenerateOrLoadTexture(DefaultArtRoot + "/default_sword_tomb_floor.png", 256, 256, false, (x, y, w, h) =>
+            {
+                bool crack = ((x + y) % 96 < 2);
+                float n = Mathf.PerlinNoise(x * 0.07f + 4f, y * 0.07f + 2f);
+                Color slate = Color.Lerp(new Color(0.76f, 0.84f, 0.82f), new Color(0.88f, 0.92f, 0.89f), n);
+                return crack ? new Color(0.95f, 0.86f, 0.45f, 1f) : slate;
+            });
+            var herbFloorTex = GenerateOrLoadTexture(DefaultArtRoot + "/default_herb_garden_floor.png", 256, 256, false, (x, y, w, h) =>
+            {
+                float n = Mathf.PerlinNoise(x * 0.09f + 7f, y * 0.09f + 3f);
+                float pebble = Mathf.PerlinNoise(x * 0.22f, y * 0.22f);
+                Color lush = Color.Lerp(new Color(0.28f, 0.76f, 0.46f), new Color(0.50f, 0.88f, 0.56f), n);
+                return pebble > 0.78f ? new Color(0.90f, 0.94f, 0.88f, 1f) : lush;
+            });
+            var oreFloorTex = GenerateOrLoadTexture(DefaultArtRoot + "/default_ore_cavern_floor.png", 256, 256, false, (x, y, w, h) =>
+            {
+                float n = Mathf.PerlinNoise(x * 0.08f + 11f, y * 0.08f + 5f);
+                float vein = Mathf.PerlinNoise(x * 0.16f + 2f, y * 0.16f + 9f);
+                Color rock = Color.Lerp(new Color(0.78f, 0.79f, 0.76f), new Color(0.89f, 0.86f, 0.80f), n);
+                return vein > 0.76f ? new Color(0.32f, 0.76f, 0.92f, 1f) : rock;
+            });
+
+            res.towerFloorMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_DemonTowerFloor.mat", urpLit, m =>
+            {
+                m.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/BakedMaps/tex_tower_floor_seamless.png") ?? towerFloorTex;
+                m.mainTextureScale = new Vector2(7f, 7f);
+                m.SetColor("_BaseColor", Color.white); m.SetFloat("_Smoothness", 0.22f); m.enableInstancing = true;
+            });
+            res.swordTombFloorMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_SecretSwordFloor.mat", urpLit, m =>
+            {
+                m.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/BakedMaps/tex_secret_sword_seamless.png") ?? swordFloorTex;
+                m.mainTextureScale = new Vector2(7f, 7f);
+                m.SetColor("_BaseColor", Color.white); m.SetFloat("_Smoothness", 0.14f); m.enableInstancing = true;
+            });
+            res.herbGardenFloorMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_SecretHerbFloor.mat", urpLit, m =>
+            {
+                m.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/BakedMaps/tex_secret_herb_seamless.png") ?? herbFloorTex;
+                m.mainTextureScale = new Vector2(6f, 6f);
+                m.SetColor("_BaseColor", Color.white); m.SetFloat("_Smoothness", 0.10f); m.enableInstancing = true;
+            });
+            res.oreCavernFloorMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_SecretOreFloor.mat", urpLit, m =>
+            {
+                m.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/BakedMaps/tex_secret_ore_seamless.png") ?? oreFloorTex;
+                m.mainTextureScale = new Vector2(6f, 6f);
+                m.SetColor("_BaseColor", Color.white); m.SetFloat("_Smoothness", 0.24f); m.enableInstancing = true;
+            });
+
+            Material MakeCodexPropMat(string matName, string codexRelPath)
+            {
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/CodexDrop/" + codexRelPath);
+                return CreateOrUpdateMaterial(DefaultArtRoot + "/" + matName, urpLit, m =>
+                {
+                    m.mainTexture = tex;
+                    m.SetColor("_BaseColor", Color.white);
+                    m.SetFloat("_AlphaClip", 1f);
+                    m.SetFloat("_Cutoff", 0.42f);
+                    m.SetFloat("_Smoothness", 0.08f);
+                    m.SetInt("_Cull", (int)CullMode.Off);
+                    m.EnableKeyword("_ALPHATEST_ON");
+                    m.renderQueue = 2450;
+                    m.enableInstancing = true;
+                });
+            }
+
+            res.towerPropMat = MakeCodexPropMat("Mat_PropTowerPillar.mat", "Map/prop_tower_pillar.png");
+            res.swordTombPropMat = MakeCodexPropMat("Mat_PropAncientSword.mat", "Map/prop_giant_ancient_sword.png");
+            res.herbGardenPropMat = MakeCodexPropMat("Mat_PropSpiritHerb.mat", "Map/prop_spirit_herb_cluster.png");
+            res.oreCavernPropMat = MakeCodexPropMat("Mat_PropCrystalVein.mat", "Map/prop_crystal_vein.png");
+
+            res.towerAccentMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_TowerJadePillar.mat", urpLit, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.92f, 0.87f, 0.72f)); m.SetFloat("_Smoothness", 0.30f); m.enableInstancing = true;
+            });
+            res.swordAccentMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_AncientSwordBlade.mat", urpLit, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.76f, 0.88f, 0.90f)); m.SetFloat("_Smoothness", 0.45f); m.enableInstancing = true;
+            });
+            res.oreAccentMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_CrystalOreCluster.mat", urpLit, m =>
+            {
+                m.SetColor("_BaseColor", new Color(0.32f, 0.82f, 0.96f)); m.SetFloat("_Smoothness", 0.55f); m.enableInstancing = true;
+            });
+
             res.groundChunkMesh = CreateOrUpdateGroundMesh(DefaultArtRoot + "/MeadowGroundChunkMesh.asset");
             return res;
         }
@@ -593,24 +887,127 @@ namespace KhiVanChiTu.Remake.Editor
             return profile;
         }
 
+        private static GameObject BuildCloudCushionPrefab()
+        {
+            const string prefabPath = ResourcesRoot + "/VFX/VFX_PlayerCloudCushion.prefab";
+            const string fbxPath = "Assets/_Game/Prefabs/Optimized/Models/RemakeCloudPedestal.fbx";
+            const string albedoPath = ResourcesRoot + "/VFX/Tex_CloudPedestal_Base.png";
+            const string puffPath = ResourcesRoot + "/VFX/Tex_CloudPuff_Soft.png";
+
+            EnsureFolder(ResourcesRoot + "/VFX");
+            ConfigureCloudTextureImporter(albedoPath, 512, false);
+            ConfigureCloudTextureImporter(puffPath, 256, true);
+
+            Mesh cloudMesh = null;
+            var fbxAssets = AssetDatabase.LoadAllAssetsAtPath(fbxPath);
+            if (fbxAssets != null)
+            {
+                for (int i = 0; i < fbxAssets.Length; i++)
+                {
+                    if (fbxAssets[i] is Mesh m) { cloudMesh = m; break; }
+                }
+            }
+
+            var root = new GameObject("VFX_PlayerCloudCushion");
+            try
+            {
+                var ctrl = root.AddComponent<RemakeCloudCushionVfx>();
+                var meshGo = new GameObject("CloudPedestalMesh");
+                meshGo.transform.SetParent(root.transform, false);
+                meshGo.transform.localPosition = Vector3.zero;
+                meshGo.transform.localRotation = Quaternion.identity;
+                meshGo.transform.localScale = Vector3.one;
+
+                var mf = meshGo.AddComponent<MeshFilter>();
+                if (cloudMesh != null) mf.sharedMesh = cloudMesh;
+                var mr = meshGo.AddComponent<MeshRenderer>();
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+
+                Texture2D albedoTex = AssetDatabase.LoadAssetAtPath<Texture2D>(albedoPath);
+                Shader lit = Shader.Find("Universal Render Pipeline/Simple Lit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                Material cloudMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_CloudPedestal_Default.mat", lit, m =>
+                {
+                    if (albedoTex != null)
+                    {
+                        m.mainTexture = albedoTex;
+                        if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedoTex);
+                    }
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(1f, 0.99f, 0.97f, 1f));
+                    if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.05f);
+                    if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 0f);
+                    m.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    m.renderQueue = -1;
+                    if (m.HasProperty("_EmissionColor"))
+                    {
+                        m.EnableKeyword("_EMISSION");
+                        m.SetColor("_EmissionColor", new Color(0.16f, 0.18f, 0.17f, 1f));
+                    }
+                });
+                mr.sharedMaterial = cloudMat;
+
+                SetSerializedObjectField(ctrl, "cloudMeshTransform", meshGo.transform);
+                SetSerializedObjectField(ctrl, "cloudMeshRenderer", mr);
+                EditorUtility.SetDirty(ctrl);
+
+                GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                return saved;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        private static void ConfigureCloudTextureImporter(string assetPath, int maxSize, bool alphaIsTrans)
+        {
+            var imp = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (imp == null) return;
+            bool dirty = false;
+            if (imp.textureType != TextureImporterType.Default) { imp.textureType = TextureImporterType.Default; dirty = true; }
+            if (imp.alphaIsTransparency != alphaIsTrans) { imp.alphaIsTransparency = alphaIsTrans; dirty = true; }
+            if (imp.maxTextureSize != maxSize) { imp.maxTextureSize = maxSize; dirty = true; }
+            if (imp.wrapMode != TextureWrapMode.Clamp) { imp.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+            if (dirty) imp.SaveAndReimport();
+        }
+
         private static RemakeFlyingSwordActor CreateFlyingSwordPrefab()
         {
+            TribulationVfxPrefabBuilder.BuildPrefab();
+            WebGlPrefabOptimizerTool.BuildXianxia3DSwordAssets(out Mesh[] tierMeshes, out Material[] tierMats);
+
             string path = PrefabsRoot + "/Player/RemakeFlyingSword.prefab";
             var temp = new GameObject("RemakeFlyingSword");
             try
             {
                 var trail = temp.AddComponent<TrailRenderer>();
                 trail.time = 0.16f;
-                trail.minVertexDistance = 0.08f;
+                trail.minVertexDistance = 0.045f;
+                trail.numCornerVertices = 5;
+                trail.numCapVertices = 4;
+                trail.shadowCastingMode = ShadowCastingMode.Off;
+                trail.receiveShadows = false;
 
-                var visual = new GameObject("Visual");
+                var visual = new GameObject("Visual3D");
                 visual.transform.SetParent(temp.transform, false);
-                visual.transform.localScale = new Vector3(0.11f, 0.11f, 0.11f);
-                visual.transform.localRotation = Quaternion.Euler(90f, 0f, -45f);
-                var sr = visual.AddComponent<SpriteRenderer>();
-                sr.sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/UI/GameIcons/Art/Sword01.png");
+                visual.transform.localPosition = Vector3.zero;
+                visual.transform.localRotation = Quaternion.identity;
+                visual.transform.localScale = Vector3.one * 0.70f;
+
+                var mf = visual.AddComponent<MeshFilter>();
+                if (tierMeshes != null && tierMeshes.Length > 0) mf.sharedMesh = tierMeshes[0];
+
+                var mr = visual.AddComponent<MeshRenderer>();
+                if (tierMats != null && tierMats.Length > 0) mr.sharedMaterial = tierMats[0];
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
 
                 var actor = temp.AddComponent<RemakeFlyingSwordActor>();
+                SetSerializedObjectField(actor, "swordMeshFilter", mf);
+                SetSerializedObjectField(actor, "swordMeshRenderer", mr);
+                SetSerializedObjectArray(actor, "tierMeshes", tierMeshes);
+                SetSerializedObjectArray(actor, "tierMaterials", tierMats);
+
                 var prefabGo = PrefabUtility.SaveAsPrefabAsset(temp, path);
                 return prefabGo.GetComponent<RemakeFlyingSwordActor>();
             }
@@ -622,9 +1019,18 @@ namespace KhiVanChiTu.Remake.Editor
 
         private static MonsterDefinitionSO[] CreateAct1Monsters()
         {
-            var wolfPrefab = CloneCleanModelPrefab("Assets/Prefabs/sói.prefab", PrefabsRoot + "/Monsters/Monster_Act1_Wolf.prefab");
-            var birdPrefab = CloneCleanModelPrefab("Assets/Prefabs/chim.prefab", PrefabsRoot + "/Monsters/Monster_Act1_Bird.prefab");
-            var turtlePrefab = CloneCleanModelPrefab("Assets/Prefabs/rùa.prefab", PrefabsRoot + "/Monsters/Monster_Act1_Turtle.prefab");
+            var wolfPrefab = WebGlPrefabOptimizerTool.BuildXianxiaMonsterPrefab(
+                PrefabsRoot + "/Optimized/Models/Monster_Wolf_Xianxia.fbx",
+                PrefabsRoot + "/Monsters/Monster_Act1_Wolf.prefab",
+                "Act1_Wolf", "Tex_Act1_Wolf.png", new Color(0.10f, 0.14f, 0.13f));
+            var birdPrefab = WebGlPrefabOptimizerTool.BuildXianxiaMonsterPrefab(
+                PrefabsRoot + "/Optimized/Models/Monster_Bird_Xianxia.fbx",
+                PrefabsRoot + "/Monsters/Monster_Act1_Bird.prefab",
+                "Act1_Bird", "Tex_Act1_Bird.png", new Color(0.15f, 0.11f, 0.05f));
+            var turtlePrefab = WebGlPrefabOptimizerTool.BuildXianxiaMonsterPrefab(
+                PrefabsRoot + "/Optimized/Models/Monster_Turtle_Xianxia.fbx",
+                PrefabsRoot + "/Monsters/Monster_Act1_Turtle.prefab",
+                "Act1_Turtle", "Tex_Act1_Turtle.png", new Color(0.09f, 0.14f, 0.11f));
             var bossPrefab = CloneCleanModelPrefab("Assets/Prefabs/Boss.prefab", PrefabsRoot + "/Bosses/Boss_Act1_Guardian.prefab");
 
             var wolfDef = CreateOrUpdateMonsterSO(DataRoot + "/Monsters/Act1_Wolf.asset", d =>
@@ -691,7 +1097,7 @@ namespace KhiVanChiTu.Remake.Editor
                 d.hpMultiplier = 1.0f;
                 d.damageMultiplier = 1.0f;
                 d.moveSpeed = 1.9f;
-                d.attackRange = 2.4f;
+                d.attackRange = 2.95f;
                 d.attackInterval = 1.5f;
                 d.visualScale = 1.35f;
                 d.hpBarHeight = 3.4f;
@@ -703,19 +1109,19 @@ namespace KhiVanChiTu.Remake.Editor
 
         private static MonsterDefinitionSO[] CreateAct2Monsters(MonsterDefinitionSO[] act1Monsters)
         {
-            var scorpionPrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+            var scorpionPrefab = WebGlPrefabOptimizerTool.CreateXianxiaTexturedVariant(
                 PrefabsRoot + "/Monsters/Monster_Act1_Wolf.prefab",
                 PrefabsRoot + "/Monsters/Monster_Act2_Scorpion.prefab",
-                "Act2_Scorpion", new Color(0.95f, 0.58f, 0.34f, 1f)) ?? act1Monsters[0].prefab;
+                "Act2_Scorpion", "Tex_Act2_Scorpion.png", new Color(0.14f, 0.10f, 0.06f)) ?? act1Monsters[0].prefab;
             var bearPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Monsters/Monster_Act2_Bear.prefab") ?? act1Monsters[1].prefab;
-            var sandTurtlePrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+            var sandTurtlePrefab = WebGlPrefabOptimizerTool.CreateXianxiaTexturedVariant(
                 PrefabsRoot + "/Monsters/Monster_Act1_Turtle.prefab",
                 PrefabsRoot + "/Monsters/Monster_Act2_SandTurtle.prefab",
-                "Act2_SandTurtle", new Color(1.0f, 0.86f, 0.48f, 1f)) ?? act1Monsters[2].prefab;
-            var bossPrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+                "Act2_SandTurtle", "Tex_Act2_SandTurtle.png", new Color(0.14f, 0.11f, 0.06f)) ?? act1Monsters[2].prefab;
+            var bossPrefab = WebGlPrefabOptimizerTool.CreateXianxiaBossVariant(
                 PrefabsRoot + "/Bosses/Boss_Act1_Guardian.prefab",
                 PrefabsRoot + "/Bosses/Boss_Act2_Overlord.prefab",
-                "Act2_BossOverlord", new Color(1.0f, 0.45f, 0.25f, 1f)) ?? act1Monsters[3].prefab;
+                "Act2_BossOverlord", "Tex_Boss2_Body.png", "Tex_Boss2_Armor.png", new Color(0.15f, 0.10f, 0.06f)) ?? act1Monsters[3].prefab;
 
             var m1 = CreateOrUpdateMonsterSO(DataRoot + "/Monsters/Act2_Scorpion.asset", d =>
             {
@@ -747,7 +1153,7 @@ namespace KhiVanChiTu.Remake.Editor
                 d.description = "Thủ lĩnh ải X-10 Hoang Mạc Nắng Vàng.";
                 d.archetype = RemakeMonsterArchetype.BossGuardian; d.codexPortraitKey = "Monsters/act2_boss_overlord";
                 d.prefab = bossPrefab; d.hpMultiplier = 1.15f; d.damageMultiplier = 1.05f;
-                d.moveSpeed = 2.0f; d.attackRange = 2.5f; d.visualScale = 1.55f; d.hpBarHeight = 3.5f; d.isBoss = true;
+                d.moveSpeed = 2.0f; d.attackRange = 3.10f; d.visualScale = 1.55f; d.hpBarHeight = 3.5f; d.isBoss = true;
             });
             return new[] { m1, m2, m3, boss };
         }
@@ -755,18 +1161,18 @@ namespace KhiVanChiTu.Remake.Editor
         private static MonsterDefinitionSO[] CreateAct3Monsters(MonsterDefinitionSO[] act1Monsters)
         {
             var spiritPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Monsters/Monster_Act3_ThunderSpirit.prefab") ?? act1Monsters[0].prefab;
-            var cranePrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+            var cranePrefab = WebGlPrefabOptimizerTool.CreateXianxiaTexturedVariant(
                 PrefabsRoot + "/Monsters/Monster_Act1_Bird.prefab",
                 PrefabsRoot + "/Monsters/Monster_Act3_JadeCrane.prefab",
-                "Act3_JadeCrane", new Color(0.75f, 0.98f, 0.95f, 1f)) ?? act1Monsters[1].prefab;
-            var jadeTurtlePrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+                "Act3_JadeCrane", "Tex_Act3_JadeCrane.png", new Color(0.12f, 0.16f, 0.16f)) ?? act1Monsters[1].prefab;
+            var jadeTurtlePrefab = WebGlPrefabOptimizerTool.CreateXianxiaTexturedVariant(
                 PrefabsRoot + "/Monsters/Monster_Act1_Turtle.prefab",
                 PrefabsRoot + "/Monsters/Monster_Act3_JadeTurtle.prefab",
-                "Act3_JadeTurtle", new Color(0.55f, 0.96f, 0.80f, 1f)) ?? act1Monsters[2].prefab;
-            var bossPrefab = WebGlPrefabOptimizerTool.CreateTintedPrefabVariant(
+                "Act3_JadeTurtle", "Tex_Act3_JadeTurtle.png", new Color(0.11f, 0.15f, 0.16f)) ?? act1Monsters[2].prefab;
+            var bossPrefab = WebGlPrefabOptimizerTool.CreateXianxiaBossVariant(
                 PrefabsRoot + "/Bosses/Boss_Act1_Guardian.prefab",
                 PrefabsRoot + "/Bosses/Boss_Act3_Archon.prefab",
-                "Act3_BossArchon", new Color(0.62f, 0.92f, 1.0f, 1f)) ?? act1Monsters[3].prefab;
+                "Act3_BossArchon", "Tex_Boss3_Body.png", "Tex_Boss3_Armor.png", new Color(0.12f, 0.16f, 0.18f)) ?? act1Monsters[3].prefab;
 
             var m1 = CreateOrUpdateMonsterSO(DataRoot + "/Monsters/Act3_ThunderSpirit.asset", d =>
             {
@@ -798,7 +1204,7 @@ namespace KhiVanChiTu.Remake.Editor
                 d.description = "Thủ lĩnh ải X-10 Tiên Sơn Bạch Ngọc.";
                 d.archetype = RemakeMonsterArchetype.BossGuardian; d.codexPortraitKey = "Monsters/act3_boss_archon";
                 d.prefab = bossPrefab; d.hpMultiplier = 1.35f; d.damageMultiplier = 1.15f;
-                d.moveSpeed = 2.1f; d.attackRange = 2.6f; d.visualScale = 1.65f; d.hpBarHeight = 3.6f; d.isBoss = true;
+                d.moveSpeed = 2.1f; d.attackRange = 3.15f; d.visualScale = 1.65f; d.hpBarHeight = 3.6f; d.isBoss = true;
             });
             return new[] { m1, m2, m3, boss };
         }
@@ -976,6 +1382,159 @@ namespace KhiVanChiTu.Remake.Editor
             EditorSceneManager.SaveScene(sc, ScenesRoot + "/01_MainMenu.unity");
         }
 
+        private static void BuildCharacterSelectScene(PanelSettings panelSettings, MeadowDefaultAssets art, VolumeProfile volumeProfile)
+        {
+            Scene sc = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            MeadowEnvironmentController.ApplyDaylightLighting(MeadowEnvironmentController.WorldThemePreset.Act1Meadow);
+
+            // Sunlit 3D stage camera framing the ENTIRE meditating Male/Female cultivator (head-to-lotus-pedestal) in upper-center above the 3 vertical slots
+            var camGo = new GameObject("CharacterSelectCamera");
+            camGo.tag = "MainCamera";
+            camGo.transform.position = new Vector3(0f, 1.15f, -5.15f);
+            camGo.transform.rotation = Quaternion.Euler(8f, 0f, 0f);
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 38f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.84f, 0.94f, 0.98f, 1f);
+            var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = true;
+
+            var lightGo = new GameObject("SunLight");
+            var dirLight = lightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.color = new Color(1f, 0.97f, 0.90f, 1f);
+            dirLight.intensity = 1.38f;
+            dirLight.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(36f, -22f, 0f);
+
+            var volGo = new GameObject("DaylightVolume");
+            var vol = volGo.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.sharedProfile = volumeProfile;
+
+            var sky = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sky.name = "DaylightSkyDome";
+            UnityEngine.Object.DestroyImmediate(sky.GetComponent<Collider>());
+            sky.transform.position = new Vector3(0f, -6f, 12f);
+            sky.transform.localScale = new Vector3(110f, 75f, 110f);
+            var skyMr = sky.GetComponent<MeshRenderer>();
+            skyMr.sharedMaterial = art.skyMat;
+            skyMr.shadowCastingMode = ShadowCastingMode.Off;
+
+            // Sunlit Xianxia Backdrop Quad BEHIND the 3D cultivator (zero UI haze over the 3D character!)
+            Texture2D bgTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/CodexDrop/Backgrounds/bg_character_select_daylight.png");
+            if (bgTex != null)
+            {
+                var bgQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                bgQuad.name = "CharSelectBackdrop3D";
+                UnityEngine.Object.DestroyImmediate(bgQuad.GetComponent<Collider>());
+                bgQuad.transform.position = new Vector3(0f, 0.1f, 11.5f);
+                bgQuad.transform.rotation = Quaternion.Euler(8f, 0f, 0f);
+                bgQuad.transform.localScale = new Vector3(28f, 19f, 1f);
+                Shader unlitBg = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                Material bgMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_CharSelect_Backdrop.mat", unlitBg, m =>
+                {
+                    m.mainTexture = bgTex;
+                    m.color = Color.white;
+                    if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", bgTex);
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                });
+                var bgMr = bgQuad.GetComponent<MeshRenderer>();
+                bgMr.sharedMaterial = bgMat;
+                bgMr.shadowCastingMode = ShadowCastingMode.Off;
+                bgMr.receiveShadows = false;
+            }
+
+            // 3D Turntable Anchor positioned cleanly in the upper showcase window above the 3 vertical slots!
+            var stageRoot = new GameObject("CharacterStageRoot");
+            stageRoot.transform.position = new Vector3(0f, 0.62f, 0f);
+
+            var turntable = new GameObject("PreviewTurntable");
+            turntable.transform.SetParent(stageRoot.transform, false);
+            turntable.transform.localPosition = Vector3.zero;
+            turntable.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            GameObject femalePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer.prefab");
+            GameObject malePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer_Male.prefab");
+
+            GameObject femaleInst = (GameObject)PrefabUtility.InstantiatePrefab(femalePrefab);
+            femaleInst.name = "Preview_Female";
+            femaleInst.transform.SetParent(turntable.transform, false);
+            femaleInst.transform.localPosition = Vector3.zero;
+            femaleInst.transform.localRotation = Quaternion.identity;
+            femaleInst.transform.localScale = Vector3.one * 0.92f;
+
+            GameObject maleInst = (GameObject)PrefabUtility.InstantiatePrefab(malePrefab);
+            maleInst.name = "Preview_Male";
+            maleInst.transform.SetParent(turntable.transform, false);
+            maleInst.transform.localPosition = Vector3.zero;
+            maleInst.transform.localRotation = Quaternion.identity;
+            maleInst.transform.localScale = Vector3.one * 0.92f;
+            maleInst.SetActive(false);
+
+            // White-Jade Lotus Pedestal Ring beneath cultivator
+            var ringGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            ringGo.name = "LotusPedestalRing";
+            UnityEngine.Object.DestroyImmediate(ringGo.GetComponent<Collider>());
+            ringGo.transform.SetParent(stageRoot.transform, false);
+            ringGo.transform.localPosition = new Vector3(0f, 0.01f, 0f);
+            ringGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ringGo.transform.localScale = new Vector3(2.35f, 2.35f, 1f);
+            var ringMr = ringGo.GetComponent<MeshRenderer>();
+            Texture2D pedestalTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Game/Resources/CodexDrop/Environment/tex_charselect_lotus_pedestal.png");
+            if (pedestalTex != null)
+            {
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                Material pedMat = CreateOrUpdateMaterial(DefaultArtRoot + "/Mat_CharSelect_LotusPedestal.mat", unlit, m =>
+                {
+                    m.mainTexture = pedestalTex;
+                    m.color = Color.white;
+                    if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", pedestalTex);
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                    if (m.HasProperty("_Surface"))
+                    {
+                        m.SetFloat("_Surface", 1f);
+                        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                        m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                        m.SetFloat("_ZWrite", 0f);
+                        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        m.renderQueue = (int)RenderQueue.Transparent;
+                    }
+                });
+                ringMr.sharedMaterial = pedMat;
+            }
+            else
+            {
+                ringMr.sharedMaterial = art.groundRingMat;
+            }
+            ringMr.shadowCastingMode = ShadowCastingMode.Off;
+            ringMr.receiveShadows = false;
+
+            CreateAmbientMotes(stageRoot.transform, 0);
+
+            var uiGo = new GameObject("CharacterSelectUI");
+            var uiDoc = uiGo.AddComponent<UIDocument>();
+            var resolvedPs = AssetDatabase.LoadAssetAtPath<PanelSettings>(ResourcesRoot + "/RemakePanelSettings.asset")
+                ?? Resources.Load<PanelSettings>("RemakePanelSettings")
+                ?? panelSettings;
+            if (resolvedPs == null) throw new InvalidOperationException("RemakePanelSettings.asset missing when building 01b_CharacterSelect");
+            uiDoc.panelSettings = resolvedPs;
+            uiDoc.visualTreeAsset = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/_Game/UI/UXML/CharacterSelect.uxml");
+            uiDoc.sortingOrder = 15;
+            SetSerializedObjectField(uiDoc, "m_PanelSettings", resolvedPs);
+            EditorUtility.SetDirty(uiDoc);
+
+            var ctrl = uiGo.AddComponent<CharacterSelectController>();
+            SetSerializedObjectField(ctrl, "uiDocument", uiDoc);
+            SetSerializedObjectField(ctrl, "femalePreviewModel", femaleInst);
+            SetSerializedObjectField(ctrl, "malePreviewModel", maleInst);
+            SetSerializedObjectField(ctrl, "previewTurntable", turntable.transform);
+            SetSerializedObjectField(ctrl, "pedestalRing", ringGo.transform);
+            EditorUtility.SetDirty(ctrl);
+
+            EditorSceneManager.SaveScene(sc, ScenesRoot + "/01b_CharacterSelect.unity");
+        }
+
         private static void BuildUiOverlayScene(PanelSettings panelSettings)
         {
             Scene sc = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -1108,13 +1667,33 @@ namespace KhiVanChiTu.Remake.Editor
             SetSerializedObjectField(envCtrl, "skyDomeRenderer", skyMr);
             SetSerializedObjectField(envCtrl, "arenaCamera", cam);
 
-            // IMPORTANT: Load ALREADY-OPTIMIZED Player prefab (never re-clone raw FBX!)
-            GameObject playerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer.prefab");
-            GameObject playerGo = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab);
-            playerGo.name = "CultivatorPlayer";
+            // IMPORTANT: Dual-gender CultivatorPlayer root (Female + Male optimized prefabs, switched live by SaveService.Current.gender!)
+            GameObject playerGo = new GameObject("CultivatorPlayer");
             playerGo.transform.position = Vector3.zero;
             playerGo.transform.rotation = Quaternion.identity;
             playerGo.transform.localScale = Vector3.one * 1.25f;
+
+            GameObject femalePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer.prefab");
+            GameObject malePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer_Male.prefab");
+            GameObject cloudPrefab = BuildCloudCushionPrefab();
+            GameObject cloudInst = cloudPrefab != null ? (GameObject)PrefabUtility.InstantiatePrefab(cloudPrefab) : null;
+            if (cloudInst != null)
+            {
+                cloudInst.name = "PlayerCloudCushion";
+                cloudInst.transform.SetParent(playerGo.transform, false);
+                cloudInst.transform.localPosition = RemakeCloudCushionVfx.BaseCloudLocalOffset;
+                cloudInst.transform.localRotation = Quaternion.identity;
+                cloudInst.transform.localScale = Vector3.one;
+            }
+            GameObject femaleVisual = (GameObject)PrefabUtility.InstantiatePrefab(femalePrefab);
+            femaleVisual.name = "Visual_Female";
+            femaleVisual.transform.SetParent(playerGo.transform, false);
+            femaleVisual.transform.localPosition = new Vector3(0f, RemakeCloudCushionVfx.BaseSeatLocalY, 0f);
+            GameObject maleVisual = (GameObject)PrefabUtility.InstantiatePrefab(malePrefab);
+            maleVisual.name = "Visual_Male";
+            maleVisual.transform.SetParent(playerGo.transform, false);
+            maleVisual.transform.localPosition = new Vector3(0f, RemakeCloudCushionVfx.BaseSeatLocalY, 0f);
+            maleVisual.SetActive(false);
 
             var ringGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
             ringGo.name = "GroundFormationRing";
@@ -1149,6 +1728,10 @@ namespace KhiVanChiTu.Remake.Editor
             var arenaGo = new GameObject("RemakeArenaController");
             var arenaCtrl = arenaGo.AddComponent<RemakeArenaController>();
             SetSerializedObjectField(arenaCtrl, "playerTransform", playerGo.transform);
+            SetSerializedObjectField(arenaCtrl, "femalePlayerVisual", femaleVisual);
+            SetSerializedObjectField(arenaCtrl, "malePlayerVisual", maleVisual);
+            if (cloudInst != null)
+                SetSerializedObjectField(arenaCtrl, "cloudCushion", cloudInst.GetComponent<RemakeCloudCushionVfx>());
             SetSerializedObjectField(arenaCtrl, "swordsRoot", swordsGo.transform);
             SetSerializedObjectField(arenaCtrl, "groundFormationRing", ringGo.transform);
             SetSerializedObjectField(arenaCtrl, "flyingSwordPrefab", resolvedSwordPrefab);
@@ -1158,6 +1741,275 @@ namespace KhiVanChiTu.Remake.Editor
             EditorSceneManager.MarkSceneDirty(sc);
 
             EditorSceneManager.SaveScene(sc, scenePath);
+        }
+
+        private static void BuildChallengeArenaScene(
+            MeadowEnvironmentController.WorldThemePreset theme,
+            string scenePath,
+            MeadowDefaultAssets art,
+            VolumeProfile volumeProfile,
+            RemakeFlyingSwordActor flyingSwordPrefab,
+            string[] monsterAssetPaths)
+        {
+            Material groundMat = theme switch
+            {
+                MeadowEnvironmentController.WorldThemePreset.DemonTower => art.towerFloorMat,
+                MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb => art.swordTombFloorMat,
+                MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden => art.herbGardenFloorMat,
+                _ => art.oreCavernFloorMat
+            };
+            Color skyBg = theme switch
+            {
+                MeadowEnvironmentController.WorldThemePreset.DemonTower => new Color(0.88f, 0.92f, 0.96f, 1f),
+                MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb => new Color(0.86f, 0.93f, 0.94f, 1f),
+                MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden => new Color(0.78f, 0.95f, 0.90f, 1f),
+                _ => new Color(0.82f, 0.92f, 0.98f, 1f)
+            };
+
+            Scene sc = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            MeadowEnvironmentController.ApplyDaylightLighting(theme);
+
+            var camGo = new GameObject("MainCamera");
+            camGo.tag = "MainCamera";
+            camGo.transform.position = new Vector3(0f, 15.6f, -6.2f);
+            camGo.transform.rotation = Quaternion.Euler(66f, 0f, 0f);
+            var cam = camGo.AddComponent<Camera>();
+            cam.fieldOfView = 50f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = skyBg;
+            var urpCam = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urpCam.renderPostProcessing = true;
+
+            var lightGo = new GameObject("SunLight");
+            var dirLight = lightGo.AddComponent<Light>();
+            dirLight.type = LightType.Directional;
+            dirLight.color = new Color(1f, 0.97f, 0.90f, 1f);
+            dirLight.intensity = 1.32f;
+            dirLight.shadows = LightShadows.Soft;
+            lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+
+            var volGo = new GameObject("DaylightVolume");
+            var vol = volGo.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.sharedProfile = volumeProfile;
+
+            var envGo = new GameObject("WorldEnvironment");
+            var envCtrl = envGo.AddComponent<MeadowEnvironmentController>();
+            SetSerializedObjectEnum(envCtrl, "worldTheme", (int)theme);
+
+            var groundRenderers = new List<Renderer>();
+            for (int c = 0; c < 3; c++)
+            {
+                var chunk = new GameObject($"GroundChunk_{c}");
+                chunk.transform.SetParent(envGo.transform, false);
+                chunk.transform.position = new Vector3(0f, 0f, (c - 1) * 28f);
+                chunk.isStatic = true;
+                chunk.AddComponent<MeshFilter>().sharedMesh = art.groundChunkMesh;
+                var mr = chunk.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = groundMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                groundRenderers.Add(mr);
+            }
+
+            var propsRoot = new GameObject("ChallengeArenaProps");
+            propsRoot.transform.SetParent(envGo.transform, false);
+            var codexPropRenderers = new List<Renderer>();
+            BuildChallengePerimeterProps(propsRoot.transform, theme, art, codexPropRenderers);
+
+            int moteThemeIdx = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? 0
+                : theme == MeadowEnvironmentController.WorldThemePreset.DemonTower ? 1 : 2;
+            CreateAmbientMotes(envGo.transform, moteThemeIdx);
+
+            var sky = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sky.name = "ChallengeSkyDome";
+            UnityEngine.Object.DestroyImmediate(sky.GetComponent<Collider>());
+            sky.transform.SetParent(envGo.transform, false);
+            sky.transform.position = new Vector3(0f, -6f, 12f);
+            sky.transform.localScale = new Vector3(110f, 75f, 110f);
+            var skyMr = sky.GetComponent<MeshRenderer>();
+            skyMr.sharedMaterial = art.skyMat;
+            skyMr.shadowCastingMode = ShadowCastingMode.Off;
+
+            SetSerializedObjectArray(envCtrl, "grassChunkRenderers", groundRenderers.ToArray());
+            SetSerializedObjectArray(envCtrl, "codexPropRenderers", codexPropRenderers.ToArray());
+            SetSerializedObjectField(envCtrl, "skyDomeRenderer", skyMr);
+            SetSerializedObjectField(envCtrl, "arenaCamera", cam);
+
+            GameObject playerGo = new GameObject("CultivatorPlayer");
+            playerGo.transform.position = Vector3.zero;
+            playerGo.transform.rotation = Quaternion.identity;
+            playerGo.transform.localScale = Vector3.one * 1.25f;
+
+            GameObject femalePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer.prefab");
+            GameObject malePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakePlayer_Male.prefab");
+            GameObject cloudPrefab = BuildCloudCushionPrefab();
+            GameObject cloudInst = cloudPrefab != null ? (GameObject)PrefabUtility.InstantiatePrefab(cloudPrefab) : null;
+            if (cloudInst != null)
+            {
+                cloudInst.name = "PlayerCloudCushion";
+                cloudInst.transform.SetParent(playerGo.transform, false);
+                cloudInst.transform.localPosition = RemakeCloudCushionVfx.BaseCloudLocalOffset;
+                cloudInst.transform.localRotation = Quaternion.identity;
+                cloudInst.transform.localScale = Vector3.one;
+            }
+            GameObject femaleVisual = (GameObject)PrefabUtility.InstantiatePrefab(femalePrefab);
+            femaleVisual.name = "Visual_Female";
+            femaleVisual.transform.SetParent(playerGo.transform, false);
+            femaleVisual.transform.localPosition = new Vector3(0f, RemakeCloudCushionVfx.BaseSeatLocalY, 0f);
+            GameObject maleVisual = (GameObject)PrefabUtility.InstantiatePrefab(malePrefab);
+            maleVisual.name = "Visual_Male";
+            maleVisual.transform.SetParent(playerGo.transform, false);
+            maleVisual.transform.localPosition = new Vector3(0f, RemakeCloudCushionVfx.BaseSeatLocalY, 0f);
+            maleVisual.SetActive(false);
+
+            var ringGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            ringGo.name = "GroundFormationRing";
+            UnityEngine.Object.DestroyImmediate(ringGo.GetComponent<Collider>());
+            ringGo.transform.SetParent(playerGo.transform, false);
+            ringGo.transform.localPosition = new Vector3(0f, 0.035f, 0f);
+            ringGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ringGo.transform.localScale = new Vector3(3.6f, 3.6f, 1f);
+            var ringMr = ringGo.GetComponent<MeshRenderer>();
+            ringMr.sharedMaterial = art.groundRingMat;
+            ringMr.shadowCastingMode = ShadowCastingMode.Off;
+            ringMr.receiveShadows = false;
+
+            new GameObject("RemakeVfxPool").AddComponent<RemakeVfxPool>();
+            new GameObject("RemakeLootOrbPool").AddComponent<RemakeLootOrbPool>();
+            var swordsGo = new GameObject("SwordsRoot");
+
+            var resolvedSwordPrefabGo = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakeFlyingSword.prefab");
+            var resolvedSwordPrefab = resolvedSwordPrefabGo != null ? resolvedSwordPrefabGo.GetComponent<RemakeFlyingSwordActor>() : flyingSwordPrefab;
+            var resolvedNormalMonsters = new[]
+            {
+                AssetDatabase.LoadAssetAtPath<MonsterDefinitionSO>(monsterAssetPaths[0]),
+                AssetDatabase.LoadAssetAtPath<MonsterDefinitionSO>(monsterAssetPaths[1]),
+                AssetDatabase.LoadAssetAtPath<MonsterDefinitionSO>(monsterAssetPaths[2])
+            };
+            var resolvedBoss = AssetDatabase.LoadAssetAtPath<MonsterDefinitionSO>(monsterAssetPaths[3]);
+
+            var arenaGo = new GameObject("RemakeArenaController");
+            var arenaCtrl = arenaGo.AddComponent<RemakeArenaController>();
+            SetSerializedObjectField(arenaCtrl, "playerTransform", playerGo.transform);
+            SetSerializedObjectField(arenaCtrl, "femalePlayerVisual", femaleVisual);
+            SetSerializedObjectField(arenaCtrl, "malePlayerVisual", maleVisual);
+            if (cloudInst != null)
+                SetSerializedObjectField(arenaCtrl, "cloudCushion", cloudInst.GetComponent<RemakeCloudCushionVfx>());
+            SetSerializedObjectField(arenaCtrl, "swordsRoot", swordsGo.transform);
+            SetSerializedObjectField(arenaCtrl, "groundFormationRing", ringGo.transform);
+            SetSerializedObjectField(arenaCtrl, "flyingSwordPrefab", resolvedSwordPrefab);
+            SetSerializedObjectArray(arenaCtrl, "act1NormalMonsters", resolvedNormalMonsters);
+            SetSerializedObjectField(arenaCtrl, "act1BossMonster", resolvedBoss);
+            EditorUtility.SetDirty(arenaCtrl);
+            EditorSceneManager.MarkSceneDirty(sc);
+
+            EditorSceneManager.SaveScene(sc, scenePath);
+        }
+
+        private static void BuildChallengePerimeterProps(
+            Transform parent,
+            MeadowEnvironmentController.WorldThemePreset theme,
+            MeadowDefaultAssets art,
+            List<Renderer> codexPropRenderers)
+        {
+            Material codexPropMat = theme switch
+            {
+                MeadowEnvironmentController.WorldThemePreset.DemonTower => art.towerPropMat,
+                MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb => art.swordTombPropMat,
+                MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden => art.herbGardenPropMat,
+                _ => art.oreCavernPropMat
+            };
+            bool hasCodexPropTex = codexPropMat != null && codexPropMat.mainTexture != null;
+
+            for (int i = 0; i < 8; i++)
+            {
+                float deg = i * 45f + 22.5f;
+                if (deg > 235f && deg < 305f) continue;
+                float rad = deg * Mathf.Deg2Rad;
+                Vector3 pos = new Vector3(Mathf.Cos(rad) * 6.4f, 0f, Mathf.Sin(rad) * 7.0f + 0.5f);
+
+                if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.DemonTower)
+                {
+                    var pillar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    pillar.name = $"TowerPillar_{i}";
+                    UnityEngine.Object.DestroyImmediate(pillar.GetComponent<Collider>());
+                    pillar.transform.SetParent(parent, false);
+                    pillar.transform.position = pos + Vector3.up * 1.6f;
+                    pillar.transform.localScale = new Vector3(0.75f, 1.6f, 0.75f);
+                    pillar.GetComponent<MeshRenderer>().sharedMaterial = art.towerAccentMat;
+                    StripShadowsRecursive(pillar);
+                }
+                else if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb)
+                {
+                    var blade = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    blade.name = $"AncientSword_{i}";
+                    UnityEngine.Object.DestroyImmediate(blade.GetComponent<Collider>());
+                    blade.transform.SetParent(parent, false);
+                    blade.transform.position = pos + Vector3.up * 1.45f;
+                    blade.transform.rotation = Quaternion.Euler(12f - (i % 3) * 8f, i * 45f, -14f + (i % 2) * 28f);
+                    blade.transform.localScale = new Vector3(0.28f, 3.1f, 0.08f);
+                    blade.GetComponent<MeshRenderer>().sharedMaterial = art.swordAccentMat;
+                    StripShadowsRecursive(blade);
+                }
+                else if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.SecretOreCavern)
+                {
+                    var crystal = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    crystal.name = $"CrystalVein_{i}";
+                    UnityEngine.Object.DestroyImmediate(crystal.GetComponent<Collider>());
+                    crystal.transform.SetParent(parent, false);
+                    crystal.transform.position = pos + Vector3.up * 0.95f;
+                    crystal.transform.rotation = Quaternion.Euler(18f, i * 50f, 15f);
+                    crystal.transform.localScale = new Vector3(0.72f, 2.0f, 0.72f);
+                    crystal.GetComponent<MeshRenderer>().sharedMaterial = art.oreAccentMat;
+                    StripShadowsRecursive(crystal);
+                }
+                else if (!hasCodexPropTex)
+                {
+                    string key = (i % 2 == 0) ? "Env_Act1_Flower" : "Env_Act1_Bush";
+                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Optimized/Environment/" + key + ".prefab");
+                    if (pf != null)
+                    {
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
+                        inst.name = $"HerbProp_{i}";
+                        inst.transform.SetParent(parent, false);
+                        inst.transform.position = pos;
+                        inst.transform.localScale = Vector3.one * (i % 2 == 0 ? 1.25f : 0.62f);
+                        StripShadowsRecursive(inst);
+                    }
+                }
+
+                var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                q.name = $"CodexChallengeProp_{i}";
+                UnityEngine.Object.DestroyImmediate(q.GetComponent<Collider>());
+                q.transform.SetParent(parent, false);
+                q.transform.position = pos + new Vector3(0f, 1.35f, 0f);
+                q.transform.rotation = Quaternion.Euler(46f, 0f, 0f);
+                q.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
+                var qmr = q.GetComponent<MeshRenderer>();
+                qmr.sharedMaterial = codexPropMat;
+                qmr.shadowCastingMode = ShadowCastingMode.Off;
+                qmr.receiveShadows = false;
+                q.SetActive(hasCodexPropTex);
+                codexPropRenderers.Add(qmr);
+            }
+
+            string mtnKey = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? "Env_Act1_Mountain"
+                : theme == MeadowEnvironmentController.WorldThemePreset.SecretOreCavern ? "Env_Act2_Mountain" : "Env_Act3_Mountain";
+            var mtnPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Optimized/Environment/" + mtnKey + ".prefab");
+            if (mtnPrefab != null)
+            {
+                Vector3[] spots = { new Vector3(-9.5f, -0.2f, 14.0f), new Vector3(0f, -0.2f, 15.6f), new Vector3(9.5f, -0.2f, 13.5f) };
+                for (int m = 0; m < spots.Length; m++)
+                {
+                    var mtn = (GameObject)PrefabUtility.InstantiatePrefab(mtnPrefab);
+                    mtn.name = $"{mtnKey}_Ch_{m}";
+                    mtn.transform.SetParent(parent, false);
+                    mtn.transform.position = spots[m];
+                    mtn.transform.rotation = Quaternion.Euler(0f, m * 50f - 20f, 0f);
+                    mtn.transform.localScale = new Vector3(0.048f, 0.042f, 0.048f);
+                    StripShadowsRecursive(mtn);
+                }
+            }
         }
 
         private static void BuildHolotnaPerimeterEnvironment(Transform parent, int actIndex, MeadowDefaultAssets art)
@@ -1271,28 +2123,75 @@ namespace KhiVanChiTu.Remake.Editor
 
         private static void CreateAmbientMotes(Transform parent, int actIndex)
         {
+            Texture2D moteTex = GenerateOrLoadTexture(DefaultArtRoot + "/tex_soft_ambient_mote.png", 64, 64, true, (x, y, w, h) =>
+            {
+                float dx = (x - (w - 1) * 0.5f) / ((w - 1) * 0.5f);
+                float dy = (y - (h - 1) * 0.5f) / ((h - 1) * 0.5f);
+                float r2 = dx * dx + dy * dy;
+                if (r2 >= 0.95f) return Color.clear;
+                float a = Mathf.Exp(-r2 * 4.8f) * Mathf.Clamp01((0.95f - r2) / 0.25f);
+                return new Color(1f, 1f, 1f, a);
+            });
+
+            string matPath = DefaultArtRoot + $"/Mat_AmbientMote_Act{actIndex}.mat";
+            Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            Material moteMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (moteMat == null)
+            {
+                moteMat = new Material(pShader);
+                AssetDatabase.CreateAsset(moteMat, matPath);
+            }
+            else if (pShader != null && moteMat.shader != pShader)
+            {
+                moteMat.shader = pShader;
+            }
+            moteMat.mainTexture = moteTex;
+            moteMat.color = Color.white;
+            if (moteMat.HasProperty("_BaseMap")) moteMat.SetTexture("_BaseMap", moteTex);
+            if (moteMat.HasProperty("_BaseColor")) moteMat.SetColor("_BaseColor", Color.white);
+            if (moteMat.HasProperty("_Surface"))
+            {
+                moteMat.SetFloat("_Surface", 1f);
+                moteMat.SetFloat("_Blend", 2f); // Soft Additive Xianxia Firefly Glow (zero square quads!)
+                moteMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                moteMat.SetFloat("_DstBlend", (float)BlendMode.One);
+                moteMat.SetFloat("_ZWrite", 0f);
+                moteMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                moteMat.renderQueue = (int)RenderQueue.Transparent;
+            }
+            EditorUtility.SetDirty(moteMat);
+
             var go = new GameObject("AmbientMotes");
             go.transform.SetParent(parent, false);
-            go.transform.position = new Vector3(0f, 1.6f, 0f);
+            go.transform.position = new Vector3(0f, 1.4f, 0f);
             var ps = go.AddComponent<ParticleSystem>();
             var main = ps.main;
             main.loop = true;
             main.playOnAwake = true;
-            main.maxParticles = 18;
-            main.startLifetime = 4.2f;
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.65f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.16f);
-            main.startColor = actIndex == 1 ? new Color(1f, 0.88f, 0.50f, 0.55f)
-                : actIndex == 2 ? new Color(0.68f, 0.98f, 0.92f, 0.60f)
-                : new Color(0.98f, 0.96f, 0.62f, 0.58f);
+            main.maxParticles = 20;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(3.6f, 5.2f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.18f, 0.48f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.22f);
+            Color baseTint = actIndex == 1 ? new Color(1f, 0.88f, 0.52f, 0.65f)
+                : actIndex == 2 ? new Color(0.68f, 0.98f, 0.92f, 0.70f)
+                : new Color(0.95f, 1.0f, 0.72f, 0.68f);
+            main.startColor = baseTint;
+
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.25f), new GradientAlphaKey(0.85f, 0.75f), new GradientAlphaKey(0f, 1f) });
+            col.color = grad;
+
             var em = ps.emission;
             em.rateOverTime = 4f;
             var sh = ps.shape;
             sh.shapeType = ParticleSystemShapeType.Box;
-            sh.scale = new Vector3(10f, 1.5f, 14f);
+            sh.scale = new Vector3(10f, 1.6f, 14f);
             var pr = ps.GetComponent<ParticleSystemRenderer>();
-            Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-            pr.sharedMaterial = new Material(pShader) { color = main.startColor.color };
+            pr.sharedMaterial = moteMat;
             pr.shadowCastingMode = ShadowCastingMode.Off;
             pr.receiveShadows = false;
         }
@@ -1315,9 +2214,14 @@ namespace KhiVanChiTu.Remake.Editor
             {
                 new EditorBuildSettingsScene(ScenesRoot + "/00_Boot.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/01_MainMenu.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/01b_CharacterSelect.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/02_World_Act1_Meadow.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/03_World_Act2_Wasteland.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/04_World_Act3_JadePeaks.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/05_World_DemonTower.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/06_World_Secret_SwordTomb.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/07_World_Secret_HerbGarden.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/08_World_Secret_OreCavern.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/99_UI_Overlay.unity", true)
             };
             EditorUtility.SetDirty(bp);

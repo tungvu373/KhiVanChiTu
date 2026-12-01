@@ -16,6 +16,13 @@ namespace KhiVanChiTu.Remake
         public bool afkDimMode = false;
         public bool soundEnabled = true;
         public bool musicEnabled = true;
+        [Range(0f, 1f)] public float masterVolume = 1.0f;
+        [Range(0f, 1f)] public float musicVolume = 0.70f;
+        [Range(0f, 1f)] public float ambienceVolume = 0.65f;
+        [Range(0f, 1f)] public float voiceVolume = 0.95f;
+        [Range(0f, 1f)] public float sfxVolume = 0.85f;
+        public bool audioVolumeInitialized = true;
+        public bool extendedAudioInitialized = true;
     }
 
     [Serializable]
@@ -57,6 +64,7 @@ namespace KhiVanChiTu.Remake
     {
         public int schemaVersion = 1;
         public string daoName = "";
+        public RemakeCharacterGender gender = RemakeCharacterGender.Female;
         public bool hasCreatedCharacter = false;
         public long createdUtcTicks = 0;
         public long lastTickUtcTicks = 0;
@@ -68,6 +76,10 @@ namespace KhiVanChiTu.Remake
         public double tuVi = 0;
         public int consecutiveBreakthroughFails = 0;
         public long mindCalmResetUtcTicks = 0;
+        public float pendingTribulationSeconds;
+        public float pendingTribulationChance;
+        public bool pendingTribulationSuccess;
+        public int pendingTribulationPillQuality = -1;
 
         // Currencies & Materials
         public double linhThach = 100;
@@ -110,6 +122,8 @@ namespace KhiVanChiTu.Remake
 
         // Alchemy Pills, Flame & Support Items
         public List<RemakePillStackEntry> pills = new List<RemakePillStackEntry>();
+        public float pendingBrewSeconds;
+        public int pendingBrewTargetRealm;
         public int spiritFlameTier = 1; // 1..4 (Pham -> Tien Thien Hoa)
         public int spiritFlameXp = 0;
         public int forgeTalismanCount = 1; // +10% ghep kiem
@@ -127,10 +141,11 @@ namespace KhiVanChiTu.Remake
         public int activeMainFormation = -1; // -1=None, 0..5
         public int activeSubFormation = -1;  // -1=None, 0..5 (50% effect at Hoa Than)
 
-        // Quests, 2-Beat Tutorial, 30-Day Pioneer Diary & Online
+        // Quests, 2-Beat Tutorial, Progressive Feature Unlock Tutorials, 30-Day Pioneer Diary & Online
         public int tutorialStep = 0; // 0: Kill 5, 1: OpenBagua/KiemLo, 2: MergeLv2, 3: ClaimQuest/Done
         public bool tutorialCompleted = false;
         public bool tutorialGuaranteedSwordDropped = false;
+        public int completedFeatureTutorialsMask = 0; // Bitmask per RemakeFeatureId for guided unlock pointers
         public int mainQuestIndex = 0;
         public int mainQuestProgress = 0;
         public int totalKills = 0;
@@ -143,12 +158,27 @@ namespace KhiVanChiTu.Remake
 
         // V2 Expansion: Demon Tower (100 floors), Secret Realm (3 gates/day) & Ky Ngo
         public int demonTowerHighestFloor = 0;
+        public bool autoClimbDemonTower = true;
         public long lastTowerSalaryDayUtc = 0;
         public int secretRealmDailyRemaining = 3;
         public long lastSecretRealmResetDayUtc = 0;
         public int[] secretRealmClearedTier = new int[3];
         public long tuViDoubleBuffEndUtcTicks = 0;
         public int kyNgoClaimedCount = 0;
+
+        // V3 Expansion: Companions, Codex Collection, Async PvP & Avatar Frames
+        public int activeCompanionId = 0; // RemakeCompanionId
+        public int unlockedCompanionsMask = 0;
+        public int codexSwordsMask = 1;   // Bit (lv-1) unlocked
+        public int codexBossesMask = 0;   // Bit actIndex unlocked
+        public int codexPillsMask = 0;    // Bit realmTarget unlocked
+        public int codexClaimedMask = 0;  // Claimed milestone tiers (bits 0..7)
+        public int pvpWins = 0;
+        public int pvpDailyRemaining = 5;
+        public long lastPvpResetDayUtc = 0;
+        public int swordPrestigePoints = 0;
+        public int equippedAvatarFrame = 0; // 0=Default, 1=SwordSaint, 2=HeavenlyDao
+        public int unlockedFramesMask = 1;
 
         // Graphics & Audio Settings
         public RemakeGraphicsSettingsData graphics = new RemakeGraphicsSettingsData();
@@ -158,7 +188,7 @@ namespace KhiVanChiTu.Remake
             long now = DateTime.UtcNow.Ticks;
             var save = new RemakeSaveData
             {
-                schemaVersion = 3,
+                schemaVersion = SaveService.CurrentSchemaVersion,
                 daoName = "",
                 hasCreatedCharacter = false,
                 createdUtcTicks = now,
@@ -198,17 +228,18 @@ namespace KhiVanChiTu.Remake
             var save = CreateDefault(isTouchPlatform);
             if (preserveGraphics != null) save.graphics = preserveGraphics;
 
-            save.schemaVersion = 3;
+            save.schemaVersion = SaveService.CurrentSchemaVersion;
             save.daoName = "Thiên Đạo Test";
             save.hasCreatedCharacter = true;
             save.tutorialCompleted = true;
             save.tutorialStep = 3;
             save.tutorialGuaranteedSwordDropped = true;
+            save.completedFeatureTutorialsMask = 0x7FFFFFFF;
 
-            // Dai Thua T1 unlocks 100% ALL features, 6 formations + sub-slot, all 4 skills, Tower & Secret Realm
+            // Dai Thua T3 (So Ky Binh Canh) unlocks 100% ALL features, 6 formations + sub-slot, all 4 skills, Tower & Secret Realm
             save.realmIndex = 7;
-            save.subStage = 1;
-            save.tuVi = CultivationTable.GetRequiredTuVi(7, 1) * 1.10;
+            save.subStage = 3;
+            save.tuVi = CultivationTable.GetRequiredTuVi(7, 3);
             save.consecutiveBreakthroughFails = 1;
 
             save.linhThach = 9_999_999;
@@ -331,8 +362,17 @@ namespace KhiVanChiTu.Remake
             save.autoChallengeBoss = false;
 
             save.demonTowerHighestFloor = 10;
+            save.autoClimbDemonTower = true;
             save.secretRealmDailyRemaining = 3;
             save.secretRealmClearedTier = new[] { 2, 2, 1 };
+            save.activeCompanionId = (int)RemakeCompanionId.AzureCrane;
+            save.unlockedCompanionsMask = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4);
+            save.codexSwordsMask = 0b11111111; // Lv.1..8
+            save.codexBossesMask = 0b111;
+            save.codexPillsMask = 0b10000111;
+            save.pvpDailyRemaining = 5;
+            save.swordPrestigePoints = 450;
+            save.unlockedFramesMask = 0b111;
             save.totalKills = 50;
             save.mainQuestIndex = 6;
             save.claimedPioneerMilestonesMask = 0;
