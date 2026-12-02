@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace KhiVanChiTu.Remake
 {
@@ -22,27 +23,35 @@ namespace KhiVanChiTu.Remake
         [SerializeField] private Renderer[] grassChunkRenderers;
         [SerializeField] private Renderer[] dirtPatchRenderers;
         [SerializeField] private Renderer[] codexPropRenderers;
+        [SerializeField] private Renderer[] lanternGlowRenderers;
+        [SerializeField] private GameObject[] stageVariantRoots;
+        [SerializeField] private Light sunLight;
         [SerializeField] private Renderer skyDomeRenderer;
         [SerializeField] private Camera arenaCamera;
 
         public static bool IsRearCombatView { get; private set; }
 
         public const float DefaultRearYawOffsetDeg = 0f;
-        public const float MinRearYawOffsetDeg = -58f;
-        public const float MaxRearYawOffsetDeg = 58f;
+        public const float MinRearYawOffsetDeg = -180f;
+        public const float MaxRearYawOffsetDeg = 180f;
         public const float DefaultRearPitchDeg = 22f;
-        public const float MinRearPitchDeg = 16f;
-        public const float MaxRearPitchDeg = 54f;
-        public const float DefaultRearDistance = 6.2f;
-        public const float MinRearDistance = 4.6f;
-        public const float MaxRearDistance = 8.8f;
-        public const float MinRearCameraHeightAbovePlayer = 1.85f;
+        public const float MinRearPitchDeg = 12f;
+        public const float MaxRearPitchDeg = 58f;
+        public const float DefaultRearDistance = 6.4f;
+        public const float MinRearDistance = 4.2f;
+        public const float MaxRearDistance = 10.5f;
+        public const float MinRearCameraHeightAbovePlayer = 1.65f;
+
+        public bool IsCursorLookLocked { get; private set; }
 
         public float RearYawOffsetDeg => _targetRearYawDeg;
         public float RearPitchDeg => _targetRearPitchDeg;
         public float RearDistance => _targetRearDistance;
+        public string ActiveAtmosphereLabel { get; private set; } = "Chính Ngọ Thanh Quang";
 
-        private Vector3 _overviewPosition;
+        private Vector3 _overviewOffset;
+        private Vector3 _smoothedFollowTarget;
+        private Vector3 _followVel;
         private Quaternion _overviewRotation;
         private float _overviewFov;
         private float _rearFov;
@@ -59,14 +68,27 @@ namespace KhiVanChiTu.Remake
         private bool _stormActive;
         private float _stormBlend;
         private float _skyFlashTimer;
+        private float _bossEntranceDimTimer;
         private Color _skyFlashTint = Color.white;
         private Color _baseSkyColor;
         private Color _baseEqColor;
         private Color _baseGroundColor;
         private Color _baseFogColor;
+        private Color _targetSkyColor;
+        private Color _targetEqColor;
+        private Color _targetGroundColor;
+        private Color _targetFogColor;
+        private Color _targetSunColor = Color.white;
+        private float _targetSunIntensity = 1.28f;
+        private float _targetLanternGlow = 0.45f;
+        private Quaternion _targetSunRot = Quaternion.Euler(48f, -32f, 0f);
         private ParticleSystem _ambientPollenPs;
         private Material _ambientPollenMat;
-        private Texture2D _ambientPollenTex;
+        private MaterialPropertyBlock _mpb;
+        private int _lastAppliedStageNum = -1;
+
+        private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
+        private static readonly int EmissionColorPropId = Shader.PropertyToID("_EmissionColor");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -83,19 +105,38 @@ namespace KhiVanChiTu.Remake
                 return;
             }
             Instance = this;
+            _mpb = new MaterialPropertyBlock();
             if (arenaCamera == null) arenaCamera = Camera.main;
             if (arenaCamera != null)
             {
-                _overviewPosition = arenaCamera.transform.position;
+                _overviewOffset = arenaCamera.transform.position;
                 _overviewRotation = arenaCamera.transform.rotation;
             }
+            if (sunLight == null)
+            {
+                foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
+                {
+                    if (l != null && l.type == LightType.Directional) { sunLight = l; break; }
+                }
+            }
             _cameraViewBlend = IsRearCombatView ? 1f : 0f;
+        }
+
+        private void OnEnable()
+        {
+            if (GameplayEngine.Instance != null)
+                GameplayEngine.Instance.OnStageChanged += RefreshStageAtmosphereFromSave;
+        }
+
+        private void OnDisable()
+        {
+            if (GameplayEngine.Instance != null)
+                GameplayEngine.Instance.OnStageChanged -= RefreshStageAtmosphereFromSave;
         }
 
         private void OnDestroy()
         {
             if (_ambientPollenMat != null) Destroy(_ambientPollenMat);
-            if (_ambientPollenTex != null) Destroy(_ambientPollenTex);
             if (Instance == this) Instance = null;
         }
 
@@ -106,20 +147,178 @@ namespace KhiVanChiTu.Remake
             _baseEqColor = RenderSettings.ambientEquatorColor;
             _baseGroundColor = RenderSettings.ambientGroundColor;
             _baseFogColor = RenderSettings.fogColor;
+            _targetSkyColor = _baseSkyColor;
+            _targetEqColor = _baseEqColor;
+            _targetGroundColor = _baseGroundColor;
+            _targetFogColor = _baseFogColor;
+            if (sunLight != null)
+            {
+                _targetSunColor = sunLight.color;
+                _targetSunIntensity = sunLight.intensity;
+                _targetSunRot = sunLight.transform.rotation;
+            }
+
             TryBindCodexMapTextures();
             ApplyArenaReadabilityTint();
             CreateAmbientPollenMotes();
             UpdateResponsiveCameraFov();
+            RefreshStageAtmosphereFromSave();
+        }
+
+        /// <summary>
+        /// Pure deterministic time-of-day & atmosphere cycle across stages X-1 .. X-10:
+        /// X-1..3 Dawn (Bình Minh) -> X-4..6 Noon (Chính Ngọ) -> X-7..9 Sunset (Hoàng Hôn) -> X-10 Boss Moonlit Night (Nguyệt Dạ)!
+        /// </summary>
+        public static void ComputeStageAtmospherePreset(
+            WorldThemePreset theme,
+            int stageNumber,
+            out string label,
+            out Color sky,
+            out Color eq,
+            out Color ground,
+            out Color fog,
+            out Color sunColor,
+            out float sunIntensity,
+            out float lanternGlow,
+            out Quaternion sunRotation)
+        {
+            int s = Mathf.Clamp(stageNumber, 1, 10);
+            if (theme == WorldThemePreset.DemonTower ||
+                theme == WorldThemePreset.SecretSwordTomb ||
+                theme == WorldThemePreset.SecretHerbGarden ||
+                theme == WorldThemePreset.SecretOreCavern)
+            {
+                label = "Bí Cảnh Linh Khí";
+                sky = RenderSettings.ambientSkyColor;
+                eq = RenderSettings.ambientEquatorColor;
+                ground = RenderSettings.ambientGroundColor;
+                fog = RenderSettings.fogColor;
+                sunColor = new Color(1f, 0.96f, 0.88f, 1f);
+                sunIntensity = 1.25f;
+                lanternGlow = 0.95f;
+                sunRotation = Quaternion.Euler(46f, -30f, 0f);
+                return;
+            }
+
+            // Base palette tint per Act (Meadow / Wasteland / JadePeaks)
+            float warmShift = theme == WorldThemePreset.Act2Wasteland ? 0.14f : 0f;
+            float coolShift = theme == WorldThemePreset.Act3JadePeaks ? 0.12f : 0f;
+
+            if (s <= 3)
+            {
+                // Binh Minh Linh Suong (Fresh Dawn)
+                label = "Bình Minh Linh Sương";
+                sky = new Color(0.62f + warmShift, 0.84f, 0.98f, 1f);
+                eq = new Color(0.92f, 0.86f - coolShift * 0.4f, 0.74f + coolShift, 1f);
+                ground = new Color(0.76f, 0.74f, 0.62f, 1f);
+                fog = new Color(0.84f + warmShift * 0.5f, 0.91f, 0.98f, 1f);
+                sunColor = new Color(1.00f, 0.94f, 0.80f, 1f);
+                sunIntensity = 1.18f;
+                lanternGlow = 0.55f;
+                sunRotation = Quaternion.Euler(28f, -52f, 0f);
+            }
+            else if (s <= 6)
+            {
+                // Chinh Ngo Thanh Quang (Crisp Sunlit Noon)
+                label = "Chính Ngọ Thanh Quang";
+                sky = new Color(0.53f + warmShift * 1.4f, 0.82f, 0.99f - warmShift, 1f);
+                eq = new Color(0.68f + warmShift, 0.91f, 0.68f + coolShift, 1f);
+                ground = new Color(0.82f, 0.76f, 0.60f, 1f);
+                fog = new Color(0.76f + warmShift, 0.91f, 1.00f - warmShift, 1f);
+                sunColor = new Color(1.00f, 0.98f, 0.92f, 1f);
+                sunIntensity = 1.32f;
+                lanternGlow = 0.25f;
+                sunRotation = Quaternion.Euler(56f, -26f, 0f);
+            }
+            else if (s <= 9)
+            {
+                // Hoang Hon Kim Vu (Golden Amber Sunset)
+                label = "Hoàng Hôn Kim Vũ";
+                sky = new Color(0.96f, 0.72f, 0.48f, 1f);
+                eq = new Color(0.98f, 0.76f, 0.50f, 1f);
+                ground = new Color(0.78f, 0.56f, 0.38f, 1f);
+                fog = new Color(0.98f, 0.80f, 0.58f, 1f);
+                sunColor = new Color(1.00f, 0.78f, 0.46f, 1f);
+                sunIntensity = 1.24f;
+                lanternGlow = 1.15f;
+                sunRotation = Quaternion.Euler(24f, 44f, 0f);
+            }
+            else
+            {
+                // Nguyet Da Tran Yeu (Stage X-10 Boss Moonlit Twilight — readable, dramatic, lantern-lit!)
+                label = "Nguyệt Dạ Trấn Yêu";
+                sky = new Color(0.32f, 0.46f, 0.72f, 1f);
+                eq = new Color(0.38f, 0.54f, 0.70f, 1f);
+                ground = new Color(0.28f, 0.36f, 0.48f, 1f);
+                fog = new Color(0.34f, 0.48f, 0.68f, 1f);
+                sunColor = new Color(0.76f, 0.88f, 1.00f, 1f);
+                sunIntensity = 1.02f;
+                lanternGlow = 2.15f;
+                sunRotation = Quaternion.Euler(42f, 128f, 0f);
+            }
+        }
+
+        public void RefreshStageAtmosphereFromSave()
+        {
+            int stageNum = SaveService.Current != null ? Mathf.Clamp(SaveService.Current.activeStage, 1, 10) : 1;
+            if (stageNum == _lastAppliedStageNum) return;
+            _lastAppliedStageNum = stageNum;
+
+            ComputeStageAtmospherePreset(
+                worldTheme,
+                stageNum,
+                out string lbl,
+                out _targetSkyColor,
+                out _targetEqColor,
+                out _targetGroundColor,
+                out _targetFogColor,
+                out _targetSunColor,
+                out _targetSunIntensity,
+                out _targetLanternGlow,
+                out _targetSunRot);
+
+            ActiveAtmosphereLabel = lbl;
+            ApplyStagePropVariant(stageNum);
+            ApplyLanternEmission(_targetLanternGlow);
+        }
+
+        private void ApplyStagePropVariant(int stageNumber)
+        {
+            if (stageVariantRoots == null || stageVariantRoots.Length == 0) return;
+            int activeIdx = (Mathf.Max(1, stageNumber) - 1) % stageVariantRoots.Length;
+            for (int i = 0; i < stageVariantRoots.Length; i++)
+            {
+                if (stageVariantRoots[i] != null)
+                    stageVariantRoots[i].SetActive(i == activeIdx);
+            }
+        }
+
+        private void ApplyLanternEmission(float glowStrength)
+        {
+            if (lanternGlowRenderers == null) return;
+            Color hdrJadeGold = new Color(0.42f * glowStrength + 0.35f, 1.25f * glowStrength + 0.25f, 0.85f * glowStrength + 0.15f, 1f);
+            for (int i = 0; i < lanternGlowRenderers.Length; i++)
+            {
+                var r = lanternGlowRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor(BaseColorPropId, hdrJadeGold);
+                _mpb.SetColor(EmissionColorPropId, hdrJadeGold * glowStrength);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        public void TriggerBossEntranceDim()
+        {
+            _bossEntranceDimTimer = 0.85f;
         }
 
         private void ApplyArenaReadabilityTint()
         {
             if (grassChunkRenderers == null) return;
             float b = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.battlegroundGrassBrightness : 0.88f;
-            // Slightly calm grass brightness in Act 1 Meadow so cold steel sword glints & loot pop clearly;
-            // keep Demon Tower floor contrast crisp so floor runes & monster shadows stay readable.
             Color floorTint = worldTheme == WorldThemePreset.Act1Meadow
-                ? new Color(b, b * 0.99f, b * 0.96f, 1f)
+                ? new Color(b * 0.96f, b, b * 0.90f, 1f)
                 : worldTheme == WorldThemePreset.DemonTower
                     ? new Color(0.92f, 0.92f, 0.90f, 1f)
                     : Color.white;
@@ -127,40 +326,39 @@ namespace KhiVanChiTu.Remake
             {
                 var r = grassChunkRenderers[i];
                 if (r == null || r.sharedMaterial == null) continue;
-                var mpb = new MaterialPropertyBlock();
-                r.GetPropertyBlock(mpb);
-                mpb.SetColor("_BaseColor", floorTint);
-                r.SetPropertyBlock(mpb);
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor(BaseColorPropId, floorTint);
+                r.SetPropertyBlock(_mpb);
             }
         }
 
         private void CreateAmbientPollenMotes()
         {
-            if (worldTheme == WorldThemePreset.DemonTower) return; // Keep Demon Tower crisp & uncluttered
+            if (worldTheme == WorldThemePreset.DemonTower) return;
             var go = new GameObject("AmbientPerimeterPollen");
             go.transform.SetParent(transform, false);
-            go.transform.localPosition = new Vector3(0f, 0.7f, 0f);
+            go.transform.localPosition = new Vector3(0f, 1.1f, 0f);
             _ambientPollenPs = go.AddComponent<ParticleSystem>();
             var main = _ambientPollenPs.main;
             main.loop = true;
             main.playOnAwake = true;
-            main.maxParticles = 14;
+            main.maxParticles = 24;
             main.startLifetime = new ParticleSystem.MinMaxCurve(4.2f, 6.8f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.18f, 0.42f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.08f, 0.16f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.22f, 0.52f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.11f, 0.22f);
             main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(1.0f, 0.97f, 0.84f, 0.55f),
-                new Color(0.76f, 0.98f, 0.88f, 0.45f));
+                new Color(1.0f, 0.95f, 0.82f, 0.65f),
+                new Color(1.0f, 0.82f, 0.88f, 0.58f)); // Warm golden pollen + soft peach blossom petals
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
             var em = _ambientPollenPs.emission;
-            em.rateOverTime = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 3.5f;
+            em.rateOverTime = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 4.5f;
 
             var sh = _ambientPollenPs.shape;
             sh.enabled = true;
             sh.shapeType = ParticleSystemShapeType.Donut;
-            sh.radius = 7.4f;        // Outer perimeter ring (sparse toward center!)
-            sh.donutRadius = 2.4f;
+            sh.radius = 10.5f;
+            sh.donutRadius = 4.2f;
             sh.rotation = new Vector3(90f, 0f, 0f);
 
             var col = _ambientPollenPs.colorOverLifetime;
@@ -168,34 +366,21 @@ namespace KhiVanChiTu.Remake
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.65f, 0.25f), new GradientAlphaKey(0.55f, 0.75f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.72f, 0.25f), new GradientAlphaKey(0.62f, 0.75f), new GradientAlphaKey(0f, 1f) });
             col.color = grad;
 
-            _ambientPollenTex = new Texture2D(32, 32, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            for (int y = 0; y < 32; y++)
-                for (int x = 0; x < 32; x++)
-                {
-                    float dx = (x - 15.5f) / 15.5f;
-                    float dy = (y - 15.5f) / 15.5f;
-                    float r2 = dx * dx + dy * dy;
-                    float a = r2 < 0.92f ? Mathf.Exp(-r2 * 5.0f) : 0f;
-                    _ambientPollenTex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            _ambientPollenTex.Apply(false, true);
-
-            Shader s = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-            _ambientPollenMat = new Material(s) { mainTexture = _ambientPollenTex, color = Color.white };
-            if (_ambientPollenMat.HasProperty("_BaseMap")) _ambientPollenMat.SetTexture("_BaseMap", _ambientPollenTex);
-            if (_ambientPollenMat.HasProperty("_Surface"))
-            {
-                _ambientPollenMat.SetFloat("_Surface", 1f);
-                _ambientPollenMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                _ambientPollenMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                _ambientPollenMat.SetInt("_ZWrite", 0);
-                _ambientPollenMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            }
+            var bank = RemakeStylizedVfxBankSO.Load();
             var pr = _ambientPollenPs.GetComponent<ParticleSystemRenderer>();
-            pr.sharedMaterial = _ambientPollenMat;
+            if (bank != null && bank.matSoftOrb != null)
+            {
+                pr.sharedMaterial = bank.matSoftOrb;
+            }
+            else
+            {
+                Shader s = Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default");
+                _ambientPollenMat = new Material(s);
+                pr.sharedMaterial = _ambientPollenMat;
+            }
             pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             pr.receiveShadows = false;
         }
@@ -206,7 +391,7 @@ namespace KhiVanChiTu.Remake
             var gfx = GraphicsSettingsService.Instance;
             bool pauseAmbient = (gfx != null && gfx.Settings.afkDimMode) ||
                                 (BootOverlayController.Instance != null && BootOverlayController.Instance.IsMiniModeActive);
-            float baseRate = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 3.5f;
+            float baseRate = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 4.5f;
             float scale = gfx != null ? gfx.VfxEmitScale : 1f;
             var em = _ambientPollenPs.emission;
             em.rateOverTime = pauseAmbient ? 0f : baseRate * scale;
@@ -220,41 +405,60 @@ namespace KhiVanChiTu.Remake
             UpdateCameraPose(dt);
             SyncAmbientPollenEmission();
 
-            // Zero-cost RenderSettings storm darkening & sharp lightning sky flash during 15s Tribulation
-            float targetStorm = _stormActive ? 1f : 0f;
-            if (!Mathf.Approximately(_stormBlend, targetStorm) || _skyFlashTimer > 0f)
+            // Smooth atmosphere transition across Stages X-1..X-10 + Tribulation Storm + Boss Entrance Dim
+            float atmosLerp = 1f - Mathf.Exp(-2.2f * dt);
+            _baseSkyColor = Color.Lerp(_baseSkyColor, _targetSkyColor, atmosLerp);
+            _baseEqColor = Color.Lerp(_baseEqColor, _targetEqColor, atmosLerp);
+            _baseGroundColor = Color.Lerp(_baseGroundColor, _targetGroundColor, atmosLerp);
+            _baseFogColor = Color.Lerp(_baseFogColor, _targetFogColor, atmosLerp);
+
+            if (sunLight != null)
             {
-                _stormBlend = Mathf.MoveTowards(_stormBlend, targetStorm, dt * 1.8f);
-                float flash = 0f;
-                if (_skyFlashTimer > 0f)
-                {
-                    _skyFlashTimer = Mathf.Max(0f, _skyFlashTimer - dt);
-                    flash = Mathf.Clamp01(_skyFlashTimer / 0.22f);
-                    flash *= flash;
-                }
-
-                Color stormSky = new Color(0.22f, 0.24f, 0.36f, 1f);
-                Color stormEq = new Color(0.28f, 0.32f, 0.42f, 1f);
-                Color stormGnd = new Color(0.32f, 0.34f, 0.38f, 1f);
-                Color stormFog = new Color(0.26f, 0.28f, 0.40f, 1f);
-
-                Color sky = Color.Lerp(_baseSkyColor, stormSky, _stormBlend);
-                Color eq = Color.Lerp(_baseEqColor, stormEq, _stormBlend);
-                Color gnd = Color.Lerp(_baseGroundColor, stormGnd, _stormBlend);
-                Color fog = Color.Lerp(_baseFogColor, stormFog, _stormBlend);
-
-                if (flash > 0.001f)
-                {
-                    sky = Color.Lerp(sky, _skyFlashTint, flash * 0.85f);
-                    eq = Color.Lerp(eq, _skyFlashTint, flash * 0.65f);
-                    fog = Color.Lerp(fog, _skyFlashTint, flash * 0.70f);
-                }
-
-                RenderSettings.ambientSkyColor = sky;
-                RenderSettings.ambientEquatorColor = eq;
-                RenderSettings.ambientGroundColor = gnd;
-                RenderSettings.fogColor = fog;
+                sunLight.color = Color.Lerp(sunLight.color, _targetSunColor, atmosLerp);
+                sunLight.intensity = Mathf.Lerp(sunLight.intensity, _targetSunIntensity, atmosLerp);
+                sunLight.transform.rotation = Quaternion.Slerp(sunLight.transform.rotation, _targetSunRot, atmosLerp);
             }
+
+            float targetStorm = _stormActive ? 1f : 0f;
+            _stormBlend = Mathf.MoveTowards(_stormBlend, targetStorm, dt * 1.8f);
+
+            float flash = 0f;
+            if (_skyFlashTimer > 0f)
+            {
+                _skyFlashTimer = Mathf.Max(0f, _skyFlashTimer - dt);
+                flash = Mathf.Clamp01(_skyFlashTimer / 0.22f);
+                flash *= flash;
+            }
+
+            float bossDim = 0f;
+            if (_bossEntranceDimTimer > 0f)
+            {
+                _bossEntranceDimTimer = Mathf.Max(0f, _bossEntranceDimTimer - dt);
+                bossDim = Mathf.Sin(Mathf.Clamp01(_bossEntranceDimTimer / 0.85f) * Mathf.PI) * 0.42f;
+            }
+
+            Color stormSky = new Color(0.22f, 0.24f, 0.36f, 1f);
+            Color stormEq = new Color(0.28f, 0.32f, 0.42f, 1f);
+            Color stormGnd = new Color(0.32f, 0.34f, 0.38f, 1f);
+            Color stormFog = new Color(0.26f, 0.28f, 0.40f, 1f);
+
+            Color sky = Color.Lerp(_baseSkyColor, stormSky, Mathf.Clamp01(_stormBlend + bossDim));
+            Color eq = Color.Lerp(_baseEqColor, stormEq, Mathf.Clamp01(_stormBlend + bossDim * 0.8f));
+            Color gnd = Color.Lerp(_baseGroundColor, stormGnd, Mathf.Clamp01(_stormBlend + bossDim * 0.5f));
+            Color fog = Color.Lerp(_baseFogColor, stormFog, Mathf.Clamp01(_stormBlend + bossDim * 0.85f));
+
+            if (flash > 0.001f)
+            {
+                sky = Color.Lerp(sky, _skyFlashTint, flash * 0.85f);
+                eq = Color.Lerp(eq, _skyFlashTint, flash * 0.65f);
+                fog = Color.Lerp(fog, _skyFlashTint, flash * 0.70f);
+            }
+
+            RenderSettings.ambientSkyColor = sky;
+            RenderSettings.ambientEquatorColor = eq;
+            RenderSettings.ambientGroundColor = gnd;
+            RenderSettings.fogColor = fog;
+            if (arenaCamera != null) arenaCamera.backgroundColor = fog;
         }
 
         public bool TryToggleCombatCamera()
@@ -264,8 +468,16 @@ namespace KhiVanChiTu.Remake
                 return false;
 
             IsRearCombatView = !IsRearCombatView;
+            if (!IsRearCombatView) SetCursorLookLocked(false);
             ResetRearCameraOrbit();
             return true;
+        }
+
+        public void SetCursorLookLocked(bool locked)
+        {
+            IsCursorLookLocked = locked && IsRearCombatView;
+            Cursor.lockState = IsCursorLookLocked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !IsCursorLookLocked;
         }
 
         public void ResetRearCameraOrbit()
@@ -281,22 +493,49 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        /// <summary>
-        /// Orbits the rear combat camera smoothly behind the character's back.
-        /// Clamps yaw strictly within [-58, +58] deg (never wraps around to front face)
-        /// and clamps pitch within [16, 54] deg (never looks upward from underneath/below ground).
-        /// </summary>
         public void ApplyRearCameraDrag(float deltaScreenX, float deltaScreenY)
         {
             if (!IsRearCombatView) return;
-            _targetRearYawDeg = Mathf.Clamp(_targetRearYawDeg + deltaScreenX * 0.24f, MinRearYawOffsetDeg, MaxRearYawOffsetDeg);
-            _targetRearPitchDeg = Mathf.Clamp(_targetRearPitchDeg + deltaScreenY * 0.18f, MinRearPitchDeg, MaxRearPitchDeg);
+            // Free 360-degree yaw orbit (GAM202-style) without hard +/-58 deg wall!
+            _targetRearYawDeg = Mathf.Repeat(_targetRearYawDeg + deltaScreenX * 0.22f + 180f, 360f) - 180f;
+            _targetRearPitchDeg = Mathf.Clamp(_targetRearPitchDeg - deltaScreenY * 0.16f, MinRearPitchDeg, MaxRearPitchDeg);
         }
 
         public void ApplyRearCameraZoom(float wheelDeltaY)
         {
             if (!IsRearCombatView) return;
-            _targetRearDistance = Mathf.Clamp(_targetRearDistance + wheelDeltaY * 0.35f, MinRearDistance, MaxRearDistance);
+            _targetRearDistance = Mathf.Clamp(_targetRearDistance - wheelDeltaY * 0.35f, MinRearDistance, MaxRearDistance);
+        }
+
+        private void PollGam202ThirdPersonInput()
+        {
+            if (!IsRearCombatView)
+            {
+                if (IsCursorLookLocked) SetCursorLookLocked(false);
+                return;
+            }
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.tabKey.wasPressedThisFrame)
+                    SetCursorLookLocked(!IsCursorLookLocked);
+                else if (kb.escapeKey.wasPressedThisFrame && IsCursorLookLocked)
+                    SetCursorLookLocked(false);
+            }
+
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                Vector2 delta = mouse.delta.ReadValue();
+                if (IsCursorLookLocked || mouse.rightButton.isPressed)
+                {
+                    if (delta.sqrMagnitude > 0.001f)
+                        ApplyRearCameraDrag(delta.x, delta.y);
+                }
+                float scrollY = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(scrollY) > 0.01f)
+                    ApplyRearCameraZoom(Mathf.Sign(scrollY));
+            }
         }
 
         public static void ComputeRearCameraPose(
@@ -311,11 +550,12 @@ namespace KhiVanChiTu.Remake
             Vector3 forward = Vector3.ProjectOnPlane(playerFacingDir, Vector3.up);
             forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : Vector3.forward;
 
-            float clampedYaw = Mathf.Clamp(yawOffsetDeg, MinRearYawOffsetDeg, MaxRearYawOffsetDeg);
+            // Free 360-degree horizontal yaw!
+            float wrappedYaw = Mathf.Repeat(yawOffsetDeg + 180f, 360f) - 180f;
             float clampedPitch = Mathf.Clamp(pitchDeg, MinRearPitchDeg, MaxRearPitchDeg);
             float clampedDist = Mathf.Clamp(distance, MinRearDistance, MaxRearDistance);
 
-            Vector3 rearHorizDir = Quaternion.AngleAxis(clampedYaw, Vector3.up) * (-forward);
+            Vector3 rearHorizDir = Quaternion.AngleAxis(wrappedYaw, Vector3.up) * (-forward);
             float pitchRad = clampedPitch * Mathf.Deg2Rad;
             Vector3 pivot = playerPos + Vector3.up * 1.15f;
             cameraPos = pivot
@@ -331,28 +571,34 @@ namespace KhiVanChiTu.Remake
         private void UpdateCameraPose(float dt)
         {
             if (arenaCamera == null) return;
+            PollGam202ThirdPersonInput();
 
             float unscaledDt = Time.unscaledDeltaTime;
             _cameraViewBlend = Mathf.MoveTowards(_cameraViewBlend, IsRearCombatView ? 1f : 0f, unscaledDt * 3.5f);
             float blend = Mathf.SmoothStep(0f, 1f, _cameraViewBlend);
 
-            float orbitLerp = 1f - Mathf.Exp(-14f * unscaledDt);
-            _rearYawDeg = Mathf.Lerp(_rearYawDeg, _targetRearYawDeg, orbitLerp);
+            float orbitLerp = 1f - Mathf.Exp(-16f * unscaledDt);
+            _rearYawDeg = Mathf.LerpAngle(_rearYawDeg, _targetRearYawDeg, orbitLerp);
             _rearPitchDeg = Mathf.Lerp(_rearPitchDeg, _targetRearPitchDeg, orbitLerp);
             _rearDistance = Mathf.Lerp(_rearDistance, _targetRearDistance, orbitLerp);
 
-            Vector3 position = _overviewPosition;
-            Quaternion rotation = _overviewRotation;
             var arena = RemakeArenaController.Instance;
+            Vector3 rawPlayerPos = arena != null ? arena.PlayerWorldPosition : Vector3.zero;
+            // SmoothDamp follow keeps overview camera ultra silky as player runs & dashes across 14m arena!
+            _smoothedFollowTarget = Vector3.SmoothDamp(_smoothedFollowTarget, rawPlayerPos, ref _followVel, 0.14f, 40f, Mathf.Max(0.0001f, dt));
+
+            Vector3 overviewPos = _overviewOffset + new Vector3(_smoothedFollowTarget.x * 0.82f, 0f, _smoothedFollowTarget.z * 0.82f);
+            Vector3 position = overviewPos;
+            Quaternion rotation = _overviewRotation;
 
             if (blend > 0f && arena != null)
             {
-                Vector3 player = arena.PlayerWorldPosition;
-                ComputeRearCameraPose(player, arena.PlayerFacingDirection, _rearYawDeg, _rearPitchDeg, _rearDistance, out Vector3 rearPosition, out Quaternion rearRotation);
-
+                // Keep Rear Camera anchored to stable World-Forward + user's explicit orbit yaw
+                // so strafing (A/D or Joystick) & Auto-AI melee turns NEVER whip the camera in circles!
+                ComputeRearCameraPose(_smoothedFollowTarget, Vector3.forward, _rearYawDeg, _rearPitchDeg, _rearDistance, out Vector3 rearPosition, out Quaternion rearRotation);
                 if (blend < 1f)
                 {
-                    position = Vector3.Lerp(_overviewPosition, rearPosition, blend);
+                    position = Vector3.Lerp(overviewPos, rearPosition, blend);
                     rotation = Quaternion.Slerp(_overviewRotation, rearRotation, blend);
                 }
                 else
@@ -364,11 +610,11 @@ namespace KhiVanChiTu.Remake
 
             if (_trauma > 0f)
             {
-                _trauma = Mathf.Max(0f, _trauma - dt * 1.55f);
+                _trauma = Mathf.Max(0f, _trauma - dt * 1.45f);
                 float shake = _trauma * _trauma;
-                float t = Time.unscaledTime * 34f;
-                position += new Vector3(Mathf.Sin(t * 1.7f) * 0.24f * shake,
-                    Mathf.Cos(t * 2.3f) * 0.18f * shake, 0f);
+                float t = Time.unscaledTime * 36f;
+                position += new Vector3(Mathf.Sin(t * 1.7f) * 0.32f * shake,
+                    Mathf.Cos(t * 2.3f) * 0.24f * shake, 0f);
             }
 
             if (arenaCamera.transform.position != position || arenaCamera.transform.rotation != rotation)
@@ -381,13 +627,11 @@ namespace KhiVanChiTu.Remake
 
         public void AddCameraTrauma(float amount)
         {
-            _trauma = Mathf.Clamp01(_trauma + amount);
+            float scale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.40f : 1.0f;
+            _trauma = Mathf.Clamp01(_trauma + amount * scale);
         }
 
-        public void SetTribulationStormMode(bool active)
-        {
-            _stormActive = active;
-        }
+        public void SetTribulationStormMode(bool active) => _stormActive = active;
 
         public void TriggerTribulationSkyFlash(float intensity, Color flashTint)
         {
@@ -406,7 +650,6 @@ namespace KhiVanChiTu.Remake
             _lastScreenH = Screen.height;
             if (arenaCamera == null || _lastScreenH <= 0) return;
             float aspect = _lastScreenW / (float)_lastScreenH;
-            // Landscape PC/Laptop gets slightly tighter FOV so cultivator & 8 swords fill frame cleanly; Portrait gets wider FOV for side clearance
             _overviewFov = aspect > 1.25f ? 44f : aspect < 0.75f ? 52f : 48f;
             _rearFov = aspect > 1.25f ? 51f : aspect < 0.75f ? 63f : 57f;
         }
@@ -429,7 +672,6 @@ namespace KhiVanChiTu.Remake
                     RenderSettings.fogColor = new Color(0.82f, 0.95f, 1.00f, 1f);
                     break;
                 case WorldThemePreset.DemonTower:
-                    // Floor-tier sunlit celestial pagoda mood (shifts gently every 20 floors)
                     int floor = GameplayEngine.Instance != null ? GameplayEngine.Instance.ActiveChallengeFloor : 1;
                     int tier = Mathf.Clamp((floor - 1) / 20, 0, 3);
                     if (tier == 0)
@@ -473,16 +715,16 @@ namespace KhiVanChiTu.Remake
                     RenderSettings.fogColor = new Color(0.84f, 0.93f, 0.98f, 1f);
                     break;
                 default:
-                    RenderSettings.ambientSkyColor = new Color(0.53f, 0.81f, 0.98f, 1f);     // #87CEFA
-                    RenderSettings.ambientEquatorColor = new Color(0.66f, 0.90f, 0.64f, 1f); // #A8E6A3
-                    RenderSettings.ambientGroundColor = new Color(0.82f, 0.76f, 0.60f, 1f);  // #D2C19A
-                    RenderSettings.fogColor = new Color(0.75f, 0.90f, 1.00f, 1f);            // #BFE6FF
+                    RenderSettings.ambientSkyColor = new Color(0.53f, 0.81f, 0.98f, 1f);
+                    RenderSettings.ambientEquatorColor = new Color(0.66f, 0.90f, 0.64f, 1f);
+                    RenderSettings.ambientGroundColor = new Color(0.82f, 0.76f, 0.60f, 1f);
+                    RenderSettings.fogColor = new Color(0.75f, 0.90f, 1.00f, 1f);
                     break;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 26f;
-            RenderSettings.fogEndDistance = 76f;
+            RenderSettings.fogStartDistance = 28f;
+            RenderSettings.fogEndDistance = 82f;
         }
 
         private void TryBindCodexMapTextures()
@@ -543,7 +785,6 @@ namespace KhiVanChiTu.Remake
                 skyDomeRenderer.sharedMaterial.mainTexture = skyTex;
             }
 
-            // Auto-upgrade perimeter billboard props as soon as Codex drops Group I prop PNGs!
             string propKey = worldTheme switch
             {
                 WorldThemePreset.DemonTower => "Map/prop_tower_pillar",

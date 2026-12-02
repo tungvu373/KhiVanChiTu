@@ -1,4 +1,6 @@
 import http from 'node:http';
+import https from 'node:https';
+import { Resolver } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -65,6 +67,17 @@ function readPublicUrlFile() {
     const txt = fs.readFileSync(PUBLIC_URL_FILE, 'utf8').trim();
     if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(txt)) return txt;
   } catch {}
+  try {
+    if (fs.existsSync(LOG_TUNNEL)) {
+      const log = fs.readFileSync(LOG_TUNNEL, 'utf8');
+      const matches = log.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/gi);
+      if (matches && matches.length > 0) {
+        const latest = matches[matches.length - 1];
+        writePublicUrlFile(latest);
+        return latest;
+      }
+    }
+  } catch {}
   return '';
 }
 
@@ -86,15 +99,115 @@ function tailFile(filePath, maxLines = 60) {
   }
 }
 
-function probeHttp(url, timeoutMs = 1200) {
+function probeHttp(url, timeoutMs = 1500) {
   return new Promise((resolve) => {
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+    const client = url.startsWith('https://') ? https : http;
+    const req = client.get(url, { timeout: timeoutMs }, (res) => {
       let body = '';
       res.on('data', (c) => { if (body.length < 4096) body += c; });
       res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, status: res.statusCode, body }));
     });
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0, body: '' }); });
-    req.on('error', () => resolve({ ok: false, status: 0, body: '' }));
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0, body: '', error: 'timeout' }); });
+    req.on('error', (err) => resolve({ ok: false, status: 0, body: '', error: err.code || err.message }));
+  });
+}
+
+function resolveDoH(hostname, provider = 'cloudflare', timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const isGoogle = provider === 'google';
+    const host = isGoogle ? '8.8.8.8' : '1.1.1.1';
+    const servername = isGoogle ? 'dns.google' : 'cloudflare-dns.com';
+    const reqPath = isGoogle
+      ? `/resolve?name=${encodeURIComponent(hostname)}&type=A`
+      : `/dns-query?name=${encodeURIComponent(hostname)}&type=A`;
+
+    const req = https.request(
+      {
+        host,
+        port: 443,
+        path: reqPath,
+        method: 'GET',
+        servername,
+        headers: {
+          Host: servername,
+          Accept: 'application/dns-json'
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => { if (body.length < 8192) body += c; });
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(body || '{}');
+            const ips = Array.isArray(json.Answer)
+              ? json.Answer.filter((a) => a.type === 1 && typeof a.data === 'string').map((a) => a.data)
+              : [];
+            resolve({ ok: json.Status === 0 && ips.length > 0, status: json.Status, ips });
+          } catch (err) {
+            resolve({ ok: false, status: -1, ips: [], error: err.message });
+          }
+        });
+      }
+    );
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: -1, ips: [], error: 'timeout' }); });
+    req.on('error', (err) => resolve({ ok: false, status: -1, ips: [], error: err.code || err.message }));
+    req.end();
+  });
+}
+
+async function getTryCloudflareAuthNsIps() {
+  const fallback = ['108.162.193.191', '108.162.192.193', '172.64.33.191', '172.64.32.193'];
+  try {
+    const r = new Resolver({ timeout: 2500, tries: 1 });
+    r.setServers(['1.1.1.1', '8.8.8.8']);
+    const nsHosts = await r.resolveNs('trycloudflare.com');
+    const ips = [];
+    for (const h of nsHosts.slice(0, 2)) {
+      const a = await r.resolve4(h).catch(() => []);
+      if (a.length > 0) ips.push(a[0]);
+    }
+    return ips.length > 0 ? ips : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function resolveAuthoritativeA(hostname, authNsIps) {
+  try {
+    const r = new Resolver({ timeout: 2000, tries: 1 });
+    r.setServers(authNsIps);
+    const ips = await r.resolve4(hostname);
+    return { ok: Array.isArray(ips) && ips.length > 0, ips: ips || [] };
+  } catch (err) {
+    return { ok: false, ips: [], code: err.code || err.message };
+  }
+}
+
+function probeHttpsViaEdgeIp(edgeIp, hostname, reqPath, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    const req = https.request(
+      {
+        host: edgeIp,
+        port: 443,
+        path: reqPath,
+        method: 'GET',
+        servername: hostname,
+        headers: {
+          Host: hostname,
+          'User-Agent': 'KhiVanChiTu-Console/1.0'
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => { if (body.length < 4096) body += c; });
+        res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 400, status: res.statusCode, body }));
+      }
+    );
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0, body: '', error: 'timeout' }); });
+    req.on('error', (err) => resolve({ ok: false, status: 0, body: '', error: err.code || err.message }));
+    req.end();
   });
 }
 
@@ -216,7 +329,7 @@ async function stopAllGameServerProcesses() {
 $ErrorActionPreference = 'SilentlyContinue'
 $targets = Get-CimInstance Win32_Process | Where-Object {
   ($_.ProcessId -ne ${process.pid}) -and (
-    ($_.Name -eq 'cloudflared.exe' -and $_.CommandLine -match '127\\.0\\.0\\.1:8080') -or
+    ($_.Name -eq 'cloudflared.exe' -and ($_.CommandLine -match '127\\.0\\.0\\.1:8080' -or $_.ExecutablePath -match 'KhiVanChiTu\\\\LocalServer')) -or
     ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'server\\.mjs') -or
     ($_.Name -eq 'nakama.exe' -and $_.ExecutablePath -match 'KhiVanChiTu\\\\LocalServer') -or
     ($_.Name -eq 'postgres.exe' -and $_.CommandLine -match 'KhiVanChiTu') -or
@@ -270,13 +383,19 @@ async function startNodeServer(publicTunnel) {
   const outFd = fs.openSync(LOG_SERVER_OUT, 'w');
   const errFd = fs.openSync(LOG_SERVER_ERR, 'w');
   const env = { ...process.env, KHIVANTU_PUBLIC_TUNNEL: publicTunnel ? '1' : '0' };
-  const child = spawn(process.execPath, ['server.mjs'], {
-    cwd: __dirname,
-    env,
-    stdio: ['ignore', outFd, errFd],
-    detached: true,
-    windowsHide: true
-  });
+  let child;
+  try {
+    child = spawn(process.execPath, ['server.mjs'], {
+      cwd: __dirname,
+      env,
+      stdio: ['ignore', outFd, errFd],
+      detached: true,
+      windowsHide: true
+    });
+  } finally {
+    try { fs.closeSync(outFd); } catch {}
+    try { fs.closeSync(errFd); } catch {}
+  }
   child.unref();
   managedServer = child;
   child.on('exit', () => {
@@ -299,54 +418,117 @@ async function startCloudflareTunnel() {
   if (!fs.existsSync(CF_EXE)) {
     throw new Error('Chưa có cloudflared.exe. Hãy chạy Start-PublicHost.ps1 -InstallOnly.');
   }
-  fs.writeFileSync(LOG_TUNNEL, '', 'utf8');
-  const tunnelLogStream = fs.createWriteStream(LOG_TUNNEL, { flags: 'a' });
-  const child = spawn(CF_EXE, ['tunnel', '--url', 'http://127.0.0.1:8080', '--no-autoupdate'], {
-    cwd: LOCAL_DATA,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
-    windowsHide: true
-  });
+  // Use direct OS file descriptor (NOT pipe!) so cloudflared NEVER dies with broken pipe when Console App closes!
+  // Use --protocol http2 --edge-ip-version 4 for rock-solid TCP/443 IPv4 connectivity across all Vietnam ISPs & 4G/5G!
+  const logFd = fs.openSync(LOG_TUNNEL, 'w');
+  let child;
+  try {
+    child = spawn(
+      CF_EXE,
+      ['tunnel', '--url', 'http://127.0.0.1:8080', '--protocol', 'http2', '--edge-ip-version', '4', '--no-autoupdate'],
+      {
+        cwd: LOCAL_DATA,
+        stdio: ['ignore', logFd, logFd],
+        detached: true,
+        windowsHide: true
+      }
+    );
+  } finally {
+    try { fs.closeSync(logFd); } catch {}
+  }
   child.unref();
   managedTunnel = child;
+  child.on('exit', () => {
+    if (managedTunnel === child) managedTunnel = null;
+  });
 
-  return new Promise((resolve, reject) => {
-    let foundUrl = '';
-    let settled = false;
-    const timeout = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(foundUrl);
-      }
-    }, 20000);
-
-    const onChunk = (buf) => {
-      const text = buf.toString('utf8');
-      tunnelLogStream.write(text);
-      const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (match && !foundUrl) {
-        foundUrl = match[0];
-        writePublicUrlFile(foundUrl);
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          resolve(foundUrl);
+  // 1. Wait up to 25s for BOTH the assigned trycloudflare URL AND 'Registered tunnel connection'
+  let foundUrl = '';
+  let registered = false;
+  for (let i = 0; i < 62; i++) {
+    if (child.exitCode !== null) {
+      throw new Error(`cloudflared thoát sớm (mã ${child.exitCode}). Xem tab Cloudflare Tunnel để biết chi tiết.`);
+    }
+    try {
+      const logText = fs.readFileSync(LOG_TUNNEL, 'utf8');
+      if (!foundUrl) {
+        const m = logText.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        if (m) {
+          foundUrl = m[0];
+          actionMessage = 'Đã cấp link Cloudflare, đang chờ đường hầm kết nối & phát sóng DNS...';
         }
       }
-    };
-
-    child.stdout.on('data', onChunk);
-    child.stderr.on('data', onChunk);
-    child.on('exit', (code) => {
-      tunnelLogStream.end();
-      if (managedTunnel === child) managedTunnel = null;
-      if (!settled) {
-        settled = true;
-        clearTimeout(timeout);
-        reject(new Error(`cloudflared thoát sớm (mã ${code}).`));
+      if (/Registered tunnel connection/i.test(logText)) {
+        registered = true;
       }
-    });
-  });
+      if (foundUrl && registered) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 400));
+  }
+
+  if (!foundUrl) {
+    throw new Error('Không nhận được link từ Cloudflare Tunnel sau 25 giây. Hãy kiểm tra mạng Internet hoặc thử lại.');
+  }
+
+  // 2. Verify DNS directly on trycloudflare.com AUTHORITATIVE nameservers (zero negative cache!)
+  //    Never query 1.1.1.1 / 8.8.8.8 / Windows OS DNS before authoritative DNS publishes the A record,
+  //    otherwise recursive resolvers negative-cache NXDOMAIN for 30-120 seconds!
+  const hostname = new URL(foundUrl).hostname;
+  const authNsIps = await getTryCloudflareAuthNsIps();
+  let edgeIp = '';
+  let reachable = false;
+  let udp53Blocked = false;
+  actionMessage = 'Đang chờ máy chủ DNS gốc Cloudflare phát sóng link mới...';
+  await new Promise((r) => setTimeout(r, 2500));
+
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (child.exitCode !== null) {
+      throw new Error(`cloudflared thoát sớm trong lúc chờ DNS (mã ${child.exitCode}).`);
+    }
+    if (!udp53Blocked) {
+      const authRes = await resolveAuthoritativeA(hostname, authNsIps);
+      if (authRes.ok && authRes.ips.length > 0) {
+        edgeIp = authRes.ips[0];
+        break;
+      }
+      if (authRes.code && authRes.code !== 'ENOTFOUND' && authRes.code !== 'ENODATA') {
+        udp53Blocked = true;
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    } else {
+      const cfDns = await resolveDoH(hostname, 'cloudflare', 2500);
+      if (cfDns.ok && cfDns.ips.length > 0) {
+        edgeIp = cfDns.ips[0];
+        break;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+
+  // 3. Probe real external Cloudflare Edge HTTPS -> Tunnel -> server.mjs -> Nakama using resolved edgeIp
+  if (edgeIp) {
+    actionMessage = 'DNS gốc đã mở! Đang kiểm tra HTTPS xuyên đường hầm Cloudflare Edge...';
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const probe = await probeHttpsViaEdgeIp(edgeIp, hostname, '/healthcheck', 3500);
+      if (probe.ok) {
+        reachable = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  // 4. Warm up global recursive DNS (1.1.1.1 + 8.8.8.8) ONLY AFTER authoritative DNS is confirmed live
+  if (reachable) {
+    actionMessage = 'Đường hầm thông 200 OK! Đang đồng bộ DNS toàn cầu (1.1.1.1 & 8.8.8.8)...';
+    await Promise.all([
+      resolveDoH(hostname, 'cloudflare', 2500),
+      resolveDoH(hostname, 'google', 2500)
+    ]);
+  }
+
+  writePublicUrlFile(foundUrl);
+  return { url: foundUrl, reachable, edgeIp };
 }
 
 async function getFullStatus() {
@@ -361,7 +543,7 @@ async function getFullStatus() {
   const keys = readJsonSafe(KEYS_FILE) || {};
   const tunnelRunning = cf.ok || metrics.components.cloudflared.count > 0;
   const serverRunning = gw.ok || metrics.components.node.count > 0;
-  const publicBaseUrl = tunnelRunning ? readPublicUrlFile() : '';
+  const publicBaseUrl = (!actionBusy && tunnelRunning) ? readPublicUrlFile() : '';
 
   let mode = 'stopped';
   if (serverRunning && tunnelRunning) mode = 'public';
@@ -613,6 +795,7 @@ function renderHtml() {
           <div class="val" id="urlPublic">Chưa bật Public Tunnel</div>
         </div>
         <div class="mini-btns">
+          <button class="mini-btn" onclick="testPublicLink()">Test Ngoài</button>
           <button class="mini-btn" onclick="copyText(state.urls.publicGame)">Copy</button>
           <a class="mini-btn" id="openPublic" target="_blank" rel="noopener">Mở</a>
         </div>
@@ -655,7 +838,7 @@ function renderHtml() {
         <strong>Chưa có bản build WebGL tại <code>Builds/LocalWeb/</code>:</strong> Máy chủ &amp; Console vẫn chạy bình thường, nhưng để chơi game ở đường dẫn <code>/game/</code>, hãy mở Unity và Build WebGL vào <code>Builds/LocalWeb/</code> (hoặc giải nén bản build vào đó).
       </div>
       <div class="notice">
-        Mẹo: Khi bấm <strong>Bật Public</strong> lại từ đầu, Cloudflare Quick Tunnel miễn phí sẽ cấp một link <code>*.trycloudflare.com</code> mới. Giữ máy tính không Sleep để mọi người không bị ngắt kết nối.
+        Mẹo: Link Public dùng giao thức <strong>HTTP/2 IPv4</strong> tối ưu cho 4G/5G và tự chạy nền kể cả khi đóng App Console. Khi bấm <strong>Bật Public</strong> lại từ đầu, Cloudflare cấp một link <code>*.trycloudflare.com</code> mới (giữ máy tính không Sleep để mọi người không bị ngắt kết nối).
       </div>
     </div>
 
@@ -826,6 +1009,21 @@ async function refreshLogs() {
   } catch {}
 }
 
+async function testPublicLink() {
+  showToast('Đang kiểm tra kết nối HTTPS từ mạng ngoài...');
+  try {
+    const res = await fetch('/api/test-public', { cache: 'no-store' });
+    const data = await res.json();
+    if (data.ok) {
+      showToast('KẾT NỐI MẠNG NGOÀI OK! (' + data.summary + ')');
+    } else {
+      showToast('Chưa thông mạng ngoài: ' + (data.error || data.summary));
+    }
+  } catch (e) {
+    showToast('Lỗi kiểm tra: ' + e.message);
+  }
+}
+
 async function doAction(action) {
   showToast('Đang thực thi lệnh: ' + action + '...');
   try {
@@ -958,6 +1156,44 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/test-public') {
+    const pubBase = readPublicUrlFile();
+    if (!pubBase) {
+      sendJson(res, 200, { ok: false, error: 'Chưa bật Public Tunnel hoặc chưa có link.' });
+      return;
+    }
+    const hostname = new URL(pubBase).hostname;
+    const cfDns = await resolveDoH(hostname, 'cloudflare', 3500);
+    if (!cfDns.ok || cfDns.ips.length === 0) {
+      sendJson(res, 200, {
+        ok: false,
+        publicUrl: `${pubBase}/game/`,
+        summary: 'DNS 1.1.1.1 chưa thấy bản ghi A',
+        error: 'Cloudflare DNS chưa kích hoạt link này, hãy chờ 5 giây rồi bấm Test Ngoài lại.'
+      });
+      return;
+    }
+    const edgeIp = cfDns.ips[0];
+    const [hc, cfg, game, osProbe] = await Promise.all([
+      probeHttpsViaEdgeIp(edgeIp, hostname, '/healthcheck', 6000),
+      probeHttpsViaEdgeIp(edgeIp, hostname, '/api/config', 6000),
+      probeHttpsViaEdgeIp(edgeIp, hostname, '/game/', 6000),
+      probeHttp(`${pubBase}/healthcheck`, 4000)
+    ]);
+    const allOk = hc.ok && cfg.ok && game.ok;
+    const dnsNote = osProbe.ok ? 'DNS máy + 4G OK' : 'Internet/4G OK (DNS nhà mạng máy này đang cập nhật)';
+    sendJson(res, 200, {
+      ok: allOk,
+      publicUrl: `${pubBase}/game/`,
+      edgeIp,
+      osDnsOk: osProbe.ok,
+      checks: { healthcheck: hc.status || hc.error, config: cfg.status || cfg.error, game: game.status || game.error },
+      summary: `health=${hc.status || hc.error}, api=${cfg.status || cfg.error}, game=${game.status || game.error} · ${dnsNote}`,
+      error: allOk ? '' : 'Đường hầm Cloudflare chưa thông tới cổng 8080, hãy thử bấm Bật Public lại.'
+    });
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/logs') {
     sendJson(res, 200, {
       serverOut: tailFile(LOG_SERVER_OUT, 60),
@@ -990,14 +1226,21 @@ const server = http.createServer(async (req, res) => {
         actionMessage = 'Đang kiểm tra thư viện & khởi động Local Server + Cloudflare...';
         await stopAllGameServerProcesses();
         await ensureServerDependencies({ needTunnel: true });
-        actionMessage = 'Đang khởi động Local Server & Cloudflare Tunnel...';
+        actionMessage = 'Đang khởi động Local Server & Cloudflare Tunnel (HTTP/2 IPv4)...';
         await startNodeServer(true);
-        const pubUrl = await startCloudflareTunnel();
+        const tunnelRes = await startCloudflareTunnel();
+        const pubUrl = tunnelRes?.url || '';
+        const reachable = !!tunnelRes?.reachable;
         currentMode = 'public';
         sendJson(res, 200, {
           ok: true,
+          reachable,
           publicUrl: pubUrl ? `${pubUrl}/game/` : '',
-          message: pubUrl ? `Đã bật Public! Link mới: ${pubUrl}/game/` : 'Đã bật Public, đang chờ đường hầm cấp link...'
+          message: pubUrl
+            ? (reachable
+                ? `Đã bật Public & xác minh mạng ngoài OK! Link: ${pubUrl}/game/`
+                : `Đã cấp link ${pubUrl}/game/ (DNS đang lan truyền, chờ thêm 5-10s rồi bấm Test Ngoài)`)
+            : 'Đã bật Public, đang chờ đường hầm cấp link...'
         });
       }
     } catch (e) {

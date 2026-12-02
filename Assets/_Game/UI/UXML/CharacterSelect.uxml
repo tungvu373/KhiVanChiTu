@@ -5,11 +5,11 @@
         <!-- Backdrop now rendered in 3D behind the cultivator so 3D model stays 100% crisp -->
         <ui:VisualElement name="charselect-bg-slot" picking-mode="Ignore" class="full-screen art-slot art-slot-cover" style="display: none;" />
 
-        <!-- TOP BAR: Back to MainMenu + Title + FPS -->
+        <!-- TOP BAR: Switch Account + Title + FPS -->
         <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; justify-content: space-between; align-items: center;">
-            <ui:Button name="btn-cs-back" text="← Sơn Môn" class="btn-compact" style="padding: 6px 11px; font-size: 11.5px;" />
+            <ui:Button name="btn-cs-back" text="← Đổi TK" class="btn-compact" style="padding: 6px 11px; font-size: 11.5px;" />
             <ui:VisualElement class="pill-light" style="padding: 5px 14px;">
-                <ui:Label text="ĐỘNG PHỦ CHỌN NHÂN VẬT (3 Ô)" class="text-section" style="font-size: 16px; margin: 0; padding: 0;" />
+                <ui:Label name="cs-account-header-label" text="ĐỘNG PHỦ CHỌN NHÂN VẬT (3 Ô)" class="text-section" style="font-size: 15px; margin: 0; padding: 0;" />
             </ui:VisualElement>
             <ui:VisualElement class="pill-light" style="padding: 4px 10px;">
                 <ui:Label name="cs-fps-label" text="60 FPS" class="text-muted fps-good" style="font-size: 11px; margin: 0; padding: 0;" />
@@ -58,12 +58,17 @@
                         </ui:Button>
                     </ui:VisualElement>
 
-                    <!-- Dao Name Input -->
-                    <ui:Label text="Nhập Đạo Hiệu (Tối đa 20 ký tự · Hỗ trợ Telex iOS):" class="text-muted" style="font-size: 11.5px; margin-bottom: 4px;" />
-                    <ui:VisualElement style="flex-direction: row; align-items: center;">
-                        <ui:TextField name="cs-input-dao-name" value="Thanh Vân Tiên Tử" max-length="20" style="flex-grow: 1; height: 36px; margin-right: 6px; background-color: #FFFFFF; font-size: 13px;" />
-                        <ui:Button name="btn-cs-touch-keyboard" text="Sửa Tên" class="btn-compact" style="padding: 7px 11px;" />
+                    <!-- Dao Name Input (Unique 3–16 chars, meaningful, no profanity) -->
+                    <ui:VisualElement style="flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                        <ui:Label text="Đạo Hiệu Duy Nhất (3–16 ký tự):" class="text-muted" style="font-size: 11.5px; margin: 0; padding: 0;" />
+                        <ui:Label name="cs-name-counter" text="0/16" class="font-ui-semibold" style="font-size: 11px; color: #2D6E59; margin: 0; padding: 0;" />
                     </ui:VisualElement>
+                    <ui:VisualElement style="flex-direction: row; align-items: center;">
+                        <ui:TextField name="cs-input-dao-name" value="Thanh Vân Tử" max-length="16" style="flex-grow: 1; height: 36px; margin-right: 5px; background-color: #FFFFFF; font-size: 13px;" />
+                        <ui:Button name="btn-cs-random-name" text="Ngẫu Nhiên" class="btn-compact" style="padding: 7px 9px; margin-right: 4px; font-size: 11px;" />
+                        <ui:Button name="btn-cs-touch-keyboard" text="Sửa Tên" class="btn-compact" style="padding: 7px 9px; font-size: 11px;" />
+                    </ui:VisualElement>
+                    <ui:Label name="cs-name-validation-hint" text="Tên hợp lệ · Không trùng lặp toàn máy chủ" class="text-muted" style="font-size: 11px; margin-top: 4px; white-space: normal; color: #1A6E50;" />
                 </ui:VisualElement>
 
                 <!-- PRIMARY ACTION BUTTON -->

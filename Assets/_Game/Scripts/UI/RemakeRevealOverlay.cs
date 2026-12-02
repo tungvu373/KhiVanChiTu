@@ -89,15 +89,16 @@ namespace KhiVanChiTu.Remake
             _isMiniMode = mini;
             if (_card != null)
             {
-                _card.style.maxWidth = mini ? 390 : 440;
-                _card.style.paddingTop = mini ? 10 : 16;
-                _card.style.paddingBottom = mini ? 10 : 16;
-                _card.style.paddingLeft = mini ? 12 : 18;
-                _card.style.paddingRight = mini ? 12 : 18;
+                _card.style.maxWidth = mini ? 390 : 436;
+                // Keep generous safe padding inside ornate 9-slice painted wood/jade border!
+                _card.style.paddingTop = mini ? 26 : 44;
+                _card.style.paddingBottom = mini ? 24 : 42;
+                _card.style.paddingLeft = mini ? 26 : 40;
+                _card.style.paddingRight = mini ? 26 : 40;
             }
             if (_artStage != null)
             {
-                float sz = mini ? 72 : 112;
+                float sz = mini ? 72 : 108;
                 _artStage.style.width = sz;
                 _artStage.style.height = sz;
             }
@@ -424,15 +425,8 @@ namespace KhiVanChiTu.Remake
             }
             else _detailList.style.display = DisplayStyle.None;
 
-            if (rec.showPityBar)
-            {
-                _pityBox.style.display = DisplayStyle.Flex;
-                _pityLabel.text = string.IsNullOrEmpty(rec.pityLabel)
-                    ? $"Chúc Phúc: {Mathf.RoundToInt(rec.pityBefore01 * 100)}% → {Mathf.RoundToInt(rec.pityAfter01 * 100)}%"
-                    : rec.pityLabel;
-                _pityFill.style.width = Length.Percent(Mathf.Clamp01(rec.pityBefore01) * 100f);
-            }
-            else _pityBox.style.display = DisplayStyle.None;
+            // Chuc Phuc (Pity) has been completely removed
+            _pityBox.style.display = DisplayStyle.None;
 
             _milestoneList.Clear();
             if (rec.milestones != null && rec.milestones.Count > 0)
@@ -532,19 +526,37 @@ namespace KhiVanChiTu.Remake
 
         private void ApplyCardFrame(bool isSuccess)
         {
-            Color bg = isSuccess ? new Color(0.97f, 0.95f, 0.91f, 0.99f) : new Color(0.96f, 0.94f, 0.90f, 0.99f);
-            Color border = isSuccess ? new Color(0.18f, 0.55f, 0.45f) : new Color(0.66f, 0.42f, 0.27f);
-            _card.style.backgroundColor = bg;
-            _card.style.borderTopColor = border;
-            _card.style.borderBottomColor = border;
-            _card.style.borderLeftColor = border;
-            _card.style.borderRightColor = border;
+            string relPath = isSuccess ? "CodexDrop/HUD/panel_reveal_success_9slice" : "CodexDrop/HUD/panel_reveal_fail_9slice";
+            Sprite frameSprite = Resources.Load<Sprite>(relPath);
+            Texture2D frameTex = frameSprite == null
+                ? CodexArtLoader.LoadCodexTexture(isSuccess ? "HUD/panel_reveal_success_9slice" : "HUD/panel_reveal_fail_9slice")
+                : null;
 
-            var frameTex = CodexArtLoader.LoadCodexTexture(isSuccess ? "HUD/panel_reveal_success_9slice" : "HUD/panel_reveal_fail_9slice");
-            if (frameTex != null)
-                _card.style.backgroundImage = new StyleBackground(frameTex);
+            if (frameSprite != null || frameTex != null)
+            {
+                _card.style.backgroundImage = frameSprite != null ? new StyleBackground(frameSprite) : new StyleBackground(frameTex);
+                _card.style.unitySliceScale = 0.28f;
+                _card.style.backgroundColor = Color.clear;
+                _card.style.borderTopWidth = 0f;
+                _card.style.borderBottomWidth = 0f;
+                _card.style.borderLeftWidth = 0f;
+                _card.style.borderRightWidth = 0f;
+            }
             else
+            {
+                Color bg = isSuccess ? new Color(0.97f, 0.95f, 0.91f, 0.99f) : new Color(0.96f, 0.94f, 0.90f, 0.99f);
+                Color border = isSuccess ? new Color(0.18f, 0.55f, 0.45f) : new Color(0.66f, 0.42f, 0.27f);
                 _card.style.backgroundImage = StyleKeyword.None;
+                _card.style.backgroundColor = bg;
+                _card.style.borderTopWidth = 2.5f;
+                _card.style.borderBottomWidth = 2.5f;
+                _card.style.borderLeftWidth = 2.5f;
+                _card.style.borderRightWidth = 2.5f;
+                _card.style.borderTopColor = border;
+                _card.style.borderBottomColor = border;
+                _card.style.borderLeftColor = border;
+                _card.style.borderRightColor = border;
+            }
         }
 
         private static void SetOptionalLabel(Label lbl, string value)
@@ -587,7 +599,7 @@ namespace KhiVanChiTu.Remake
                     borderTopWidth = 2, borderBottomWidth = 2, borderLeftWidth = 2, borderRightWidth = 2,
                     borderTopColor = new Color(0.24f, 0.62f, 0.52f), borderBottomColor = new Color(0.24f, 0.62f, 0.52f),
                     borderLeftColor = new Color(0.24f, 0.62f, 0.52f), borderRightColor = new Color(0.24f, 0.62f, 0.52f),
-                    paddingTop = 18, paddingBottom = 18, paddingLeft = 18, paddingRight = 18,
+                    paddingTop = 24, paddingBottom = 24, paddingLeft = 24, paddingRight = 24,
                     alignItems = Align.Center, display = DisplayStyle.None
                 }
             };
@@ -621,17 +633,17 @@ namespace KhiVanChiTu.Remake
             _waitBox.Add(waitTrack);
             _scrim.Add(_waitBox);
 
-            // 2. Main Reveal Card
+            // 2. Main Reveal Card (generous safe inner padding so header, pity bar & buttons stay 100% inside ornate 9-slice border!)
             _card = new VisualElement
             {
                 name = "remake-reveal-card",
                 style =
                 {
-                    width = Length.Percent(94), maxWidth = 440,
+                    width = Length.Percent(94), maxWidth = 436,
                     backgroundColor = new Color(0.97f, 0.95f, 0.91f, 0.99f),
                     borderTopLeftRadius = 18, borderTopRightRadius = 18, borderBottomLeftRadius = 18, borderBottomRightRadius = 18,
-                    borderTopWidth = 2.5f, borderBottomWidth = 2.5f, borderLeftWidth = 2.5f, borderRightWidth = 2.5f,
-                    paddingTop = 16, paddingBottom = 16, paddingLeft = 18, paddingRight = 18,
+                    borderTopWidth = 0f, borderBottomWidth = 0f, borderLeftWidth = 0f, borderRightWidth = 0f,
+                    paddingTop = 44, paddingBottom = 42, paddingLeft = 40, paddingRight = 40,
                     alignItems = Align.Center, display = DisplayStyle.None
                 }
             };

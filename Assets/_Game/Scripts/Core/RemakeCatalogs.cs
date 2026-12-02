@@ -61,6 +61,23 @@ namespace KhiVanChiTu.Remake
         public int rewardCalmIncense;
     }
 
+    public sealed class LegacyEventItemSpec
+    {
+        public string id;
+        public string title;
+        public string badge;
+        public string effectDesc;
+        public string codexIconKey;
+        public string reusedIconKey;
+        public int costLegacyTokens;
+        public int costSwordMinLevel;
+        public int costSwordCount;
+        public double costLinhThach;
+        public int maxExchanges;
+        public string rewardKind; // "relic_sword", "companion_egg", "forge_talisman_pack", "legacy_frame_s1"
+        public int rewardAmount;
+    }
+
     public static class RemakeCatalogs
     {
         public static readonly IReadOnlyList<DaoVanNodeSpec> StarterDaoVanNodes = new[]
@@ -231,43 +248,111 @@ namespace KhiVanChiTu.Remake
             {
                 index = 0, name = "1. Cửu Thiên Lôi Trận", minRealmIndex = 1, realmReqText = "Trúc Cơ Sơ Kỳ",
                 codexIconKey = "Formations/formation_thunder", reusedIconKey = "RouteFormation",
-                effectDesc = "+25% Công Kiếm & Tăng Sát Thương Lôi Phạt",
+                effectDesc = "Mỗi 3.5s phóng Lôi Xích nhảy 5 quái · +25% Công Kiếm & +4% Bạo Kích",
                 swordDamagePct = 25f, critChancePct = 4f
             },
             new FormationSpec
             {
                 index = 1, name = "2. Cực Hàn Băng Trận", minRealmIndex = 2, realmReqText = "Kim Đan Sơ Kỳ",
                 codexIconKey = "", reusedIconKey = "FrostFormation",
-                effectDesc = "+15% Tỉ Lệ Bạo Kích & +18% Công Kiếm",
+                effectDesc = "Băng Vực r=5.5m làm chậm -40% & mỗi 5s Đóng Băng 1.2s · +15% Bạo Kích & +18% Công",
                 swordDamagePct = 18f, critChancePct = 15f
             },
             new FormationSpec
             {
                 index = 2, name = "3. Bát Quái Tụ Linh Trận", minRealmIndex = 3, realmReqText = "Nguyên Anh Sơ Kỳ",
                 codexIconKey = "", reusedIconKey = "SpiritLotus",
-                effectDesc = "+40% Tốc Độ Tu Vi & +20% Linh Thạch",
+                effectDesc = "Vòng Xoáy Tụ Linh hút toàn bộ Linh Châu · +40% Tu Vi & +25% Linh Thạch",
                 tuViPct = 40f
             },
             new FormationSpec
             {
                 index = 3, name = "4. Huyết Ma Hóa Sinh Trận", minRealmIndex = 4, realmReqText = "Hóa Thần Sơ Kỳ",
                 codexIconKey = "", reusedIconKey = "BloodFormation",
-                effectDesc = "+35% Khí Huyết Tối Đa & +22% Công Kiếm",
+                effectDesc = "Huyết Vực rút 6% Hút Máu AoE mỗi đòn · +35% Khí Huyết & +22% Công Kiếm",
                 swordDamagePct = 22f, maxHpPct = 35f
             },
             new FormationSpec
             {
                 index = 4, name = "5. Vạn Kiếm Quy Tông Trận", minRealmIndex = 5, realmReqText = "Luyện Hư Sơ Kỳ",
                 codexIconKey = "Formations/formation_sword_rain", reusedIconKey = "RouteFormation",
-                effectDesc = "+55% Công Kiếm & +30% Tốc Độ Phi Kiếm",
+                effectDesc = "Triệu hồi thêm 2 Ảo Kiếm xoay quét quanh thân · +55% Công & +30% Tốc Phi Kiếm",
                 swordDamagePct = 55f, swordSpeedPct = 30f
             },
             new FormationSpec
             {
                 index = 5, name = "6. Huyền Vũ Kim Cang Trận", minRealmIndex = 6, realmReqText = "Hợp Thể Sơ Kỳ",
                 codexIconKey = "", reusedIconKey = "GoldenBell",
-                effectDesc = "+45% Khí Huyết, +35% Giảm Thương & +35% Tu Vi",
+                effectDesc = "Mỗi 10s tạo Khiên 25% Máu phản sóng chấn động AoE · +45% Máu & -35% Sát Thương",
                 tuViPct = 35f, maxHpPct = 45f, damageReductionPct = 35f
+            }
+        };
+
+        public static readonly IReadOnlyList<LegacyEventItemSpec> LegacyEventSeason1Items = new[]
+        {
+            new LegacyEventItemSpec
+            {
+                id = "legacy_ancient_sword_s1",
+                title = "Cổ Kiếm Truyền Thừa (Thánh Vật Mùa 1)",
+                badge = "TRUYỀN THUYẾT",
+                effectDesc = "Vĩnh viễn +15% Toàn Bộ Sát Thương Kiếm & Kỹ Năng (Hào quang kiếm khí Cổ Đạo)",
+                codexIconKey = "Swords/sword_3d_icon_10",
+                reusedIconKey = "Sword10",
+                costLegacyTokens = 10,
+                costSwordMinLevel = 3,
+                costSwordCount = 5,
+                costLinhThach = 200_000,
+                maxExchanges = 1,
+                rewardKind = "relic_sword",
+                rewardAmount = 1
+            },
+            new LegacyEventItemSpec
+            {
+                id = "legacy_companion_egg_s1",
+                title = "Trứng Linh Thú Huyền Thoại",
+                badge = "CỰC HIẾM",
+                effectDesc = "Ấp nở ngẫu nhiên 1 Linh Thú Hộ Đạo chưa sở hữu (Nguồn hiếm nhất mùa ra mắt!)",
+                codexIconKey = "Companions/pet_azure_crane",
+                reusedIconKey = "SpiritLotus",
+                costLegacyTokens = 8,
+                costSwordMinLevel = 0,
+                costSwordCount = 0,
+                costLinhThach = 150_000,
+                maxExchanges = 4,
+                rewardKind = "companion_egg",
+                rewardAmount = 1
+            },
+            new LegacyEventItemSpec
+            {
+                id = "legacy_forge_talisman_s1",
+                title = "Túi 3 Bùa Hộ Kiếm (+10% Rèn)",
+                badge = "HỖ TRỢ RÈN",
+                effectDesc = "Cộng +10% xác suất rèn Phi Kiếm cho 3 lượt rèn kế tiếp (thay thế Chúc Phúc)",
+                codexIconKey = "HUD/icon_forge_talisman",
+                reusedIconKey = "RouteMerge",
+                costLegacyTokens = 2,
+                costSwordMinLevel = 0,
+                costSwordCount = 0,
+                costLinhThach = 35_000,
+                maxExchanges = 20,
+                rewardKind = "forge_talisman_pack",
+                rewardAmount = 3
+            },
+            new LegacyEventItemSpec
+            {
+                id = "legacy_frame_s1",
+                title = "Khung & Ấn Ký Truyền Thừa Mùa 1",
+                badge = "GIỚI HẠN MÙA 1",
+                effectDesc = "Mở khóa Khung Thiên Đạo Truyền Thừa + Vĩnh viễn +5% Tốc Độ Tu Vi toàn cục",
+                codexIconKey = "HUD/frame_heavenly_dao",
+                reusedIconKey = "RouteAchievements",
+                costLegacyTokens = 6,
+                costSwordMinLevel = 0,
+                costSwordCount = 0,
+                costLinhThach = 100_000,
+                maxExchanges = 1,
+                rewardKind = "legacy_frame_s1",
+                rewardAmount = 1
             }
         };
 

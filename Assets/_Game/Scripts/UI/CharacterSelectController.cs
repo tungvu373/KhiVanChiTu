@@ -12,13 +12,18 @@ namespace KhiVanChiTu.Remake
         [SerializeField] private Transform pedestalRing;
 
         private Label _fpsLabel;
+        private Label _accountHeaderLabel;
         private VisualElement _slotsColumn;
         private VisualElement _createBox;
         private Label _createTitle;
         private Button _btnGenderFemale;
         private Button _btnGenderMale;
         private TextField _inputDaoName;
+        private Label _nameCounterLabel;
+        private Label _nameValidationHint;
+        private Button _btnRandomName;
         private Button _btnEnter;
+        private bool _claimingName;
         private VisualElement _previewGenderIcon;
         private Label _previewStageLabel;
         private VisualElement _showcaseRing;
@@ -81,12 +86,16 @@ namespace KhiVanChiTu.Remake
             }
 
             _fpsLabel = root.Q<Label>("cs-fps-label");
+            _accountHeaderLabel = root.Q<Label>("cs-account-header-label");
             _slotsColumn = root.Q("cs-slots-vertical");
             _createBox = root.Q("cs-create-box");
             _createTitle = root.Q<Label>("cs-create-title");
             _btnGenderFemale = root.Q<Button>("btn-gender-female");
             _btnGenderMale = root.Q<Button>("btn-gender-male");
             _inputDaoName = root.Q<TextField>("cs-input-dao-name");
+            _nameCounterLabel = root.Q<Label>("cs-name-counter");
+            _nameValidationHint = root.Q<Label>("cs-name-validation-hint");
+            _btnRandomName = root.Q<Button>("btn-cs-random-name");
             _btnEnter = root.Q<Button>("btn-cs-enter");
             _previewGenderIcon = root.Q("cs-preview-gender-icon");
             _previewStageLabel = root.Q<Label>("cs-preview-stage-label");
@@ -119,21 +128,35 @@ namespace KhiVanChiTu.Remake
                 RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.SelectPreview, RemakeCharacterGender.Male, true);
             });
 
-            _inputDaoName?.RegisterValueChangedCallback(_ => _userEditedName = true);
+            _inputDaoName?.RegisterValueChangedCallback(_ =>
+            {
+                _userEditedName = true;
+                UpdateDaoNameValidationUi();
+            });
+
+            _btnRandomName?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                string rnd = RemakeTextSanitizer.GenerateRandomDaoName(_draftGender);
+                _userEditedName = true;
+                _inputDaoName?.SetValueWithoutNotify(rnd);
+                UpdateDaoNameValidationUi();
+            });
 
             root.Q<Button>("btn-cs-touch-keyboard")?.RegisterCallback<ClickEvent>(_ =>
             {
                 RemakeAudioService.Instance?.PlayClick();
                 BootOverlayController.Instance?.PromptTextInput(
-                    "Nhập Đạo Hiệu",
+                    "Nhập Đạo Hiệu (3–16 ký tự)",
                     _inputDaoName != null ? _inputDaoName.value : "Thanh Vân Tử",
-                    20,
+                    16,
                     val =>
                     {
                         if (_inputDaoName != null && !string.IsNullOrWhiteSpace(val))
                         {
                             _userEditedName = true;
                             _inputDaoName.SetValueWithoutNotify(val);
+                            UpdateDaoNameValidationUi();
                         }
                     });
             });
@@ -152,7 +175,12 @@ namespace KhiVanChiTu.Remake
                 RemakeAudioService.Instance?.PlayClick();
                 if (_pendingDeleteSlot >= 0 && _pendingDeleteSlot < SaveService.MaxCharacterSlots)
                 {
+                    var oldSlot = SaveService.PeekSlot(_pendingDeleteSlot);
+                    if (oldSlot != null && oldSlot.hasCreatedCharacter && !string.IsNullOrWhiteSpace(oldSlot.daoName))
+                        RemakeOnlineService.Instance?.ReleaseDaoName(_pendingDeleteSlot, oldSlot.daoName);
+
                     SaveService.DeleteSlot(_pendingDeleteSlot);
+                    RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
                     BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, $"Đã xóa nhân vật tại Ô #{_pendingDeleteSlot + 1}!", RemakeNotifyZone.GrandTop);
                     _selectedSlot = _pendingDeleteSlot;
                 }
@@ -166,12 +194,46 @@ namespace KhiVanChiTu.Remake
         {
             _draftGender = gender;
             if (!_userEditedName && _inputDaoName != null)
-                _inputDaoName.SetValueWithoutNotify(gender == RemakeCharacterGender.Male ? "Thanh Vân Kiếm Tử" : "Thanh Vân Tiên Tử");
+                _inputDaoName.SetValueWithoutNotify(RemakeTextSanitizer.GenerateRandomDaoName(gender));
             RefreshGenderButtonsAndPreview();
+            UpdateDaoNameValidationUi();
+        }
+
+        private void UpdateDaoNameValidationUi(string serverErrorOverride = null)
+        {
+            string raw = _inputDaoName != null ? _inputDaoName.value : "";
+            int len = RemakeTextSanitizer.CollapseWhitespace(raw).Length;
+            if (_nameCounterLabel != null)
+            {
+                _nameCounterLabel.text = $"{len}/{RemakeTextSanitizer.MaxDaoNameLength}";
+                _nameCounterLabel.style.color = (len >= RemakeTextSanitizer.MinDaoNameLength && len <= RemakeTextSanitizer.MaxDaoNameLength)
+                    ? new Color(0.11f, 0.46f, 0.34f)
+                    : new Color(0.74f, 0.16f, 0.12f);
+            }
+
+            if (_nameValidationHint == null) return;
+            if (!string.IsNullOrEmpty(serverErrorOverride))
+            {
+                _nameValidationHint.text = serverErrorOverride;
+                _nameValidationHint.style.color = new Color(0.74f, 0.16f, 0.12f);
+                return;
+            }
+
+            if (RemakeTextSanitizer.ValidateDaoName(raw, out string cleanName, out string err))
+            {
+                _nameValidationHint.text = $"Đạo hiệu \"{cleanName}\" hợp lệ · Không trùng lặp toàn máy chủ.";
+                _nameValidationHint.style.color = new Color(0.10f, 0.46f, 0.34f);
+            }
+            else
+            {
+                _nameValidationHint.text = err;
+                _nameValidationHint.style.color = new Color(0.74f, 0.16f, 0.12f);
+            }
         }
 
         private void OnEnterOrCreateClicked()
         {
+            if (_claimingName) return;
             RemakeAudioService.Instance?.PlayClick();
             var peek = SaveService.PeekSlot(_selectedSlot);
             SaveService.SelectSlot(_selectedSlot);
@@ -190,14 +252,65 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                string chosen = _inputDaoName != null && !string.IsNullOrWhiteSpace(_inputDaoName.value)
-                    ? _inputDaoName.value.Trim()
-                    : (_draftGender == RemakeCharacterGender.Male ? "Thanh Vân Kiếm Tử" : "Thanh Vân Tiên Tử");
-                GameplayEngine.Instance?.ReloadFromActiveProfile();
-                GameplayEngine.Instance?.CreateOrSelectCharacter(chosen, _draftGender);
-                RemakeOnlineService.Instance?.SwitchAccountProfile();
-                ShowCharacterCreatedReveal(chosen, _draftGender);
+                string rawName = _inputDaoName != null ? _inputDaoName.value : "";
+                if (!RemakeTextSanitizer.ValidateDaoName(rawName, out string cleanName, out string localErr))
+                {
+                    UpdateDaoNameValidationUi(localErr);
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, localErr, RemakeNotifyZone.GrandTop, true);
+                    return;
+                }
+
+                // Prevent duplicate DaoName across the 3 local slots as well
+                string localKey = RemakeTextSanitizer.NormalizeCanonicalNameKey(cleanName);
+                for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
+                {
+                    if (i == _selectedSlot) continue;
+                    var other = SaveService.PeekSlot(i);
+                    if (other != null && other.hasCreatedCharacter &&
+                        RemakeTextSanitizer.NormalizeCanonicalNameKey(other.daoName) == localKey)
+                    {
+                        string dupMsg = "Đạo hiệu này đã trùng với một nhân vật khác của bạn!";
+                        UpdateDaoNameValidationUi(dupMsg);
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, dupMsg, RemakeNotifyZone.GrandTop, true);
+                        return;
+                    }
+                }
+
+                var online = RemakeOnlineService.Instance;
+                if (online != null)
+                {
+                    _claimingName = true;
+                    _btnEnter?.SetEnabled(false);
+                    if (_btnEnter != null) _btnEnter.text = "ĐANG KIỂM TRA ĐẠO HIỆU...";
+                    online.ValidateAndClaimDaoName(_selectedSlot, cleanName, null, (ok, canonical, err) =>
+                    {
+                        _claimingName = false;
+                        _btnEnter?.SetEnabled(true);
+                        if (!ok)
+                        {
+                            string msg = string.IsNullOrEmpty(err) ? "Đạo hiệu đã có Đạo Hữu khác sử dụng!" : err;
+                            UpdateDaoNameValidationUi(msg);
+                            BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, msg, RemakeNotifyZone.GrandTop, true);
+                            RefreshAll();
+                            return;
+                        }
+                        FinalizeCreateCharacter(string.IsNullOrEmpty(canonical) ? cleanName : canonical);
+                    });
+                }
+                else
+                {
+                    FinalizeCreateCharacter(cleanName);
+                }
             }
+        }
+
+        private void FinalizeCreateCharacter(string canonicalName)
+        {
+            GameplayEngine.Instance?.ReloadFromActiveProfile();
+            GameplayEngine.Instance?.CreateOrSelectCharacter(canonicalName, _draftGender);
+            RemakeOnlineService.Instance?.SwitchAccountProfile();
+            RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
+            ShowCharacterCreatedReveal(canonicalName, _draftGender);
         }
 
         private void ShowCharacterCreatedReveal(string daoName, RemakeCharacterGender gender)
@@ -421,6 +534,17 @@ namespace KhiVanChiTu.Remake
                     : $"KHỞI TẠO & NHẬP ĐẠO (Ô #{_selectedSlot + 1})";
             }
 
+            if (_accountHeaderLabel != null)
+            {
+                var online = RemakeOnlineService.Instance;
+                if (online != null && online.IsAccountSession)
+                    _accountHeaderLabel.text = $"ĐỘNG PHỦ · TK: {online.AccountUsername}";
+                else if (online != null && online.IsGuestSession)
+                    _accountHeaderLabel.text = "ĐỘNG PHỦ · KHÁCH (3 Ô)";
+                else
+                    _accountHeaderLabel.text = "ĐỘNG PHỦ CHỌN NHÂN VẬT (3 Ô)";
+            }
+
             if (selOccupied)
             {
                 Set2DPreview(
@@ -431,8 +555,9 @@ namespace KhiVanChiTu.Remake
             else
             {
                 if (!_userEditedName && _inputDaoName != null)
-                    _inputDaoName.SetValueWithoutNotify(_draftGender == RemakeCharacterGender.Male ? "Thanh Vân Kiếm Tử" : "Thanh Vân Tiên Tử");
+                    _inputDaoName.SetValueWithoutNotify(RemakeTextSanitizer.GenerateRandomDaoName(_draftGender));
                 RefreshGenderButtonsAndPreview();
+                UpdateDaoNameValidationUi();
             }
         }
 

@@ -11,13 +11,57 @@ namespace KhiVanChiTu.Remake
 
         private enum DrawerKind
         {
-            None, SwordPath, DaoVan, Alchemy, Equipment, Formation, Skills, Stages, Breakthrough, Settings, Diary, Leaderboard, Friends, WorldChat, ImmortalGate, KyNgo, PvpPreview, Codex, Companions, OfflineSummary, CharacterDetail
+            None, SwordPath, DaoVan, Alchemy, Equipment, Formation, Skills, Stages, Breakthrough, Settings, Diary, Leaderboard, Friends, WorldChat, ImmortalGate, KyNgo, PvpPreview, Codex, Companions, OfflineSummary, CharacterDetail, LegacyEvent, Inventory, LinhThachGuide, SwordRiding
         }
 
         private VisualElement _safeRoot;
         private VisualElement _clusterCultivationDrawer;
+        private VisualElement _clusterWorldDrawer;
         private bool _cultivationExpanded;
+        private bool _worldExpanded;
         private DrawerKind _activeDrawer = DrawerKind.None;
+
+        // 2.0s Stage Pacing Pill & Item Acquired Notification Card
+        private VisualElement _stagePacingPill;
+        private Label _stagePacingLabel;
+        private VisualElement _itemAcqCard;
+        private VisualElement _itemAcqIcon;
+        private Label _itemAcqBadge;
+        private Label _itemAcqQty;
+        private Label _itemAcqTitle;
+        private Label _itemAcqSub;
+        private float _itemAcqTimer;
+        private Label _badgeClusterWorld;
+        private VisualElement _badgeLegacy;
+        private VisualElement _badgeInventory;
+        private VisualElement _badgeSwordRiding;
+        private Button _btnNavSwordRiding;
+
+        // V5 Compact Overflow Storage Square (Bottom-Left, ONLY shown when main bag is full!)
+        private Button _btnOverflowStorage;
+        private Label _lblOverflowStorageCount;
+
+        // V6 Compact World Chat Bubble Icon (Top-Right) & Stage Run Summary Modal
+        private Button _btnWorldChatIcon;
+        private VisualElement _runSummaryOverlay;
+        private VisualElement _runSummaryCard;
+        private Label _summaryTitle;
+        private Label _summaryStageTime;
+        private Label _summaryOutcome;
+        private Label _summaryKills;
+        private Label _summaryElites;
+        private Label _summaryLt;
+        private Label _summaryTuVi;
+        private Button _btnSummaryContinue;
+        private string _summaryBtnBaseLabel = "Tiếp Tục";
+        private float _runSummaryAutoCloseTimer;
+        private int _lastSurvivalDisplayedSec = -1;
+        private int _lastSurvivalDisplayedKills = -1;
+
+        // V5 Sword Riding Quick Action Toggle (F)
+        private VisualElement _wrapActionRide;
+        private Button _btnActionRide;
+        private Label _lblActionRide;
 
         // Top-Left & Radial TuVi
         private RadialRingElement _tuViRing;
@@ -221,6 +265,31 @@ namespace KhiVanChiTu.Remake
         private bool _bossLoiPhatHintShown;
         private Label _cachedAlchemyBrewLabel;
 
+        // Action-Idle Controls + Boss Entrance Calligraphy Banner + Stage Atmosphere
+        private VisualElement _joystickBase;
+        private VisualElement _joystickThumb;
+        private int _joystickPointerId = -1;
+        private Button _btnActionSlash;
+        private Button _btnActionDash;
+        private Label _lblActionDash;
+        private Label _hudAtmosphereLabel;
+        private VisualElement _bossEntranceBanner;
+        private Label _bossEntranceTitle;
+        private Label _bossEntranceSub;
+        private float _bossEntranceTimer;
+        // Stage / Floor Transition Loading Curtain
+        private VisualElement _stageTransCurtain;
+        private Label _stageTransTag;
+        private Label _stageTransTitle;
+        private Label _stageTransSub;
+        private VisualElement _stageTransFill;
+        private float _stageTransTimer;
+        private const float StageTransDuration = 0.85f;
+        private string _lastKnownStageKey = "";
+
+        private int _lastDashCdDeci = -1;
+        private string _lastAtmosText = "";
+
         private void OnEnable()
         {
             BindHudVisuals();
@@ -242,6 +311,8 @@ namespace KhiVanChiTu.Remake
             UpdateTutorialPointerPosition();
             _revealOverlay?.Tick();
             UpdateHudGlintEffects(Time.unscaledDeltaTime);
+            UpdateActionHudAndBossBanner(Time.unscaledDeltaTime);
+            UpdateSurvivalTimerAndRunSummary(Time.unscaledDeltaTime);
         }
 
         private void HandlePcKeyboardHotkeys()
@@ -258,7 +329,7 @@ namespace KhiVanChiTu.Remake
             }
             if (_activeDrawer != DrawerKind.None) return;
 
-            if (kb.tabKey.wasPressedThisFrame) ToggleLeftHud();
+            if (kb.tabKey.wasPressedThisFrame && !MeadowEnvironmentController.IsRearCombatView) ToggleLeftHud();
             if (engine == null) return;
             if (kb.digit1Key.wasPressedThisFrame) engine.TryCastSkill(0);
             else if (kb.digit2Key.wasPressedThisFrame) engine.TryCastSkill(1);
@@ -375,6 +446,38 @@ namespace KhiVanChiTu.Remake
             }
 
             _clusterCultivationDrawer = root.Q("cluster-cultivation-drawer");
+            _clusterWorldDrawer = root.Q("cluster-world-drawer");
+            _stagePacingPill = root.Q("stage-pacing-pill");
+            _stagePacingLabel = root.Q<Label>("stage-pacing-label");
+            _itemAcqCard = root.Q("item-acquired-card");
+            _itemAcqIcon = root.Q("item-acq-icon");
+            _itemAcqBadge = root.Q<Label>("item-acq-badge");
+            _itemAcqQty = root.Q<Label>("item-acq-qty");
+            _itemAcqTitle = root.Q<Label>("item-acq-title");
+            _itemAcqSub = root.Q<Label>("item-acq-sub");
+            _badgeClusterWorld = root.Q<Label>("badge-cluster-world");
+            _badgeLegacy = root.Q("badge-legacy");
+            _badgeInventory = root.Q("badge-inventory");
+            _badgeSwordRiding = root.Q("badge-swordriding");
+            _btnNavSwordRiding = root.Q<Button>("btn-nav-swordriding");
+
+            _btnOverflowStorage = root.Q<Button>("btn-overflow-storage");
+            _lblOverflowStorageCount = root.Q<Label>("lbl-overflow-storage-count");
+            _btnWorldChatIcon = root.Q<Button>("btn-world-chat-icon");
+            _runSummaryOverlay = root.Q("stage-run-summary-overlay");
+            _runSummaryCard = root.Q("stage-run-summary-card");
+            _summaryTitle = root.Q<Label>("summary-title");
+            _summaryStageTime = root.Q<Label>("summary-stage-time");
+            _summaryOutcome = root.Q<Label>("summary-outcome");
+            _summaryKills = root.Q<Label>("summary-kills");
+            _summaryElites = root.Q<Label>("summary-elites");
+            _summaryLt = root.Q<Label>("summary-lt");
+            _summaryTuVi = root.Q<Label>("summary-tuvi");
+            _btnSummaryContinue = root.Q<Button>("btn-summary-continue");
+            _wrapActionRide = root.Q("wrap-action-ride");
+            _btnActionRide = root.Q<Button>("btn-action-ride");
+            _lblActionRide = root.Q<Label>("lbl-action-ride");
+
             _btnNavDaoVan = root.Q<Button>("btn-nav-daovan");
             _btnNavAlchemy = root.Q<Button>("btn-nav-alchemy");
             _btnNavEquipment = root.Q<Button>("btn-nav-equipment");
@@ -429,7 +532,9 @@ namespace KhiVanChiTu.Remake
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-leaderboard"), "HUD/nav_leaderboard", "[G1: BXH]");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-friends"), "HUD/nav_friends", "[G3: Đạo Hữu]");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-mainmenu"), "", "[Menu]", "CharacterPortrait");
-            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-chat-bubble"), "HUD/nav_world_chat", "G2");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-world-chat-bubble"), "HUD/nav_world_chat", "Chat");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-overflow-storage"), "Equipment/equip_ring", "Kho", "RouteArtifact");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-swordriding"), "Swords/sword_3d_icon_05", "[Ngự Kiếm]", "Sword05");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-skill-0"), "", "[Lôi Phạt]", "SkillThunder");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-skill-1"), "", "[Âm Dương]", "SkillYinYang");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-skill-2"), "", "[Vạn Kiếm]", "SkillSword");
@@ -439,6 +544,11 @@ namespace KhiVanChiTu.Remake
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-mini-camera-view"), "HUD/nav_combat_camera", "");
 
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-cluster-bagua"), "HUD/hud_toggle_bagua", "[A4: Bát Quái]");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-cluster-world"), "HUD/nav_immortal_gate", "[Thế Giới]", "RouteMilestones");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-stages"), "HUD/nav_map_stage", "[Bản Đồ]");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-immortalgate"), "HUD/nav_immortal_gate", "[Tiên Môn]");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-legacy"), "HUD/frame_heavenly_dao", "[Truyền Thừa]", "RouteAchievements");
+            CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-inventory"), "Equipment/equip_ring", "[Kho Đồ]", "RouteArtifact");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-swordpath"), "", "[Kiếm Lộ]", "RouteMerge");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-daovan"), "DaoVan/daovan_core_node", "[Đạo Vận]", "RouteTalents");
             CodexArtLoader.ApplyIconOrPlaceholder(root.Q("icon-nav-alchemy"), "", "[Luyện Đan]", "RouteAlchemy");
@@ -464,6 +574,41 @@ namespace KhiVanChiTu.Remake
             root.Q<Button>("btn-ky-ngo")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.KyNgo));
             _btnToggleLeftHud?.RegisterCallback<ClickEvent>(_ => ToggleLeftHud());
             root.Q<Button>("btn-cluster-cultivation")?.RegisterCallback<ClickEvent>(_ => ToggleCultivationCluster());
+            root.Q<Button>("btn-cluster-world")?.RegisterCallback<ClickEvent>(_ => ToggleWorldCluster());
+            root.Q<Button>("btn-linhthach-guide")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.LinhThachGuide));
+            root.Q<Button>("btn-item-acq-open-bag")?.RegisterCallback<ClickEvent>(_ =>
+            {
+                _itemAcqTimer = 0f;
+                if (_itemAcqCard != null) _itemAcqCard.style.display = DisplayStyle.None;
+                OpenDrawer(DrawerKind.Inventory);
+            });
+            root.Q<Button>("btn-nav-stages")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.Stages));
+            root.Q<Button>("btn-nav-immortalgate")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.ImmortalGate));
+            root.Q<Button>("btn-nav-legacy")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.LegacyEvent));
+            root.Q<Button>("btn-nav-inventory")?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.Inventory));
+            _btnNavSwordRiding?.RegisterCallback<ClickEvent>(_ => OpenDrawer(DrawerKind.SwordRiding));
+            _btnOverflowStorage?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                RemakeDrawerViews.SelectInventoryOverflowStorageTab();
+                OpenDrawer(DrawerKind.Inventory);
+            });
+            _btnWorldChatIcon?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                RemakeOnlineService.Instance?.SyncAllOnlineData();
+                OpenDrawer(DrawerKind.WorldChat);
+            });
+            _btnSummaryContinue?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                DismissStageRunSummary();
+            });
+            _btnActionRide?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GameplayEngine.Instance?.ToggleSwordRiding();
+            });
             var btnSettingsTop = root.Q<Button>("btn-cluster-utility");
             if (btnSettingsTop != null)
             {
@@ -536,12 +681,262 @@ namespace KhiVanChiTu.Remake
                 HandleBossClearChoice,
                 digDeep => GameplayEngine.Instance?.ResolveOreWave2Decision(digDeep));
             BuildPendingRewardPill(root);
+            BindActionHudControls(root);
 
             ApplySafeAreaAndBreakpoints();
         }
 
+        private void BindActionHudControls(VisualElement root)
+        {
+            _joystickBase = root.Q("hud-virtual-joystick");
+            _joystickThumb = root.Q("hud-joystick-thumb");
+            _btnActionSlash = root.Q<Button>("btn-action-slash");
+            _btnActionDash = root.Q<Button>("btn-action-dash");
+            _lblActionDash = root.Q<Label>("lbl-action-dash");
+            _hudAtmosphereLabel = root.Q<Label>("hud-atmosphere-label");
+            _bossEntranceBanner = root.Q("boss-entrance-banner");
+            _bossEntranceTitle = root.Q<Label>("boss-entrance-title");
+            _bossEntranceSub = root.Q<Label>("boss-entrance-sub");
+
+            _stageTransCurtain = root.Q("stage-transition-curtain");
+            _stageTransTag = root.Q<Label>("stage-trans-tag");
+            _stageTransTitle = root.Q<Label>("stage-trans-title");
+            _stageTransSub = root.Q<Label>("stage-trans-sub");
+            _stageTransFill = root.Q("stage-trans-fill");
+            _lastKnownStageKey = BuildCurrentStageTransitionKey();
+
+            if (_joystickBase != null)
+            {
+                _joystickBase.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (_activeDrawer != DrawerKind.None) return;
+                    _joystickPointerId = evt.pointerId;
+                    _joystickBase.CapturePointer(evt.pointerId);
+                    UpdateJoystickFromLocalPos(evt.localPosition);
+                    evt.StopPropagation();
+                });
+                _joystickBase.RegisterCallback<PointerMoveEvent>(evt =>
+                {
+                    if (_joystickPointerId != evt.pointerId) return;
+                    UpdateJoystickFromLocalPos(evt.localPosition);
+                    evt.StopPropagation();
+                });
+                _joystickBase.RegisterCallback<PointerUpEvent>(evt =>
+                {
+                    if (_joystickPointerId != evt.pointerId) return;
+                    ReleaseJoystick(evt.pointerId);
+                    evt.StopPropagation();
+                });
+                _joystickBase.RegisterCallback<PointerCaptureOutEvent>(evt =>
+                {
+                    ReleaseJoystick(-1);
+                });
+            }
+
+            _btnActionSlash?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakePlayerActionController.Instance?.TriggerManualSlash();
+            });
+            _btnActionDash?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakePlayerActionController.Instance?.TriggerManualDash();
+            });
+        }
+
+        private void UpdateJoystickFromLocalPos(Vector3 localPos)
+        {
+            if (_joystickBase == null) return;
+            float cx = _joystickBase.resolvedStyle.width * 0.5f;
+            float cy = _joystickBase.resolvedStyle.height * 0.5f;
+            if (cx <= 1f || cy <= 1f) { cx = 46f; cy = 46f; }
+            float maxR = Mathf.Max(18f, cx - 18f);
+
+            Vector2 delta = new Vector2(localPos.x - cx, localPos.y - cy);
+            if (delta.magnitude > maxR) delta = delta.normalized * maxR;
+            if (_joystickThumb != null)
+                _joystickThumb.style.translate = new Translate(delta.x, delta.y, 0f);
+
+            // UI Y-down -> World Z-forward (up on joystick = +Y in input)
+            Vector2 norm = new Vector2(delta.x / maxR, -delta.y / maxR);
+            if (norm.magnitude < 0.12f) norm = Vector2.zero;
+            RemakePlayerActionController.Instance?.SetHudMoveInput(norm);
+        }
+
+        private void ReleaseJoystick(int pointerId)
+        {
+            if (pointerId >= 0 && _joystickBase != null && _joystickBase.HasPointerCapture(pointerId))
+                _joystickBase.ReleasePointer(pointerId);
+            _joystickPointerId = -1;
+            if (_joystickThumb != null)
+                _joystickThumb.style.translate = new Translate(0f, 0f, 0f);
+            RemakePlayerActionController.Instance?.SetHudMoveInput(Vector2.zero);
+        }
+
+        private void HandleBossEntranceBanner(string bossName)
+        {
+            if (_bossEntranceBanner == null || _isMiniMode) return;
+            if (_bossEntranceTitle != null)
+                _bossEntranceTitle.text = string.IsNullOrEmpty(bossName) ? "YÊU VƯƠNG GIÁNG LÂM" : $"{bossName.ToUpperInvariant()} GIÁNG LÂM";
+            if (_bossEntranceSub != null)
+                _bossEntranceSub.text = "Thủ Lĩnh Ải X-10 · Né Vùng Đỏ & Phá Hộ Thể!";
+            _bossEntranceTimer = 2.4f;
+            _bossEntranceBanner.style.display = DisplayStyle.Flex;
+            _bossEntranceBanner.style.opacity = 1f;
+        }
+
+        private void UpdateActionHudAndBossBanner(float dt)
+        {
+            if (_activeDrawer != DrawerKind.None && _joystickPointerId >= 0)
+                ReleaseJoystick(_joystickPointerId);
+
+            // Live Khinh Công Dash Cooldown on HUD button
+            var act = RemakePlayerActionController.Instance;
+            if (_lblActionDash != null && act != null)
+            {
+                int deci = Mathf.CeilToInt(act.DashCooldownRemaining * 10f);
+                if (deci != _lastDashCdDeci)
+                {
+                    _lastDashCdDeci = deci;
+                    if (deci <= 0)
+                    {
+                        _lblActionDash.text = "Lướt";
+                        _btnActionDash?.SetEnabled(true);
+                    }
+                    else
+                    {
+                        _lblActionDash.text = $"{deci * 0.1f:0.0}s";
+                        _btnActionDash?.SetEnabled(false);
+                    }
+                }
+            }
+
+            // Stage Time-of-Day / Atmosphere label sync
+            var env = MeadowEnvironmentController.Instance;
+            if (_hudAtmosphereLabel != null && env != null)
+            {
+                string atmos = env.ActiveAtmosphereLabel ?? "";
+                if (atmos != _lastAtmosText)
+                {
+                    _lastAtmosText = atmos;
+                    _hudAtmosphereLabel.text = atmos;
+                }
+            }
+
+            // Boss Calligraphy Entrance Banner fade & auto-hide
+            if (_bossEntranceTimer > 0f && _bossEntranceBanner != null)
+            {
+                _bossEntranceTimer -= dt;
+                if (_bossEntranceTimer <= 0f)
+                {
+                    _bossEntranceTimer = 0f;
+                    _bossEntranceBanner.style.display = DisplayStyle.None;
+                }
+                else
+                {
+                    float alpha = _bossEntranceTimer < 0.45f ? Mathf.Clamp01(_bossEntranceTimer / 0.45f)
+                                : _bossEntranceTimer > 2.15f ? Mathf.Clamp01((2.4f - _bossEntranceTimer) / 0.25f)
+                                : 1f;
+                    _bossEntranceBanner.style.opacity = alpha;
+                }
+            }
+
+            // Stage / Floor Transition Loading Curtain smooth sweep (0.85s)
+            if (_stageTransTimer > 0f && _stageTransCurtain != null)
+            {
+                _stageTransTimer -= dt;
+                if (_stageTransTimer <= 0f)
+                {
+                    _stageTransTimer = 0f;
+                    _stageTransCurtain.style.display = DisplayStyle.None;
+                    _stageTransCurtain.style.opacity = 1f;
+                }
+                else
+                {
+                    float elapsed = StageTransDuration - _stageTransTimer;
+                    float prog = Mathf.Clamp01(elapsed / (StageTransDuration * 0.72f));
+                    if (_stageTransFill != null)
+                        _stageTransFill.style.width = Length.Percent(Mathf.Lerp(12f, 100f, prog));
+                    float alpha = _stageTransTimer < 0.24f ? Mathf.Clamp01(_stageTransTimer / 0.24f)
+                                : elapsed < 0.12f ? Mathf.Clamp01(elapsed / 0.12f)
+                                : 1f;
+                    _stageTransCurtain.style.opacity = alpha;
+                }
+            }
+
+            // Item Acquired Notification Card smooth auto-dismiss (4.2s)
+            if (_itemAcqTimer > 0f && _itemAcqCard != null)
+            {
+                _itemAcqTimer -= dt;
+                if (_itemAcqTimer <= 0f)
+                {
+                    _itemAcqTimer = 0f;
+                    _itemAcqCard.style.display = DisplayStyle.None;
+                    _itemAcqCard.style.opacity = 1f;
+                }
+                else if (_itemAcqTimer < 0.45f)
+                {
+                    _itemAcqCard.style.opacity = Mathf.Clamp01(_itemAcqTimer / 0.45f);
+                }
+            }
+        }
+
+        private void HandleItemAcquired(RemakeItemAcquiredPayload payload)
+        {
+            if (payload == null || _itemAcqCard == null || _isMiniMode) return;
+            if (_itemAcqTitle != null) _itemAcqTitle.text = payload.title ?? "Vật Phẩm Mới";
+            if (_itemAcqSub != null) _itemAcqSub.text = payload.subtitle ?? "Đã cất vào Kho Đồ";
+            if (_itemAcqQty != null) _itemAcqQty.text = payload.quantityText ?? "+1";
+            if (_itemAcqBadge != null) _itemAcqBadge.text = string.IsNullOrEmpty(payload.rarityBadge) ? "NHẬN ĐỒ" : payload.rarityBadge;
+            if (_itemAcqIcon != null)
+                CodexArtLoader.ApplyIconOrPlaceholder(_itemAcqIcon, payload.codexIconKey, "", payload.reusedIconKey);
+
+            Color borderC = payload.sentToOverflow ? new Color(0.86f, 0.36f, 0.12f) : new Color(0.78f, 0.57f, 0.12f);
+            _itemAcqCard.style.borderTopColor = borderC; _itemAcqCard.style.borderRightColor = borderC;
+            _itemAcqCard.style.borderBottomColor = borderC; _itemAcqCard.style.borderLeftColor = borderC;
+            _itemAcqCard.style.opacity = 1f;
+            _itemAcqCard.style.display = DisplayStyle.Flex;
+            _itemAcqTimer = 4.2f;
+        }
+
+        private void HandleStagePacingUpdated(string label, float secondsRemaining)
+        {
+            if (_stagePacingPill == null || _stagePacingLabel == null) return;
+            if (string.IsNullOrEmpty(label) || secondsRemaining <= 0.01f || _isMiniMode)
+            {
+                _stagePacingPill.style.display = DisplayStyle.None;
+                return;
+            }
+            _stagePacingLabel.text = label;
+            _stagePacingPill.style.display = DisplayStyle.Flex;
+        }
+
+        private static string BuildCurrentStageTransitionKey()
+        {
+            var eng = GameplayEngine.Instance;
+            var save = SaveService.Current;
+            if (eng == null || save == null) return "";
+            if (eng.ActiveArenaMode == RemakeArenaMode.DemonTower)
+                return $"Tower:{eng.ActiveChallengeFloor}";
+            if (eng.ActiveArenaMode == RemakeArenaMode.SecretRealm)
+                return $"SR:{(int)eng.ActiveSecretRealmKind}:{eng.ActiveChallengeFloor}";
+            return $"Camp:{save.activeDifficulty}:{save.activeAct}:{save.activeStage}";
+        }
+
+        public void TriggerStageTransitionCurtain(string tag, string title, string subtitle)
+        {
+            if (_stageTransCurtain == null || _isMiniMode) return;
+            if (_stageTransTag != null) _stageTransTag.text = tag;
+            if (_stageTransTitle != null) _stageTransTitle.text = title;
+            if (_stageTransSub != null) _stageTransSub.text = subtitle;
+            if (_stageTransFill != null) _stageTransFill.style.width = Length.Percent(12f);
+            _stageTransTimer = StageTransDuration;
+            _stageTransCurtain.style.opacity = 1f;
+            _stageTransCurtain.style.display = DisplayStyle.Flex;
+        }
+
         private void SubscribeEvents()
         {
+            RemakeArenaController.OnBossEntranceBannerRequested += HandleBossEntranceBanner;
             if (GameplayEngine.Instance != null)
             {
                 GameplayEngine.Instance.OnStatsChanged += MarkHudDirty;
@@ -561,6 +956,9 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnBossFirstClearChoiceRequested += HandleBossFirstClearChoiceRequested;
                 GameplayEngine.Instance.OnOreCavernWave2DecisionRequested += HandleOreWave2DecisionRequested;
                 GameplayEngine.Instance.OnTutorialEmbryoCollected += HandleTutorialEmbryoCollected;
+                GameplayEngine.Instance.OnItemAcquired += HandleItemAcquired;
+                GameplayEngine.Instance.OnStagePacingUpdated += HandleStagePacingUpdated;
+                GameplayEngine.Instance.OnStageRunSummaryReady += HandleStageRunSummaryReady;
             }
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated += RefreshFpsHud;
@@ -576,6 +974,7 @@ namespace KhiVanChiTu.Remake
 
         private void UnsubscribeEvents()
         {
+            RemakeArenaController.OnBossEntranceBannerRequested -= HandleBossEntranceBanner;
             if (GameplayEngine.Instance != null)
             {
                 GameplayEngine.Instance.OnStatsChanged -= MarkHudDirty;
@@ -595,6 +994,9 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnBossFirstClearChoiceRequested -= HandleBossFirstClearChoiceRequested;
                 GameplayEngine.Instance.OnOreCavernWave2DecisionRequested -= HandleOreWave2DecisionRequested;
                 GameplayEngine.Instance.OnTutorialEmbryoCollected -= HandleTutorialEmbryoCollected;
+                GameplayEngine.Instance.OnItemAcquired -= HandleItemAcquired;
+                GameplayEngine.Instance.OnStagePacingUpdated -= HandleStagePacingUpdated;
+                GameplayEngine.Instance.OnStageRunSummaryReady -= HandleStageRunSummaryReady;
             }
             if (BootOverlayController.Instance != null)
             {
@@ -619,6 +1021,53 @@ namespace KhiVanChiTu.Remake
             _hudDirty = true;
             if (_activeDrawer == DrawerKind.Stages || _activeDrawer == DrawerKind.ImmortalGate)
                 _drawerDirty = true;
+
+            string newKey = BuildCurrentStageTransitionKey();
+            if (!string.IsNullOrEmpty(newKey) && !string.IsNullOrEmpty(_lastKnownStageKey) && newKey != _lastKnownStageKey)
+            {
+                _lastKnownStageKey = newKey;
+                var eng = GameplayEngine.Instance;
+                var save = SaveService.Current;
+                if (eng != null && save != null)
+                {
+                    if (eng.ActiveArenaMode == RemakeArenaMode.DemonTower)
+                    {
+                        bool bossFloor = eng.ActiveChallengeFloor % 5 == 0;
+                        string tag = "LÊN TẦNG MỚI";
+                        string title = $"Vạn Yêu Tháp · Tầng {eng.ActiveChallengeFloor}";
+                        string sub = bossFloor
+                            ? "Tầng Thủ Lĩnh Tháp · 50 Hộ Vệ + Yêu Vương!"
+                            : "Đàn Yêu Thú 60–100 con · Dọn sạch để thăng tầng!";
+                        TriggerStageTransitionCurtain(tag, title, sub);
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, $"Đã tiến lên {title}!", RemakeNotifyZone.GrandTop);
+                    }
+                    else if (eng.ActiveArenaMode == RemakeArenaMode.SecretRealm)
+                    {
+                        string tag = "BÍ CẢNH TIÊN MÔN";
+                        string title = $"Bí Cảnh · Bậc {eng.ActiveChallengeFloor}";
+                        string sub = "3 Đợt Yêu Thú (66 Yêu Quái) · Thu thập bảo vật hiếm!";
+                        TriggerStageTransitionCurtain(tag, title, sub);
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, $"Bước vào {title}!", RemakeNotifyZone.GrandTop);
+                    }
+                    else
+                    {
+                        var spec = eng.GetCurrentStageSpec();
+                        string actName = save.activeAct == 1 ? "Hoang Mạc Nắng Vàng" : save.activeAct == 2 ? "Tiên Sơn Bạch Ngọc" : "Đồng Cỏ Thanh Vân";
+                        string atmos = MeadowEnvironmentController.Instance != null ? MeadowEnvironmentController.Instance.ActiveAtmosphereLabel : "Linh Khí Thanh Quang";
+                        string tag = spec.isBossStage ? "TIẾN VÀO ẢI THỦ LĨNH" : "CHUYỂN ẢI MỚI";
+                        string title = $"Ải {spec.stageCode} · {actName}";
+                        string sub = spec.isBossStage
+                            ? $"Khí hậu: {atmos} · 50 Hộ Vệ + Thủ Lĩnh Trấn Ải!"
+                            : $"Khí hậu: {atmos} · 3 Đợt Đàn Yêu Thú (66 Yêu Quái)";
+                        TriggerStageTransitionCurtain(tag, title, sub);
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, $"Chuyển sang {title} ({atmos})!", RemakeNotifyZone.GrandTop);
+                    }
+                }
+            }
+            else if (!string.IsNullOrEmpty(newKey))
+            {
+                _lastKnownStageKey = newKey;
+            }
         }
 
         private void HandleGraphicsChanged()
@@ -637,12 +1086,88 @@ namespace KhiVanChiTu.Remake
 
         private void HandleOnlineUpdated()
         {
-            if (_chatTickerLabel != null && RemakeOnlineService.Instance != null)
-                _chatTickerLabel.text = RemakeOnlineService.Instance.LatestChatTicker;
             _badgeCheckCooldown = 0f;
             _hudDirty = true;
             if (_activeDrawer == DrawerKind.Leaderboard || _activeDrawer == DrawerKind.Friends || _activeDrawer == DrawerKind.WorldChat)
                 _drawerDirty = true;
+        }
+
+        public void ShowStageRunSummaryForQa(RemakeStageRunSummaryPayload payload) => HandleStageRunSummaryReady(payload);
+
+        private void HandleStageRunSummaryReady(RemakeStageRunSummaryPayload payload)
+        {
+            if (payload == null || _runSummaryOverlay == null || _isMiniMode) return;
+            if (_summaryTitle != null)
+            {
+                _summaryTitle.text = payload.isVictory ? "VƯỢT TẦNG THÀNH CÔNG!" : "THẤT BẠI · TRỌNG THƯƠNG!";
+                _summaryTitle.style.color = payload.isVictory
+                    ? new Color(0.09f, 0.42f, 0.31f)
+                    : new Color(0.76f, 0.16f, 0.12f);
+            }
+            if (_runSummaryCard != null)
+            {
+                Color bCol = payload.isVictory ? new Color(0.78f, 0.57f, 0.13f) : new Color(0.84f, 0.24f, 0.18f);
+                _runSummaryCard.style.borderTopColor = bCol;
+                _runSummaryCard.style.borderRightColor = bCol;
+                _runSummaryCard.style.borderBottomColor = bCol;
+                _runSummaryCard.style.borderLeftColor = bCol;
+            }
+            if (_summaryStageTime != null)
+                _summaryStageTime.text = $"Ải {payload.stageCode} · Sinh tồn: {GameplayEngine.FormatCountdownMmSs(payload.survivedSeconds)} / {GameplayEngine.FormatCountdownMmSs(payload.targetSeconds)}";
+            if (_summaryOutcome != null)
+                _summaryOutcome.text = payload.outcomeSubtitle ?? "";
+            if (_summaryKills != null)
+                _summaryKills.text = payload.kills.ToString("N0");
+            if (_summaryElites != null)
+                _summaryElites.text = $"Tinh Anh: {payload.elitesKilled}";
+            if (_summaryLt != null)
+                _summaryLt.text = "+" + CultivationTable.FormatNumber(payload.linhThachGained);
+            if (_summaryTuVi != null)
+                _summaryTuVi.text = "+" + CultivationTable.FormatNumber(payload.tuViGained);
+
+            _summaryBtnBaseLabel = string.IsNullOrEmpty(payload.nextActionLabel) ? "Tiếp Tục" : payload.nextActionLabel;
+            _runSummaryAutoCloseTimer = 6.0f;
+            if (_btnSummaryContinue != null)
+                _btnSummaryContinue.text = $"{_summaryBtnBaseLabel} (6s)";
+            _runSummaryOverlay.style.display = DisplayStyle.Flex;
+        }
+
+        private void DismissStageRunSummary()
+        {
+            _runSummaryAutoCloseTimer = 0f;
+            if (_runSummaryOverlay != null)
+                _runSummaryOverlay.style.display = DisplayStyle.None;
+        }
+
+        private void UpdateSurvivalTimerAndRunSummary(float dt)
+        {
+            if (_runSummaryAutoCloseTimer > 0f && _runSummaryOverlay != null && _runSummaryOverlay.style.display == DisplayStyle.Flex)
+            {
+                _runSummaryAutoCloseTimer -= dt;
+                if (_runSummaryAutoCloseTimer <= 0f)
+                {
+                    DismissStageRunSummary();
+                }
+                else if (_btnSummaryContinue != null)
+                {
+                    _btnSummaryContinue.text = $"{_summaryBtnBaseLabel} ({Mathf.CeilToInt(_runSummaryAutoCloseTimer)}s)";
+                }
+            }
+
+            var engine = GameplayEngine.Instance;
+            if (engine != null && engine.IsTimedSurvivalStageActive && _hudStageLabel != null)
+            {
+                int secLeft = Mathf.Max(0, Mathf.CeilToInt(engine.StageSurvivalRemainingSec));
+                int kills = engine.StageRunKills;
+                if (secLeft != _lastSurvivalDisplayedSec || kills != _lastSurvivalDisplayedKills)
+                {
+                    _lastSurvivalDisplayedSec = secLeft;
+                    _lastSurvivalDisplayedKills = kills;
+                    var stage = engine.GetCurrentStageSpec();
+                    string diffName = ActStageDatabaseSO.GetDifficultyLabel(stage.difficulty);
+                    _hudStageLabel.text = $"{diffName} · {stage.stageCode} · {GameplayEngine.FormatCountdownMmSs(secLeft)} · Diệt {kills}";
+                }
+            }
         }
 
         private void HandleBreakthroughOrMergeRefresh(bool success, string _)
@@ -744,8 +1269,20 @@ namespace KhiVanChiTu.Remake
             SetBadgeVisible(_badgeCompanion, _cachedBadges.Companion);
             SetBadgeVisible(_badgeFriends, _cachedBadges.Friends);
             SetBadgeVisible(_badgeImmortalGate, _cachedBadges.ImmortalGate);
+            var save = SaveService.Current;
+            bool legacyReady = save != null && save.legacyTokens >= 2;
+            bool invOverflow = save != null && save.overflowItemInbox != null && save.overflowItemInbox.Count > 0;
+            SetBadgeVisible(_badgeLegacy, legacyReady);
+            SetBadgeVisible(_badgeInventory, invOverflow);
             SetBadgeVisible(_badgeUtilityCluster, false);
-            SetCountBadge(_badgeClusterBagua, _cachedBadges.BaguaCount);
+
+            int powerCount = (_cachedBadges.SwordPath ? 1 : 0) + (_cachedBadges.DaoVan ? 1 : 0) + (_cachedBadges.Alchemy ? 1 : 0) +
+                             (_cachedBadges.Equipment ? 1 : 0) + (_cachedBadges.Formation ? 1 : 0) + (_cachedBadges.Skills ? 1 : 0) +
+                             (_cachedBadges.Companion ? 1 : 0) + (invOverflow ? 1 : 0);
+            int worldCount = (_cachedBadges.Diary ? 1 : 0) + (_cachedBadges.Codex ? 1 : 0) + (_cachedBadges.Friends ? 1 : 0) +
+                             (_cachedBadges.ImmortalGate ? 1 : 0) + (legacyReady ? 1 : 0);
+            SetCountBadge(_badgeClusterBagua, powerCount);
+            SetCountBadge(_badgeClusterWorld, worldCount);
         }
 
         private void ShowDrawerInlineToast(
@@ -852,6 +1389,10 @@ namespace KhiVanChiTu.Remake
                             (1f - evt.position.y / Mathf.Max(1f, uiDocument.rootVisualElement.resolvedStyle.height)) * Screen.height);
                         RemakeArenaController.Instance?.TrySelectMonsterAtScreenPoint(screenPt);
                     }
+                    else if (evt.button == 0 && !PlatformWebBridge.IsTouchPlatform())
+                    {
+                        RemakePlayerActionController.Instance?.TriggerManualSlash();
+                    }
                 }
             });
 
@@ -887,8 +1428,9 @@ namespace KhiVanChiTu.Remake
             bool allowDrag = rear && _activeDrawer == DrawerKind.None;
             if (!allowDrag && _isDraggingCamera)
                 EndCameraDrag();
+            bool allowSurface = _activeDrawer == DrawerKind.None && (rear || !PlatformWebBridge.IsTouchPlatform());
             if (_cameraDragSurface != null)
-                _cameraDragSurface.pickingMode = allowDrag ? PickingMode.Position : PickingMode.Ignore;
+                _cameraDragSurface.pickingMode = allowSurface ? PickingMode.Position : PickingMode.Ignore;
         }
 
         private static void ApplyCameraButtonState(Button button, bool rear, string tooltip)
@@ -902,6 +1444,15 @@ namespace KhiVanChiTu.Remake
         {
             RemakeAudioService.Instance?.PlayClick();
             _cultivationExpanded = !_cultivationExpanded;
+            if (_cultivationExpanded) _worldExpanded = false; // Mutually exclusive so Left & Right Docks never overlap!
+            ApplyClusterVisibility();
+        }
+
+        private void ToggleWorldCluster()
+        {
+            RemakeAudioService.Instance?.PlayClick();
+            _worldExpanded = !_worldExpanded;
+            if (_worldExpanded) _cultivationExpanded = false;
             ApplyClusterVisibility();
         }
 
@@ -909,6 +1460,8 @@ namespace KhiVanChiTu.Remake
         {
             if (_clusterCultivationDrawer != null)
                 _clusterCultivationDrawer.style.display = _cultivationExpanded ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_clusterWorldDrawer != null)
+                _clusterWorldDrawer.style.display = _worldExpanded ? DisplayStyle.Flex : DisplayStyle.None;
             SetBadgeVisible(_badgeUtilityCluster, false);
         }
 
@@ -919,12 +1472,13 @@ namespace KhiVanChiTu.Remake
             // Auto-complete progressive feature unlock tutorial when player visits the newly unlocked feature!
             CompleteFeatureTutorialForDrawer(kind);
             bool isDesktop = uiDocument != null && uiDocument.rootVisualElement != null && uiDocument.rootVisualElement.ClassListContains("desktop-wide");
-            if (_cultivationExpanded && !isDesktop)
+            if ((_cultivationExpanded || _worldExpanded) && !isDesktop)
             {
                 _cultivationExpanded = false;
+                _worldExpanded = false;
                 ApplyClusterVisibility();
             }
-            bool useWide = kind == DrawerKind.Diary || kind == DrawerKind.Stages || kind == DrawerKind.Codex || kind == DrawerKind.CharacterDetail;
+            bool useWide = kind == DrawerKind.Diary || kind == DrawerKind.Stages || kind == DrawerKind.Codex || kind == DrawerKind.CharacterDetail || kind == DrawerKind.LegacyEvent || kind == DrawerKind.Inventory;
             _modalSheet?.EnableInClassList("drawer-sheet-wide", useWide);
             HideDrawerInlineToast();
             if (_modalBackdrop != null) _modalBackdrop.style.display = DisplayStyle.Flex;
@@ -1099,7 +1653,7 @@ namespace KhiVanChiTu.Remake
                     string diffName = ActStageDatabaseSO.GetDifficultyLabel(stage.difficulty);
                     _hudStageLabel.text = stage.isBossStage
                         ? $"{diffName} · {stage.stageCode} · {waveTxt} (Boss)"
-                        : $"{diffName} · {stage.stageCode} · {waveTxt} ({engine.WaveEnemiesRemaining})";
+                        : $"{diffName} · {stage.stageCode} · {GameplayEngine.FormatCountdownMmSs(engine.StageSurvivalRemainingSec)} · Diệt {engine.StageRunKills}";
                 }
             }
             if (_btnChallengeBoss != null)
@@ -1126,12 +1680,40 @@ namespace KhiVanChiTu.Remake
             bool equipOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.EquipmentLoot, save.realmIndex, save.subStage);
             bool formOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Formation1, save.realmIndex, save.subStage);
             bool skillOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SkillLoiPhat, save.realmIndex, save.subStage);
+            bool rideFeatureOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SwordRiding, save.realmIndex, save.subStage);
 
             _btnNavDaoVan?.EnableInClassList("locked", !daoVanOpen);
             _btnNavAlchemy?.EnableInClassList("locked", !alchemyOpen);
             _btnNavEquipment?.EnableInClassList("locked", !equipOpen);
             _btnNavFormation?.EnableInClassList("locked", !formOpen);
             _btnNavSkills?.EnableInClassList("locked", !skillOpen);
+            _btnNavSwordRiding?.EnableInClassList("locked", !rideFeatureOpen);
+            SetBadgeVisible(_badgeSwordRiding, rideFeatureOpen && !save.swordRidingUnlocked);
+
+            // V5 Compact Overflow Storage Square (Bottom-Left, ONLY shown when main bag is full!)
+            int overflowCount = save.overflowItemInbox != null ? save.overflowItemInbox.Count : 0;
+            if (_btnOverflowStorage != null)
+            {
+                _btnOverflowStorage.style.display = overflowCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                if (_lblOverflowStorageCount != null)
+                    _lblOverflowStorageCount.text = overflowCount > 99 ? "99+" : overflowCount.ToString();
+            }
+
+            // V5 Sword Riding Quick Action Button (visible once unlocked at Truc Co!)
+            if (_wrapActionRide != null)
+            {
+                bool showRideBtn = save.swordRidingUnlocked && save.swordRidingLevel > 0;
+                _wrapActionRide.style.display = showRideBtn ? DisplayStyle.Flex : DisplayStyle.None;
+                if (showRideBtn && _btnActionRide != null)
+                {
+                    bool active = save.swordRidingActive;
+                    _btnActionRide.EnableInClassList("active", active);
+                    _btnActionRide.style.backgroundColor = active
+                        ? new Color(0.76f, 0.96f, 0.87f, 0.96f)
+                        : new Color(0.91f, 0.98f, 0.94f, 0.90f);
+                    if (_lblActionRide != null) _lblActionRide.text = active ? "Bay" : "Ngự";
+                }
+            }
 
             for (int s = 0; s < 4; s++)
             {
@@ -1294,6 +1876,12 @@ namespace KhiVanChiTu.Remake
                     break;
                 case RemakeRevealDestination.CharacterDetail:
                     OpenDrawer(DrawerKind.CharacterDetail);
+                    break;
+                case RemakeRevealDestination.LegacyEvent:
+                    OpenDrawer(DrawerKind.LegacyEvent);
+                    break;
+                case RemakeRevealDestination.Inventory:
+                    OpenDrawer(DrawerKind.Inventory);
                     break;
             }
         }
@@ -1783,6 +2371,22 @@ namespace KhiVanChiTu.Remake
                         }
                     });
                     break;
+                case DrawerKind.LegacyEvent:
+                    _modalTitle.text = "Sự Kiện Truyền Thừa · Mùa 1";
+                    RemakeDrawerViews.BuildLegacyEvent(_modalBody);
+                    break;
+                case DrawerKind.Inventory:
+                    _modalTitle.text = "Kho Đồ Trữ Vật (10 Trang · 200 Ô)";
+                    RemakeDrawerViews.BuildInventory(_modalBody, () => OpenDrawer(DrawerKind.LinhThachGuide));
+                    break;
+                case DrawerKind.LinhThachGuide:
+                    _modalTitle.text = "Cẩm Nang Linh Thạch";
+                    RemakeDrawerViews.BuildLinhThachGuide(_modalBody);
+                    break;
+                case DrawerKind.SwordRiding:
+                    _modalTitle.text = "Ngự Kiếm Thuật · Trúc Cơ Khai Mở";
+                    RemakeDrawerViews.BuildSwordRiding(_modalBody);
+                    break;
             }
         }
 
@@ -1934,11 +2538,12 @@ namespace KhiVanChiTu.Remake
                 (RemakeFeatureId.SkillLoiPhat,  1, "btn-nav-skills",          "Kỹ Năng đã mở! Mở Cụm Tu Luyện",      "Mở Kỹ Năng để nâng cấp & bật Tự Động!"),
                 (RemakeFeatureId.Alchemy,       1, "btn-nav-alchemy",         "Luyện Đan đã mở! Mở Cụm Tu Luyện",    "Mở Luyện Đan để luyện Đan Đột Phá!"),
                 (RemakeFeatureId.EquipmentLoot, 1, "btn-nav-equipment",       "Trang Bị đã mở! Mở Cụm Tu Luyện",     "Mở Trang Bị để mặc & cường hóa bảo giáp!"),
-                (RemakeFeatureId.Formation1,    1, "btn-nav-formation",       "Trận Pháp đã mở! Mở Cụm Tu Luyện",    "Mở Trận Pháp để khai mở Lục Đại Trận!"),
-                (RemakeFeatureId.ImmortalTower, 3, "btn-immortal-gate-quick", "Mở Tiện Ích để vào Vạn Yêu Tháp!",    "Vạn Yêu Tháp đã mở! Chạm Tiên Môn để leo tháp!"),
-                (RemakeFeatureId.Companions,    1, "btn-nav-companion",       "Linh Thú đã mở! Mở Cụm Bát Quái",     "Mở Linh Thú để thu phục đồng hành hộ đạo!"),
-                (RemakeFeatureId.SecretRealm,   3, "btn-immortal-gate-quick", "Mở Tiện Ích để vào Bí Cảnh!",         "Bí Cảnh đã mở! Vào Tiên Môn càn quét nguyên liệu!"),
-                (RemakeFeatureId.PvpArena,      3, "btn-immortal-gate-quick", "Mở Tiện Ích để vào Luận Kiếm Đài!",   "Luận Kiếm Đài đã mở! Vào Tiên Môn tỷ thí!")
+                (RemakeFeatureId.Formation1,    1, "btn-nav-formation",     "Trận Pháp đã mở! Mở Cụm Tu Luyện",    "Mở Trận Pháp để khai mở Lục Đại Trận!"),
+                (RemakeFeatureId.SwordRiding,   1, "btn-nav-swordriding",   "Ngự Kiếm đã mở ở Trúc Cơ! Mở Tu Luyện", "Chạm Ngự Kiếm để Ngưng Kiếm Ấn cưỡi Cự Kiếm 3D!"),
+                (RemakeFeatureId.ImmortalTower, 2, "btn-nav-immortalgate",  "Vạn Yêu Tháp đã mở! Mở Cụm Thế Giới", "Chạm Tiên Môn để leo Vạn Yêu Tháp!"),
+                (RemakeFeatureId.Companions,    1, "btn-nav-companion",     "Linh Thú đã mở! Mở Cụm Bát Quái",     "Mở Linh Thú để ấp Trứng Linh Thú Huyền Thoại!"),
+                (RemakeFeatureId.SecretRealm,   2, "btn-nav-immortalgate",  "Bí Cảnh đã mở! Mở Cụm Thế Giới",      "Chạm Tiên Môn để vào Bí Cảnh!"),
+                (RemakeFeatureId.PvpArena,      2, "btn-nav-immortalgate",  "Luận Kiếm Đài đã mở! Mở Cụm Thế Giới", "Chạm Tiên Môn để tỷ thí Luận Kiếm Đài!")
             };
 
             for (int i = 0; i < steps.Length; i++)
@@ -2125,24 +2730,7 @@ namespace KhiVanChiTu.Remake
             bool companion = false;
             if (CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Companions, save.realmIndex, save.subStage))
             {
-                if (save.unlockedCompanionsMask != 0 && save.activeCompanionId == 0)
-                {
-                    companion = true;
-                }
-                else
-                {
-                    for (int id = 1; id <= 4; id++)
-                    {
-                        if ((save.unlockedCompanionsMask & (1 << id)) != 0) continue;
-                        var spec = CultivationTable.GetCompanionSpec((RemakeCompanionId)id);
-                        double cost = System.Math.Round(1200 * System.Math.Pow(3.2, id - 1));
-                        if (save.realmIndex >= spec.reqRealmIndex && save.linhThach >= cost)
-                        {
-                            companion = true;
-                            break;
-                        }
-                    }
-                }
+                companion = (save.unlockedCompanionsMask != 0 && save.activeCompanionId == 0) || save.companionEggCount > 0;
             }
 
             bool friends = false;

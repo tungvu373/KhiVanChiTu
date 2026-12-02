@@ -42,6 +42,23 @@ namespace KhiVanChiTu.Remake
             _reusedIndexed = false;
         }
 
+        /// <summary>
+        /// Releases strong static references to large scene-specific backgrounds (1024px) before
+        /// Resources.UnloadUnusedAssets() so iOS Safari WebGL does not accumulate VRAM across scene switches.
+        /// </summary>
+        public static void ReleaseSceneBackgrounds()
+        {
+            if (_texCache.Count == 0) return;
+            var toRemove = new List<string>();
+            foreach (var kv in _texCache)
+            {
+                if (kv.Key != null && kv.Key.StartsWith("Backgrounds/", System.StringComparison.OrdinalIgnoreCase))
+                    toRemove.Add(kv.Key);
+            }
+            for (int i = 0; i < toRemove.Count; i++)
+                _texCache.Remove(toRemove[i]);
+        }
+
         public static Texture2D LoadCodexTexture(string relativeKeyWithoutExt)
         {
             if (string.IsNullOrEmpty(relativeKeyWithoutExt)) return null;

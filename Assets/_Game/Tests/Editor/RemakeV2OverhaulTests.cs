@@ -379,8 +379,10 @@ namespace KhiVanChiTu.Remake.Tests
                 save.highestUnlockedLinearStage = 0;
                 save.stageWaveKills = 0;
 
-                // 1. Clearing 10 kills on 1-1 without dying auto-advances to 1-2!
-                for (int i = 0; i < 10; i++)
+                // 1. Clearing full horde quota on 1-1 without dying auto-advances to 1-2!
+                int reqKills = engine.GetCurrentStageSpec().killsToClearWave;
+                Assert.GreaterOrEqual(reqKills, 50, "Horde stages must require 50-100 kills");
+                for (int i = 0; i < reqKills; i++)
                     engine.OnMonsterKilled(null, false, null);
                 Assert.That(save.activeStage, Is.EqualTo(2), "Clearing 1-1 without death must auto-advance to 1-2");
                 Assert.GreaterOrEqual(save.highestUnlockedLinearStage, 1);
@@ -588,33 +590,33 @@ namespace KhiVanChiTu.Remake.Tests
         [Test]
         public void WavePlans_And_ChallengeSceneRoutingMatchDesign()
         {
-            // Campaign normal stage: 3 waves (3+3+4 = 10 kills matching 30-day economy)
+            // Campaign normal stage: 2 dense pure-species horde waves (68+72 = 140 enemies @ 1 GPU draw call!)
             GameplayEngine.GetWavePlan(RemakeArenaMode.Campaign, false, 1, out int wCamp, out int[] cCamp, out bool bCamp);
-            Assert.That(wCamp, Is.EqualTo(3));
-            Assert.That(cCamp, Is.EqualTo(new[] { 3, 3, 4 }));
+            Assert.That(wCamp, Is.EqualTo(2));
+            Assert.That(cCamp, Is.EqualTo(new[] { 68, 72 }));
             Assert.IsFalse(bCamp);
 
-            // Campaign Boss stage X-10: 2 waves (3 guards -> 1 Boss)
+            // Campaign Boss stage X-10: 2 waves (80 pure vanguard horde -> 1 Boss)
             GameplayEngine.GetWavePlan(RemakeArenaMode.Campaign, true, 1, out int wBoss, out int[] cBoss, out bool bBoss);
             Assert.That(wBoss, Is.EqualTo(2));
-            Assert.That(cBoss, Is.EqualTo(new[] { 3, 1 }));
+            Assert.That(cBoss, Is.EqualTo(new[] { 80, 1 }));
             Assert.IsTrue(bBoss);
 
-            // Demon Tower normal vs floor-5 Boss
+            // Demon Tower normal (128-180 pure horde) vs floor-5 Boss (75 guards + 1 Boss)
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 3, out int wTNorm, out int[] cTNorm, out bool bTNorm);
             Assert.That(wTNorm, Is.EqualTo(2));
-            Assert.That(cTNorm, Is.EqualTo(new[] { 4, 5 }));
+            Assert.GreaterOrEqual(cTNorm[0] + cTNorm[1], 128);
             Assert.IsFalse(bTNorm);
 
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 5, out int wTBoss, out int[] cTBoss, out bool bTBoss);
             Assert.That(wTBoss, Is.EqualTo(2));
-            Assert.That(cTBoss, Is.EqualTo(new[] { 3, 1 }));
+            Assert.That(cTBoss, Is.EqualTo(new[] { 75, 1 }));
             Assert.IsTrue(bTBoss);
 
-            // Secret Realm: 3 waves (4+5+4 = 13 enemies)
+            // Secret Realm: 2 waves (64+68 = 132 pure horde enemies)
             GameplayEngine.GetWavePlan(RemakeArenaMode.SecretRealm, false, 1, out int wSr, out int[] cSr, out bool bSr);
-            Assert.That(wSr, Is.EqualTo(3));
-            Assert.That(cSr, Is.EqualTo(new[] { 4, 5, 4 }));
+            Assert.That(wSr, Is.EqualTo(2));
+            Assert.That(cSr, Is.EqualTo(new[] { 64, 68 }));
             Assert.IsFalse(bSr);
 
             // Dedicated scene mapping for 3 Secret Realms + Demon Tower
@@ -747,17 +749,17 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.Greater(defaultPos.y, 2.0f, "Default rear camera must stay well above ground");
             Assert.Greater(Vector3.Dot(defaultRot * Vector3.forward, facing), 0.85f, "Rear camera must look forward past character's back");
 
-            // 2. Extreme horizontal drag (+/- 500 deg) must stay strictly behind shoulder plane (never look at front face!)
-            foreach (float extremeYaw in new[] { -500f, -180f, 180f, 500f })
+            // 2. GAM202-style FREE 360-degree horizontal orbit wraps smoothly across full circle while maintaining orbit distance
+            foreach (float yaw in new[] { -180f, -90f, 90f, 180f, 360f })
             {
                 MeadowEnvironmentController.ComputeRearCameraPose(
-                    player, facing, extremeYaw, MeadowEnvironmentController.DefaultRearPitchDeg,
+                    player, facing, yaw, MeadowEnvironmentController.DefaultRearPitchDeg,
                     MeadowEnvironmentController.DefaultRearDistance,
-                    out Vector3 sidePos, out _);
+                    out Vector3 orbitPos, out _);
 
-                Vector3 camToPlayerFlat = Vector3.ProjectOnPlane(player - sidePos, Vector3.up).normalized;
-                Assert.Greater(Vector3.Dot(camToPlayerFlat, facing), 0.45f,
-                    $"Extreme yaw {extremeYaw} must never orbit in front of the character's face");
+                float horizDist = Vector3.ProjectOnPlane(orbitPos - player, Vector3.up).magnitude;
+                Assert.Greater(horizDist, 3.0f, $"Free 360 orbit at yaw {yaw} must keep safe follow distance");
+                Assert.GreaterOrEqual(orbitPos.y, player.y + MeadowEnvironmentController.MinRearCameraHeightAbovePlayer - 0.001f);
             }
 
             // 3. Extreme downward / upward pitch drag must NEVER dip below ground or look up from underneath!
@@ -777,11 +779,11 @@ namespace KhiVanChiTu.Remake.Tests
         [Test]
         public void V3Economy_MonotonicTuViAndLinhThachAcross120Stages_AndFastOnboarding()
         {
-            // Fast Luyen Khi T1-T3 onboarding while keeping total 36k & T10 = 19%
+            // Hardcore x100 curve: Base Luyen Khi = 3,600,000, T1 = 14,400 (0.004), T10 = 19% (684,000)
             double t1 = CultivationTable.GetRequiredTuVi(0, 1);
             double t10 = CultivationTable.GetRequiredTuVi(0, 10);
-            Assert.LessOrEqual(t1, 700.0, "Luyen Khi T1 should be fast (~5 min to T4)");
-            Assert.That(t10, Is.EqualTo(Math.Round(36000.0 * 0.19)).Within(1.0));
+            Assert.That(t1, Is.EqualTo(Math.Round(3600000.0 * 0.004)).Within(1.0));
+            Assert.That(t10, Is.EqualTo(Math.Round(3600000.0 * 0.19)).Within(1.0));
 
             double prevNormalTuVi = 0;
             double prevNormalLt = 0;
@@ -888,9 +890,12 @@ namespace KhiVanChiTu.Remake.Tests
                 Assert.IsTrue(engine.TryClaimCodexMilestone(0));
                 Assert.Greater(save.coDuyen, cdBefore);
 
-                // 3. Companion unlock & switch
-                Assert.IsTrue(engine.TryUnlockOrSelectCompanion(RemakeCompanionId.AzureCrane));
-                Assert.That(save.activeCompanionId, Is.EqualTo((int)RemakeCompanionId.AzureCrane));
+                // 3. Companion ultra-rare launch rule: cannot buy with LT; must hatch from Companion Egg!
+                Assert.IsFalse(engine.TryUnlockOrSelectCompanion(RemakeCompanionId.AzureCrane), "Unowned companions cannot be bought cheaply with Linh Thach");
+                save.companionEggCount = 1;
+                Assert.IsTrue(engine.TryHatchCompanionEgg(), "Hatching Legendary Companion Egg must unlock a companion");
+                Assert.Greater(save.unlockedCompanionsMask, 0);
+                Assert.Greater(save.activeCompanionId, 0);
 
                 // 4. Auto-Climb Demon Tower toggle
                 engine.SetAutoClimbDemonTower(true);
@@ -1141,6 +1146,7 @@ namespace KhiVanChiTu.Remake.Tests
                 save.demonTowerHighestFloor = 3;
                 save.lastTowerSalaryDayUtc = 0;
                 save.secretRealmDailyRemaining = 3;
+                save.companionEggCount = 1; // Ultra-rare Companion Egg triggers Companion badge!
 
                 var richSnap = InGameHudController.ComputeSmartBadges(save, engine, null);
                 Assert.IsTrue(richSnap.Alchemy);
@@ -1415,10 +1421,10 @@ namespace KhiVanChiTu.Remake.Tests
                 float manualLv2Chance = engine.ComputeFifaSwordMergeChance(2, new[] { 2 }, false, out _, out _);
                 Assert.That(manualLv2Chance, Is.EqualTo(CultivationTable.SwordMergeBaseRate[1]).Within(0.0001f));
 
-                // Pity step parity for 1 same-level fodder
+                // Sword Pity (Chuc Phuc) is completely removed (strictly 0.0f)
                 float pity1 = GameplayEngine.ComputeSwordMergePityGain(2, 1);
-                Assert.Greater(pity1, 0f);
-                Assert.That(GameplayEngine.ComputeSwordMergePityGain(2, 2), Is.GreaterThan(pity1));
+                Assert.That(pity1, Is.EqualTo(0f));
+                Assert.That(GameplayEngine.ComputeSwordMergePityGain(2, 5), Is.EqualTo(0f));
             }
             finally
             {
@@ -1532,14 +1538,13 @@ namespace KhiVanChiTu.Remake.Tests
                 Assert.IsTrue(engine.TryEnhanceEquipSlot((int)RemakeEquipSlot.Crown));
                 Assert.IsTrue(reveals.Exists(r => r.category == RemakeRevealCategory.EquipmentEnhance && r.destination == RemakeRevealDestination.Equipment));
 
-                // 4. Quick merge emits single batch reveal
+                // 4. Quick merge emits single batch reveal (even without Pity!)
                 save.equippedSwordLevels.Clear();
                 save.equippedSwordLevels.Add(1);
                 save.swordInventoryLevels.Clear();
-                save.swordInventoryLevels.Add(1);
-                save.swordPityByLevel[0] = 0.25f;
+                save.swordInventoryLevels.AddRange(new[] { 1, 1, 1 });
                 int beforeCount = reveals.Count;
-                Assert.GreaterOrEqual(engine.TryQuickMergeSwords(2), 1);
+                engine.TryQuickMergeSwords(2);
                 Assert.That(reveals.Count, Is.EqualTo(beforeCount + 1), "Quick merge must emit exactly 1 batch reveal");
                 Assert.That(reveals[reveals.Count - 1].category, Is.EqualTo(RemakeRevealCategory.SwordQuickMergeBatch));
             }
@@ -1578,6 +1583,733 @@ namespace KhiVanChiTu.Remake.Tests
                 // Second settle call must be a no-op (single settlement guarantee)
                 engine.CompleteSecretRealmForTest(true);
                 Assert.That(save.herbsByTier[0], Is.EqualTo(herbsAfterFirst), "Secret Realm must settle rewards strictly once per run");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void DaoNameValidator_AndChatSanitizer_EnforceAllRulesAndVietnameseProfanity()
+        {
+            // 1. DaoName length, digits, repeated runs, reserved prefixes, profanity, valid Vietnamese
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("Ab", out _, out _), "Under 3 chars must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("Tên Quá Dài Hơn Mười Sáu Ký Tự", out _, out _), "Over 16 chars must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("123456", out _, out _), "All digits must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("aaaaab", out _, out _), "4+ repeated chars must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("AdminPro", out _, out _), "Reserved Admin name must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("Thiên Đạo", out _, out _), "Reserved Thien Dao name must fail");
+            Assert.IsFalse(RemakeTextSanitizer.ValidateDaoName("Kiếm dm123", out _, out _), "Profane DaoName must fail");
+            Assert.IsTrue(RemakeTextSanitizer.ValidateDaoName("  Thanh   Vân Tử ", out string clean, out _), "Valid Vietnamese DaoName must pass");
+            Assert.That(clean, Is.EqualTo("Thanh Vân Tử"));
+            Assert.That(RemakeTextSanitizer.NormalizeCanonicalNameKey("Thanh Vân Tử"), Is.EqualTo("thanhvantu"));
+
+            // Random generator always produces valid 3..16 char DaoNames
+            for (int i = 0; i < 6; i++)
+            {
+                string rnd = RemakeTextSanitizer.GenerateRandomDaoName(i % 2 == 0 ? RemakeCharacterGender.Female : RemakeCharacterGender.Male);
+                Assert.IsTrue(RemakeTextSanitizer.ValidateDaoName(rnd, out _, out string err), $"Generated name '{rnd}' failed: {err}");
+            }
+
+            // 2. Two-layer Vietnamese profanity filter (diacritics, ASCII, abbreviations, spaced/dot bypass, spam)
+            Assert.IsTrue(RemakeTextSanitizer.SanitizeChatMessage("Xin chào các đạo hữu đồng cỏ!", out string cleanChat, out bool blockedClean, out _));
+            Assert.IsFalse(blockedClean);
+            Assert.That(cleanChat, Is.EqualTo("Xin chào các đạo hữu đồng cỏ!"));
+
+            Assert.IsTrue(RemakeTextSanitizer.SanitizeChatMessage("Đánh boss vcl quá trời ơi", out string masked1, out bool b1, out _));
+            Assert.IsFalse(b1);
+            Assert.IsTrue(masked1.Contains("***"), $"Expected profanity token masked: {masked1}");
+            Assert.IsFalse(masked1.Contains("vcl"));
+
+            Assert.IsTrue(RemakeTextSanitizer.SanitizeChatMessage("Trời ơi d.m con boss trâu thế", out string masked2, out bool b2, out _));
+            Assert.IsFalse(b2);
+            Assert.IsTrue(masked2.Contains("***"), $"Expected spaced/dot bypass masked: {masked2}");
+
+            Assert.IsFalse(RemakeTextSanitizer.SanitizeChatMessage("địt mẹ vcl", out _, out bool bPure, out _));
+            Assert.IsTrue(bPure, "Pure profanity message must be hard-blocked");
+
+            Assert.IsFalse(RemakeTextSanitizer.SanitizeChatMessage("aaaaaaaaaaaa", out _, out bool bSpam, out _));
+            Assert.IsTrue(bSpam, "Character spam must be hard-blocked");
+        }
+
+        [Test]
+        public void ActionCombat_HybridInput_3HitCombo_DashIFrames_AndFlyingSwordCoexistence()
+        {
+            var engGo = new GameObject("TestActionEngine");
+            var playerGo = new GameObject("TestActionPlayer");
+            try
+            {
+                var engine = engGo.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.equippedSwordLevels.Clear();
+                save.equippedSwordLevels.Add(4);
+                save.equippedSwordLevels.Add(2);
+                Assert.That(engine.GetHighestEquippedSwordLevel(), Is.EqualTo(4));
+
+                // Melee combo damage scales cleanly across hits 1 -> 2 -> 3 & grants +15% manual play bonus (average 30 non-crit rolls to eliminate +/-6% variance!)
+                double SampleNonCritAvg(int comboStep, bool manual)
+                {
+                    double sum = 0; int count = 0;
+                    for (int attempt = 0; attempt < 200 && count < 30; attempt++)
+                    {
+                        double dmg = engine.ComputePlayerMeleeHitDamage(comboStep, manual, out bool crit);
+                        if (!crit) { sum += dmg; count++; }
+                    }
+                    return count > 0 ? sum / count : engine.ComputePlayerMeleeHitDamage(comboStep, manual, out _);
+                }
+                double hit1Auto = SampleNonCritAvg(1, false);
+                double hit3Auto = SampleNonCritAvg(3, false);
+                double hit3Manual = SampleNonCritAvg(3, true);
+                Assert.Greater(hit3Auto, hit1Auto * 1.4, "Combo 3 AoE Cleave must deal significantly higher damage than Hit 1");
+                Assert.Greater(hit3Manual, hit3Auto * 1.11, "Manual play must grant active +15% bonus");
+
+                // Hybrid Action-Idle controller manual input, slash combo & Khinh Công dash i-frames
+                var ctrl = playerGo.AddComponent<RemakePlayerActionController>();
+                Assert.IsFalse(ctrl.IsManualControlActive);
+                Assert.IsFalse(ctrl.IsDashInvulnerable);
+
+                ctrl.ForceSimulateManualInputForTest(new Vector2(1f, 0f), slash: true, dash: false);
+                Assert.IsTrue(ctrl.IsManualControlActive);
+                Assert.IsTrue(ctrl.IsAttacking);
+                Assert.That(ctrl.CurrentComboStep, Is.EqualTo(1));
+
+                Assert.IsTrue(ctrl.TriggerManualDash(), "Khinh Công dash should succeed when off cooldown");
+                ctrl.TickActionForTest(0.02f);
+                Assert.IsTrue(ctrl.IsDashing);
+                Assert.IsTrue(ctrl.IsDashInvulnerable, "Khinh Công dash must grant 0.30s i-frames");
+                Assert.Greater(ctrl.DashCooldownRemaining, 2.0f);
+                Assert.IsFalse(ctrl.TriggerManualDash(), "Dash cannot double-trigger while on cooldown");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(playerGo);
+                UnityEngine.Object.DestroyImmediate(engGo);
+            }
+        }
+
+        [Test]
+        public void StylizedUrpVfxBank_AllShadersCurvedMeshesAndMaterialsExistForWebGl()
+        {
+            var bank = RemakeStylizedVfxBankSO.Load();
+            Assert.NotNull(bank, "RemakeStylizedVfxBank.asset must exist in Assets/_Game/Resources/VFX/");
+            Assert.NotNull(bank.crescentSlashMesh);
+            Assert.NotNull(bank.shockwaveDomeMesh);
+            Assert.NotNull(bank.levelUpCylinderMesh);
+            Assert.NotNull(bank.flatDiscMesh);
+            Assert.NotNull(bank.celestialPalmMesh);
+            Assert.NotNull(bank.taijiDiscTex);
+            Assert.NotNull(bank.runeCircleTex);
+            Assert.NotNull(bank.noiseStreakTex);
+
+            Material[] mats =
+            {
+                bank.matSlashArc, bank.matEnergyStream, bank.matTaijiDomain, bank.matRuneCircle,
+                bank.matCelestialPalm, bank.matGoldenSwordPhantom, bank.matSoftOrb, bank.matSoftStreak,
+                bank.matSoftStar4, bank.matSoftRing, bank.matGroundTelegraph, bank.matWindFoliage, bank.matStreamWater
+            };
+            foreach (var m in mats)
+            {
+                Assert.NotNull(m, "Pre-bundled WebGL VFX material cannot be null");
+                Assert.NotNull(m.shader, $"Shader missing on material {m.name}");
+                Assert.IsTrue(m.shader.isSupported, $"Shader {m.shader.name} must compile and be supported!");
+            }
+        }
+
+        [Test]
+        public void BossTelegraph3Patterns_EvadeCheck_AndImpactWindow()
+        {
+            var bossGo = new GameObject("TestBossActor");
+            var def = ScriptableObject.CreateInstance<MonsterDefinitionSO>();
+            try
+            {
+                def.displayName = "Test Yêu Vương";
+                def.isBoss = true;
+                def.hpMultiplier = 1f;
+                def.moveSpeed = 1.5f;
+                def.attackRange = 3.0f;
+
+                var actor = bossGo.AddComponent<RemakeMonsterActor>();
+                actor.Spawn(def, 10000, 100, new Vector3(0f, 0f, 5f), null, null);
+                Assert.IsTrue(actor.IsAlive);
+
+                // Pattern 0: CircleSlam telegraph detects player standing inside danger zone and provides outward evade vector
+                actor.TriggerBossHazardForTest(RemakeMonsterActor.BossHazardKind.CircleSlam, new Vector3(1f, 0f, 1f));
+                Assert.IsTrue(actor.HasActiveBossHazard);
+                Assert.IsTrue(actor.TryGetEvadeDirection(new Vector3(1.5f, 0f, 1f), out Vector3 evadeDir), "Player inside CircleSlam must get valid evade direction");
+                Assert.Greater(evadeDir.sqrMagnitude, 0.5f);
+
+                // Advance past windup -> telegraph resolves & clears cleanly
+                actor.AdvanceBossHazardForTest(1.5f);
+                Assert.IsFalse(actor.HasActiveBossHazard, "Boss telegraph must resolve and clear after windup duration");
+
+                // Pattern 1: LineWaveSlash telegraph also provides perpendicular evade vector
+                actor.TriggerBossHazardForTest(RemakeMonsterActor.BossHazardKind.LineWaveSlash, new Vector3(0f, 0f, 0f));
+                Assert.IsTrue(actor.HasActiveBossHazard);
+                Assert.IsTrue(actor.TryGetEvadeDirection(new Vector3(0.2f, 0f, 2.5f), out Vector3 lineEvade));
+                Assert.Greater(lineEvade.sqrMagnitude, 0.5f);
+                actor.AdvanceBossHazardForTest(1.5f);
+                Assert.IsFalse(actor.HasActiveBossHazard);
+
+                // Pattern 2: ArenaShockwave telegraph clears cleanly
+                actor.TriggerBossHazardForTest(RemakeMonsterActor.BossHazardKind.ArenaShockwave, Vector3.zero);
+                Assert.IsTrue(actor.HasActiveBossHazard);
+                actor.AdvanceBossHazardForTest(1.8f);
+                Assert.IsFalse(actor.HasActiveBossHazard);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(bossGo);
+                UnityEngine.Object.DestroyImmediate(def);
+            }
+        }
+
+        [Test]
+        public void StageAtmosphereCycle_ShiftsAcrossDawnNoonSunsetAndBossNight()
+        {
+            MeadowEnvironmentController.ComputeStageAtmospherePreset(MeadowEnvironmentController.WorldThemePreset.Act1Meadow, 1,
+                out string lblDawn, out Color skyDawn, out _, out _, out _, out _, out float sunDawn, out float lanternDawn, out _);
+            MeadowEnvironmentController.ComputeStageAtmospherePreset(MeadowEnvironmentController.WorldThemePreset.Act1Meadow, 5,
+                out string lblNoon, out Color skyNoon, out _, out _, out _, out _, out float sunNoon, out float lanternNoon, out _);
+            MeadowEnvironmentController.ComputeStageAtmospherePreset(MeadowEnvironmentController.WorldThemePreset.Act1Meadow, 8,
+                out string lblSunset, out Color skySunset, out _, out _, out _, out _, out float sunSunset, out float lanternSunset, out _);
+            MeadowEnvironmentController.ComputeStageAtmospherePreset(MeadowEnvironmentController.WorldThemePreset.Act1Meadow, 10,
+                out string lblNight, out Color skyNight, out _, out _, out _, out _, out float sunNight, out float lanternNight, out _);
+
+            Assert.AreNotEqual(lblDawn, lblNoon);
+            Assert.AreNotEqual(lblNoon, lblSunset);
+            Assert.AreNotEqual(lblSunset, lblNight);
+            Assert.AreNotEqual(skyNoon, skySunset);
+            Assert.AreNotEqual(skySunset, skyNight);
+            Assert.Greater(sunNoon, sunNight, "Noon sunlight must be brighter than Boss Moonlit Night");
+            Assert.Greater(lanternNight, lanternNoon, "Jade stone lanterns must glow much brighter at Boss Night X-10 than Noon");
+            Assert.Greater(lanternSunset, lanternDawn);
+        }
+
+        [Test]
+        public void SaveService_CloudSlotExportImport_RespectsNewerTimestamp()
+        {
+            SaveService.SelectSlot(0);
+            var cur = SaveService.Current;
+            cur.hasCreatedCharacter = true;
+            cur.daoName = "CloudTestOld";
+            cur.realmIndex = 1;
+            cur.linhThach = 500;
+            SaveService.Save();
+
+            string exported = SaveService.ExportSlotJson(0);
+            Assert.IsFalse(string.IsNullOrEmpty(exported));
+
+            // Create a newer cloud snapshot with higher realm & timestamp
+            var newer = JsonUtility.FromJson<RemakeSaveData>(exported);
+            newer.daoName = "CloudTestNewer";
+            newer.realmIndex = 4;
+            newer.linhThach = 99999;
+            newer.lastSavedUtcTicks = System.DateTime.UtcNow.AddMinutes(5).Ticks;
+            string newerJson = JsonUtility.ToJson(newer);
+
+            Assert.IsTrue(SaveService.ImportSlotJsonIfNewer(0, newerJson), "Newer cloud snapshot must overwrite older local slot");
+            var afterNewer = SaveService.PeekSlot(0);
+            Assert.That(afterNewer.daoName, Is.EqualTo("CloudTestNewer"));
+            Assert.That(afterNewer.realmIndex, Is.EqualTo(4));
+
+            // Older cloud snapshot must NOT overwrite newer local slot
+            Assert.IsFalse(SaveService.ImportSlotJsonIfNewer(0, exported), "Stale older cloud snapshot must NOT overwrite newer local data");
+            Assert.That(SaveService.PeekSlot(0).daoName, Is.EqualTo("CloudTestNewer"));
+        }
+
+        [Test]
+        public void V4_NoSwordPity_AndInsufficientResourceTextNotifications()
+        {
+            var go = new GameObject("TestV4_NoPityAndNotices");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.tutorialCompleted = true;
+                save.totalMerges = 5;
+                save.realmIndex = 4;
+                save.subStage = 5;
+                save.linhThach = 0;
+                save.ore = 0;
+                save.daoPoints = 0;
+                save.herbsByTier = new int[6];
+                save.legacyTokens = 0;
+                save.companionEggCount = 0;
+                save.swordInventoryLevels.Clear();
+                save.equippedSwordLevels.Clear();
+                save.equippedSwordLevels.Add(5);
+
+                string lastToast = "";
+                engine.OnToastMessage += msg => lastToast = msg;
+
+                // 1. Pity step array is strictly all 0f
+                for (int i = 0; i < CultivationTable.SwordMergePityStep.Length; i++)
+                    Assert.That(CultivationTable.SwordMergePityStep[i], Is.EqualTo(0f));
+                Assert.That(CultivationTable.GetSwordMergeEffectiveChance(5, 0.5f), Is.EqualTo(CultivationTable.SwordMergeBaseRate[4]).Within(0.0001f));
+
+                // 2. Insufficient resource checks emit clear Vietnamese warning messages everywhere
+                Assert.IsFalse(engine.TryMergeSwordFifa(true, 0, new int[0], false));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Sword forge missing fodder must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryStartBrewPill(0));
+                Assert.IsTrue(lastToast.Contains("Thiếu") && lastToast.Contains("Thủ Lĩnh"), "Alchemy missing herbs must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryEnhanceEquipSlot(0));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Equip enhance missing LT/ore must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryUpgradeDaoVanNode("core_daotam"));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "DaoVan missing points must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryUpgradeSkill(0, false));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Skill upgrade missing LT must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryUnlockNextInventoryRow());
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Inventory unlock missing LT must notify clearly");
+
+                lastToast = "";
+                Assert.IsFalse(engine.TryExchangeLegacyItem("legacy_ancient_sword_s1"));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Legacy exchange missing tokens/LT must notify clearly");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V4_BossOnlyHerbs_FivePercentSwordDrop_AndHardcoreX100Curve()
+        {
+            // 1. Hardcore x100 Tu Vi scaling verified
+            Assert.That(CultivationTable.GetRealmTotalTuVi(0), Is.EqualTo(3_600_000.0).Within(1.0));
+            Assert.That(CultivationTable.GetRealmTotalTuVi(1), Is.EqualTo(42_000_000.0).Within(1.0));
+
+            // 2. Normal stages: 0% herb drop, V5 anti-inflation 0.4% sword drop, 120-180 horde kills
+            var st1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 1);
+            Assert.That(st1.herbDropRate, Is.EqualTo(0f), "Regular monsters must NEVER drop herbs");
+            Assert.That(st1.swordDropRate, Is.EqualTo(0.004f).Within(0.0001f), "Sword drop must be strict V5 0.4%");
+            Assert.GreaterOrEqual(st1.killsToClearWave, 120);
+
+            // 3. Boss stages: V5 35% herb drop matched to Boss Realm tier!
+            var boss1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 10);
+            var boss2 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 1, 10);
+            var boss3 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 2, 10);
+            Assert.That(boss1.herbDropRate, Is.EqualTo(0.35f).Within(0.001f));
+            Assert.That(boss1.herbTier, Is.EqualTo(1));
+            Assert.That(boss2.herbTier, Is.EqualTo(2));
+            Assert.That(boss3.herbTier, Is.EqualTo(3));
+
+            // 4. Killing 40 normal mobs yields 0 herbs; killing 25 Bosses yields Boss-tier herbs (35% rate) without spamming big popup card
+            var go = new GameObject("TestV4_BossHerbs");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.tutorialCompleted = true;
+                save.tutorialGuaranteedSwordDropped = true;
+                save.herbsByTier = new int[6];
+                save.activeAct = 1;
+                save.activeStage = 1;
+
+                for (int i = 0; i < 40; i++)
+                    engine.OnMonsterKilled(null, false, null);
+                int totalHerbsAfterNormals = 0;
+                for (int t = 0; t < 6; t++) totalHerbsAfterNormals += save.herbsByTier[t];
+                Assert.That(totalHerbsAfterNormals, Is.EqualTo(0), "Normal mob kills must drop ZERO herbs");
+
+                save.activeStage = 10; // Act 2 Boss -> Tier 2 Herb at 35%
+                for (int b = 0; b < 25; b++)
+                    engine.OnMonsterKilled(null, true, null);
+                Assert.GreaterOrEqual(save.herbsByTier[1], 1, "Act 2 Bosses must drop Tier 2 Linh Thao at 35%");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V4_TerrainBounds_BlocksRiverMountainsPillars_AndHordeCapacity()
+        {
+            // Northern Spirit River (z > 11.4) blocked
+            Vector3 inRiver = RemakeArenaBounds.ClampAndSlide(new Vector3(0f, 0f, 18.0f), 0.45f);
+            Assert.LessOrEqual(inRiver.z, RemakeArenaBounds.RiverNorthMaxZ - 0.44f);
+            Assert.IsTrue(RemakeArenaBounds.IsInsideBlockedZone(new Vector3(0f, 0f, 13.0f)));
+
+            // Outer Mountain Perimeter (r > 13.2) blocked
+            Vector3 inMountain = RemakeArenaBounds.ClampAndSlide(new Vector3(22f, 0f, 0f), 0.45f);
+            Assert.LessOrEqual(new Vector2(inMountain.x, inMountain.z).magnitude, RemakeArenaBounds.OuterWalkableRadius - 0.44f);
+
+            // Jade Lantern Pillar at (9.2, 9.2) pushes agent outside radius
+            Vector3 inPillar = RemakeArenaBounds.ClampAndSlide(new Vector3(9.25f, 0f, 9.25f), 0.45f);
+            float distFromPillar = Vector2.Distance(new Vector2(inPillar.x, inPillar.z), new Vector2(9.2f, 9.2f));
+            Assert.GreaterOrEqual(distFromPillar, 0.85f + 0.44f, "Solid lantern pillar must push player/monster out");
+
+            // V5 Horde manager supports 64-72 concurrent alive units cleanly via 1 GPU draw call!
+            Assert.GreaterOrEqual(RemakeHordeManager.DefaultMaxConcurrentAlive, 64);
+            Assert.LessOrEqual(RemakeHordeManager.DefaultMaxConcurrentAlive, RemakeHordeManager.MaxPoolCapacity);
+        }
+
+        [Test]
+        public void V4_SixUniqueFormations_ProvideDistinctActiveAndPassiveMechanics()
+        {
+            var go = new GameObject("TestV4_Formations");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 7; // Dai Thua -> all 6 formations unlocked!
+                save.subStage = 1;
+
+                // All 6 formations have distinct non-empty unique descriptions
+                var seen = new System.Collections.Generic.HashSet<string>();
+                for (int i = 0; i < 6; i++)
+                {
+                    Assert.IsTrue(seen.Add(RemakeCatalogs.Formations[i].effectDesc), $"Formation {i} must have unique mechanic description");
+                }
+
+                // Formation #2 (Bat Quai Tu Linh) boosts Linh Thach multiplier by +25%
+                save.activeMainFormation = -1;
+                engine.InvalidateStatCache();
+                float ltBase = engine.GetLinhThachMultiplier();
+                Assert.IsTrue(engine.TryActivateFormation(2, false));
+                float ltWithForm2 = engine.GetLinhThachMultiplier();
+                Assert.Greater(ltWithForm2, ltBase + 0.20f, "Formation #2 must boost Linh Thach multiplier");
+
+                // Formation #5 (Huyen Vu Kim Cang): shield absorbs damage and fires OnFormationShieldReflected!
+                Assert.IsTrue(engine.TryActivateFormation(5, false));
+                engine.RefreshFormationShield(500.0);
+                double hpBefore = engine.PlayerCurrentHp;
+                double reflected = 0;
+                engine.OnFormationShieldReflected += dmg => reflected = dmg;
+                engine.OnPlayerDamaged(120.0);
+                Assert.That(engine.PlayerCurrentHp, Is.EqualTo(hpBefore).Within(0.01), "Formation #5 shield must absorb incoming damage");
+                Assert.Greater(reflected, 0.0, "Formation #5 shield hit must trigger AoE reflect shockwave");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V4_TwoPageInventory40Slots_OverflowInbox_AndTruyenThuaExchange()
+        {
+            var go = new GameObject("TestV4_InventoryAndLegacy");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 3;
+                save.subStage = 1;
+                save.inventoryUnlockedSlots = 8;
+                save.inventoryPage2Unlocked = false;
+                save.linhThach = 1_000_000_000_000; // 1T LT to test full 10-page (200 slots) anti-inflation unlock progression!
+
+                // Unlock all 12 steps: 8->12->16->20 (Page 1 rows) then 40->60->...->200 (Pages 2..10!)
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(8), Is.EqualTo(5_000));
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(20), Is.EqualTo(2_000_000));
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(180), Is.EqualTo(600_000_000_000));
+
+                for (int step = 0; step < 12; step++)
+                    Assert.IsTrue(engine.TryUnlockNextInventoryRow(), $"Unlock step {step} should succeed");
+                Assert.That(save.inventoryUnlockedSlots, Is.EqualTo(200));
+                Assert.That(engine.GetUnlockedInventoryPagesCount(), Is.EqualTo(10));
+                Assert.IsTrue(save.inventoryPage2Unlocked);
+                Assert.IsFalse(engine.TryUnlockNextInventoryRow(), "Cannot unlock beyond 200/200 max slots (10 pages)");
+
+                // Truyen Thua Season 1 Exchange: Ancient Sword Relic (+15% permanent damage) + Companion Egg
+                save.legacyTokens = 20;
+                save.linhThach = 1_000_000;
+                save.swordInventoryLevels.Clear();
+                save.swordInventoryLevels.AddRange(new[] { 3, 3, 3, 4, 4 });
+                engine.InvalidateStatCache();
+                float dmgBefore = engine.GetSwordDamageMultiplier();
+
+                Assert.IsTrue(engine.TryExchangeLegacyItem("legacy_ancient_sword_s1"));
+                Assert.IsTrue(engine.HasLegacyRelic("legacy_ancient_sword_s1"));
+                Assert.Greater(engine.GetSwordDamageMultiplier(), dmgBefore * 1.12f, "Ancient Sword Legacy Relic must boost permanent damage by +15%");
+                Assert.IsFalse(engine.TryExchangeLegacyItem("legacy_ancient_sword_s1"), "Max-1 Season 1 relic cannot be exchanged twice");
+
+                Assert.IsTrue(engine.TryExchangeLegacyItem("legacy_companion_egg_s1"));
+                Assert.GreaterOrEqual(save.companionEggCount, 1);
+                Assert.IsTrue(engine.TryHatchCompanionEgg(), "Exchanged Legendary Companion Egg must hatch into a Companion");
+                Assert.Greater(save.unlockedCompanionsMask, 0);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V4_TwoSecondStagePacingConstants_AndLinhThachPerHourEstimate()
+        {
+            Assert.That(RemakeArenaController.StageIntroPacingDuration, Is.EqualTo(2.0f).Within(0.001f));
+            Assert.That(RemakeArenaController.StageOutroPacingDuration, Is.EqualTo(2.0f).Within(0.001f));
+
+            var go = new GameObject("TestV4_LtRate");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                Assert.Greater(engine.GetEstimatedLinhThachPerHour(), 0.0);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V5_PureSpeciesPerStageCluster_And_DenserHordeCounts()
+        {
+            var db = Resources.Load<ActStageDatabaseSO>("ActStageDatabase");
+            Assert.NotNull(db, "ActStageDatabase.asset must exist in Resources");
+            Assert.That(db.Stages.Count, Is.EqualTo(120));
+
+            for (int i = 0; i < db.Stages.Count; i++)
+            {
+                var st = db.Stages[i];
+                Assert.NotNull(st.enemyPool, $"Stage {st.stageCode} enemyPool null");
+                Assert.That(st.enemyPool.Length, Is.EqualTo(1), $"Stage {st.stageCode} must be PURE non-mixed species (Length == 1)");
+                if (!st.isBossStage)
+                {
+                    Assert.GreaterOrEqual(st.killsToClearWave, 120);
+                    Assert.LessOrEqual(st.killsToClearWave, 180);
+                }
+            }
+
+            // Act 1 clusters must rotate cleanly across 3 distinct species (1-1 Wolf, 1-4 Bird, 1-7 Turtle)
+            var s1 = db.GetStage(RemakeDifficulty.PhamGioi, 0, 1);
+            var s4 = db.GetStage(RemakeDifficulty.PhamGioi, 0, 4);
+            var s7 = db.GetStage(RemakeDifficulty.PhamGioi, 0, 7);
+            Assert.AreNotEqual(s1.enemyPool[0].monsterId, s4.enemyPool[0].monsterId);
+            Assert.AreNotEqual(s4.enemyPool[0].monsterId, s7.enemyPool[0].monsterId);
+        }
+
+        [Test]
+        public void V5_SwordRiding_TrucCoUnlock_LevelScaling_And_ArmorPen()
+        {
+            var go = new GameObject("TestV5_SwordRiding");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+
+                // Locked at Luyen Khi T10
+                save.realmIndex = 0;
+                save.subStage = 10;
+                Assert.IsFalse(engine.IsSwordRidingFeatureUnlocked());
+                Assert.IsFalse(engine.TryUnlockSwordRiding());
+
+                // Unlocks at Truc Co T1 with Ngung Kiem An materials
+                save.realmIndex = 1;
+                save.subStage = 1;
+                save.linhThach = 500_000;
+                save.ore = 500;
+                save.swordInventoryLevels.Clear();
+                save.swordInventoryLevels.AddRange(new[] { 1, 2, 3, 4 });
+                Assert.IsTrue(engine.IsSwordRidingFeatureUnlocked());
+                Assert.IsTrue(engine.TryUnlockSwordRiding());
+                Assert.IsTrue(save.swordRidingUnlocked);
+                Assert.That(save.swordRidingLevel, Is.EqualTo(1));
+                Assert.IsTrue(engine.IsSwordRidingActive);
+
+                float spd1 = engine.GetMoveSpeedMultiplier();
+                float pen1 = engine.GetArmorPenetration();
+                float dmg1 = engine.GetSwordDamageMultiplier();
+                Assert.Greater(spd1, 1.14f);
+                Assert.GreaterOrEqual(pen1, 0.08f);
+
+                // Upgrade to Lv.11 (Tier 2 breakthrough requires Lv.2 sword) -> stats strictly rise!
+                for (int k = 0; k < 10; k++)
+                    Assert.IsTrue(engine.TryUpgradeSwordRiding(), $"Upgrade step {k} to Lv.{k + 2} should succeed");
+                Assert.That(save.swordRidingLevel, Is.EqualTo(11));
+                Assert.That(CultivationTable.GetSwordRidingTier(11), Is.EqualTo(1));
+                Assert.Greater(engine.GetMoveSpeedMultiplier(), spd1);
+                Assert.Greater(engine.GetArmorPenetration(), pen1);
+                Assert.Greater(engine.GetSwordDamageMultiplier(), dmg1);
+
+                // Toggle Off disables move bonus while keeping permanent damage & armor pen
+                engine.ToggleSwordRiding(false);
+                Assert.IsFalse(engine.IsSwordRidingActive);
+                Assert.That(engine.GetMoveSpeedMultiplier(), Is.EqualTo(1.0f).Within(0.001f));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V5_Inventory_ItemDetails_LockProtection_And_FilteredBatchDismantle()
+        {
+            var go = new GameObject("TestV5_BatchDismantle");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.linhThach = 0;
+                save.swordInventoryLevels.Clear();
+                save.swordInventoryLevels.AddRange(new[] { 1, 1, 2, 5 });
+                save.lockedSwordLevelsMask = 0;
+                save.equipmentBag.Clear();
+                save.equipmentBag.Add(new RemakeEquipmentItem { uid = "eq-pham", slot = RemakeEquipSlot.Boots, rarity = RemakeRarity.Pham, tier = 1, isLocked = false });
+                save.equipmentBag.Add(new RemakeEquipmentItem { uid = "eq-locked", slot = RemakeEquipSlot.Ring, rarity = RemakeRarity.Pham, tier = 1, isLocked = true });
+                save.equipmentBag.Add(new RemakeEquipmentItem { uid = "eq-thien", slot = RemakeEquipSlot.Robe, rarity = RemakeRarity.Thien, tier = 6, isLocked = false });
+                save.herbsByTier = new[] { 3, 0, 0, 0, 0, 0 };
+                save.legacyTokens = 2;
+
+                // Every inventory entry MUST have a non-empty detailed description and usage hint!
+                var entries = engine.BuildUnifiedInventoryEntries();
+                Assert.GreaterOrEqual(entries.Count, 6);
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(entries[i].description), $"Item {entries[i].title} missing description");
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(entries[i].usageHint), $"Item {entries[i].title} missing usageHint");
+                }
+
+                // Lock Lv.2 sword so filter skips it too
+                Assert.IsTrue(engine.ToggleSwordLevelLock(2));
+
+                // Filter: Swords <= Lv.2, Equipment <= Linh (1), no Herbs/Pills
+                var filter = new RemakeDismantleFilterSpec
+                {
+                    includeSwords = true, maxSwordLevel = 2,
+                    includeEquipment = true, maxEquipRarity = 1,
+                    includeHerbs = false, includePills = false
+                };
+                var matched = engine.SelectInventoryKeysByFilter(filter);
+                Assert.IsTrue(matched.Contains("sword:1"), "Unlocked Lv.1 swords must match");
+                Assert.IsFalse(matched.Contains("sword:2"), "Locked Lv.2 swords must be protected");
+                Assert.IsFalse(matched.Contains("sword:5"), "Lv.5 sword above filter cap must not match");
+                Assert.IsTrue(matched.Contains("eq:eq-pham"), "Unlocked Pham gear must match");
+                Assert.IsFalse(matched.Contains("eq:eq-locked"), "Locked Pham gear must be protected");
+                Assert.IsFalse(matched.Contains("eq:eq-thien"), "Thien gear above filter cap must not match");
+
+                engine.ComputeBatchDismantlePreview(matched, out int stacks, out int qty, out double expectedLt);
+                Assert.That(stacks, Is.EqualTo(2));
+                Assert.That(qty, Is.EqualTo(3)); // two Lv.1 swords + one Pham gear
+                Assert.Greater(expectedLt, 0);
+
+                Assert.IsTrue(engine.ExecuteBatchDismantle(matched, out int dismantledQty, out double gainedLt));
+                Assert.That(dismantledQty, Is.EqualTo(qty));
+                Assert.That(gainedLt, Is.EqualTo(expectedLt).Within(0.01));
+                Assert.That(save.linhThach, Is.EqualTo(expectedLt).Within(0.01));
+                Assert.IsTrue(save.swordInventoryLevels.Contains(2), "Locked Lv.2 sword must survive dismantle");
+                Assert.IsTrue(save.swordInventoryLevels.Contains(5), "Lv.5 sword must survive dismantle");
+                Assert.IsTrue(save.equipmentBag.Exists(x => x.uid == "eq-locked"), "Locked gear must survive dismantle");
+                Assert.IsTrue(save.equipmentBag.Exists(x => x.uid == "eq-thien"), "Thien gear must survive dismantle");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void V5_FlyingSword_UniformCircularOrbitSpacing_NeverOverlaps()
+        {
+            const int totalSwords = 8;
+            const float sharedSpeed = 72f;
+            float[] sampleTimes = { 0f, 1.7f, 10.3f, 99.9f };
+            float expectedGap = 360f / totalSwords;
+
+            for (int tIdx = 0; tIdx < sampleTimes.Length; tIdx++)
+            {
+                float t = sampleTimes[tIdx];
+                for (int i = 0; i < totalSwords; i++)
+                {
+                    float a0 = RemakeFlyingSwordActor.ComputeUniformOrbitAngleDeg(t, sharedSpeed, i, totalSwords);
+                    float a1 = RemakeFlyingSwordActor.ComputeUniformOrbitAngleDeg(t, sharedSpeed, (i + 1) % totalSwords, totalSwords);
+                    float diff = Mathf.Repeat(a1 - a0, 360f);
+                    Assert.That(diff, Is.EqualTo(expectedGap).Within(0.01f),
+                        $"Swords {i} and {(i + 1) % totalSwords} must remain strictly {expectedGap}° apart at t={t}s");
+                }
+            }
+        }
+
+        [Test]
+        public void V5_EliteAffix_StoneArmorMitigation_CounteredBySwordRidingArmorPen()
+        {
+            double raw = 1000.0;
+            double dmgNoPen = RemakeHordeManager.ApplyEliteAffixMitigation(raw, RemakeEliteAffix.StoneArmor, 0f);
+            double dmgWithMaxRidingPen = RemakeHordeManager.ApplyEliteAffixMitigation(raw, RemakeEliteAffix.StoneArmor, CultivationTable.GetSwordRidingArmorPen(50));
+
+            Assert.That(dmgNoPen, Is.EqualTo(500.0).Within(1.0), "StoneArmor must block 50% damage with 0 Armor Pen");
+            Assert.Greater(dmgWithMaxRidingPen, 900.0, "Lv.50 Sword Riding (+60% Armor Pen) must pierce almost all StoneArmor");
+            Assert.That(RemakeHordeManager.ApplyEliteAffixMitigation(raw, RemakeEliteAffix.Berserk, 0f), Is.EqualTo(1000.0).Within(1.0));
+        }
+
+        [Test]
+        public void V6_TwoMinuteTimedSurvival_AndRunSummaryOnWinAndDeath()
+        {
+            Assert.That(GameplayEngine.StageSurvivalDurationSec, Is.EqualTo(120f).Within(0.001f));
+            Assert.That(GameplayEngine.FormatCountdownMmSs(120f), Is.EqualTo("02:00"));
+            Assert.That(GameplayEngine.FormatCountdownMmSs(65f), Is.EqualTo("01:05"));
+
+            var go = new GameObject("TestV6_SurvivalSummary");
+            try
+            {
+                var engine = go.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 1;
+                save.subStage = 1;
+                save.activeAct = 0;
+                save.activeStage = 1;
+                engine.ResetStageRunStats();
+
+                RemakeStageRunSummaryPayload captured = null;
+                engine.OnStageRunSummaryReady += p => captured = p;
+
+                // 1. Kill 15 normal mobs + 2 elites during the 2-minute survival
+                for (int i = 0; i < 15; i++) engine.OnMonsterKilled(null, false, null, false);
+                for (int e = 0; e < 2; e++) engine.OnMonsterKilled(null, false, null, true);
+
+                Assert.That(engine.StageRunKills, Is.EqualTo(17));
+                Assert.That(engine.StageRunElitesKilled, Is.EqualTo(2));
+                Assert.Greater(engine.StageRunLinhThach, 0);
+                Assert.Greater(engine.StageRunTuVi, 0);
+
+                // Tick 119s -> still surviving, not cleared yet
+                Assert.IsFalse(engine.TickStageSurvivalTimer(119f));
+                Assert.IsNull(captured);
+
+                // Tick final 1.2s -> 120s reached -> Victory Summary fires with exact stats & advances to 1-2!
+                Assert.IsTrue(engine.TickStageSurvivalTimer(1.2f));
+                Assert.NotNull(captured);
+                Assert.IsTrue(captured.isVictory);
+                Assert.That(captured.kills, Is.EqualTo(17));
+                Assert.That(captured.elitesKilled, Is.EqualTo(2));
+                Assert.Greater(captured.linhThachGained, 0);
+                Assert.Greater(captured.tuViGained, 0);
+                Assert.That(save.activeStage, Is.EqualTo(2), "Surviving 2 minutes must unlock and advance to next stage");
+                Assert.That(engine.StageRunKills, Is.EqualTo(0), "Run stats must reset cleanly after summary");
+
+                // 2. Defeat / Death before 2 minutes also emits Defeat Summary with exact stats earned so far!
+                captured = null;
+                for (int i = 0; i < 6; i++) engine.OnMonsterKilled(null, false, null, false);
+                engine.TickStageSurvivalTimer(42f);
+                engine.BeginPlayerRespawn("Test Defeat");
+                Assert.NotNull(captured);
+                Assert.IsFalse(captured.isVictory);
+                Assert.That(captured.kills, Is.EqualTo(6));
+                Assert.That(captured.survivedSeconds, Is.EqualTo(42f).Within(0.1f));
+                Assert.Greater(captured.linhThachGained, 0);
+                Assert.Greater(captured.tuViGained, 0);
             }
             finally
             {

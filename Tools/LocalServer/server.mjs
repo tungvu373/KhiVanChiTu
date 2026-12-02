@@ -27,12 +27,17 @@ if (chosen && !privateIp.test(lan?.address ?? '')) {
 const interfaces = ['127.0.0.1', ...(lan ? [lan.address] : [])];
 const allowedHosts = new Set([...interfaces, 'localhost'].map(ip => ip + ':' + ports.web));
 const ipv4Number = address => address.split('.').reduce((value, octet) => value * 256 + Number(octet), 0);
-const insideLan = ip => ip === '127.0.0.1' || (lan && privateIp.test(ip ?? '') &&
-  (ipv4Number(ip) & ipv4Number(lan.netmask)) ===
-  (ipv4Number(lan.address) & ipv4Number(lan.netmask)));
+const stripIpv6Prefix = ip => String(ip || '').replace(/^::ffff:/i, '');
+const insideLan = rawIp => {
+  const ip = stripIpv6Prefix(rawIp);
+  return ip === '127.0.0.1' || ip === '::1' || (lan && privateIp.test(ip) &&
+    (ipv4Number(ip) & ipv4Number(lan.netmask)) ===
+    (ipv4Number(lan.address) & ipv4Number(lan.netmask)));
+};
 
 const pgDir = join(localData, 'postgres');
 const nakamaDir = join(localData, 'nakama-data');
+const modulesSrcDir = join(dir, 'nakama-modules');
 await mkdir(nakamaDir, { recursive: true });
 const configPath = join(localData, 'keys.json');
 const makeKey = () => randomBytes(32).toString('hex');
@@ -113,30 +118,49 @@ const isAllowedWsOrigin = req => {
   if (publicTunnel && origin === 'https://' + host) return true;
   return false;
 };
-const proxy = proxyFactory.createProxyServer({ target: backend, ws: true });
+const proxy = proxyFactory.createProxyServer({ target: backend, ws: true, changeOrigin: true, xfwd: true });
 proxy.on('error', (_error, _req, endpoint) => {
   if (endpoint instanceof http.ServerResponse) {
     send(endpoint, 502, 'text/plain; charset=utf-8', 'Nakama chưa sẵn sàng.');
   } else endpoint.destroy();
 });
 
-async function serveGame(path, res) {
-  const file = resolve(gameDir, path.slice('/game/'.length) || 'index.html');
+async function serveGame(req, path, res) {
+  let file = resolve(gameDir, path.slice('/game/'.length) || 'index.html');
   const scoped = relative(gameDir, file);
   if (!scoped || scoped.startsWith('..') || resolve(gameDir, scoped) !== file) {
     return send(res, 404, 'text/plain', 'Not found');
   }
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (!existsSync(file) && file.endsWith('.gz') && acceptEnc.includes('br')) {
+    const brAlt = file.slice(0, -3) + '.br';
+    if (existsSync(brAlt)) file = brAlt;
+  }
   const info = await stat(file).catch(() => null);
   if (!info?.isFile()) return send(res, 404, 'text/plain; charset=utf-8', 'Chưa có bản Unity Web tại Builds/LocalWeb.');
+
+  const etag = `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
+  const isHtml = file.endsWith('.html');
   const compression = extname(file);
   const encoding = { '.br': 'br', '.gz': 'gzip' }[compression];
+  const cacheControl = isHtml
+    ? 'no-cache, no-transform'
+    : 'public, max-age=3600, must-revalidate, no-transform';
+
+  if (!isHtml && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+    return res.end();
+  }
+
   const type = contentTypes[encoding ? extname(file.slice(0, -compression.length)) : compression];
   res.writeHead(200, {
     'Content-Type': type ?? 'application/octet-stream',
     'Content-Length': info.size,
-    'Cache-Control': 'no-cache',
-    ...(encoding ? { 'Content-Encoding': encoding } : {})
+    'Cache-Control': cacheControl,
+    ETag: etag,
+    ...(encoding ? { 'Content-Encoding': encoding, Vary: 'Accept-Encoding' } : {})
   });
+  if (req.method === 'HEAD') return res.end();
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
@@ -150,9 +174,10 @@ try {
   pgStarted = true;
   await done(spawn(exe, ['migrate', 'up', ...databaseArgs], { cwd: localData, stdio: 'inherit' }));
   processNakama = spawn(exe, [...databaseArgs, '--data_dir', nakamaDir,
+    '--runtime.path', modulesSrcDir,
     '--socket.address', '127.0.0.1', '--socket.port', String(ports.nakama), '--socket.server_key', keys.api,
     '--session.encryption_key', keys.session, '--session.refresh_encryption_key', keys.refresh,
-    '--session.token_expiry_sec', '7200', '--console.address', '127.0.0.1',
+    '--session.token_expiry_sec', '86400', '--console.address', '127.0.0.1',
     '--console.password', keys.console, '--console.signing_key', keys.consoleSigning,
     '--runtime.http_key', keys.runtime
   ], { cwd: localData, stdio: 'inherit' });
@@ -169,24 +194,41 @@ try {
   for (const host of interfaces) {
     const server = http.createServer(async (req, res) => {
       if (!isLocal(req)) return send(res, 403, 'text/plain', 'LAN only');
+      if (req.method === 'OPTIONS') {
+        const origin = req.headers.origin;
+        res.writeHead(204, {
+          ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
+          'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || 'Authorization, Content-Type',
+          'Access-Control-Max-Age': '600'
+        });
+        return res.end();
+      }
       try {
         const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-        if (path === '/game' && req.method === 'GET') {
+        if (path === '/game' && (req.method === 'GET' || req.method === 'HEAD')) {
           res.writeHead(302, { Location: '/game/' });
           return res.end();
         }
-        if (path === '/v2/account/authenticate/device' && req.method === 'POST') return proxy.web(req, res);
+        if ((path === '/v2/account/authenticate/device' ||
+             path === '/v2/account/authenticate/custom' ||
+             path === '/v2/account/link/custom' ||
+             path === '/v2/account/unlink/device' ||
+             path === '/v2/account/session/refresh') && req.method === 'POST') {
+          return proxy.web(req, res);
+        }
         if (path === '/v2/account' && (req.method === 'GET' || req.method === 'PUT')) return proxy.web(req, res);
+        if (path.startsWith('/v2/storage') && (req.method === 'GET' || req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')) return proxy.web(req, res);
         if (path.startsWith('/v2/channel/') && (req.method === 'GET' || req.method === 'POST')) return proxy.web(req, res);
         if (path.startsWith('/v2/leaderboard/') && (req.method === 'GET' || req.method === 'POST' || req.method === 'PUT')) return proxy.web(req, res);
         if (path.startsWith('/v2/friend') && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) return proxy.web(req, res);
         if (path.startsWith('/v2/rpc/') && (req.method === 'GET' || req.method === 'POST')) return proxy.web(req, res);
-        if (req.method !== 'GET') return send(res, 405, 'text/plain', 'Method not allowed');
-        if (path === '/') return send(res, 200, contentTypes['.html'], page);
-        if (path === '/client.js') return send(res, 200, contentTypes['.js'], browserBundle);
-        if (path === '/api/config') return send(res, 200, contentTypes['.json'], JSON.stringify({ key: keys.api }));
+        if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
+        if (path === '/') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.html'] }), res.end()) : send(res, 200, contentTypes['.html'], page);
+        if (path === '/client.js') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.js'] }), res.end()) : send(res, 200, contentTypes['.js'], browserBundle);
+        if (path === '/api/config') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.json'] }), res.end()) : send(res, 200, contentTypes['.json'], JSON.stringify({ key: keys.api }));
         if (path === '/healthcheck') return proxy.web(req, res);
-        if (path.startsWith('/game/')) return await serveGame(path, res);
+        if (path.startsWith('/game/')) return await serveGame(req, path, res);
         return send(res, 404, 'text/plain', 'Not found');
       } catch {
         return send(res, 400, 'text/plain', 'Invalid request');
