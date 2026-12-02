@@ -1,43 +1,422 @@
 local nk = require("nakama")
 
 local SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000"
-local COLLECTION_SOCIAL = "khivan_social"
+local COLLECTION_SOCIAL  = "khivan_social"
+local COLLECTION_NAMES   = "khivan_names"
+local COLLECTION_CLOUD   = "khivan_cloud_saves"
+local COLLECTION_PROFILE = "khivan_profiles"
+local COLLECTION_AUTH    = "khivan_accounts"
 
+local CHAT_RATE_LIMIT_MS = 2500
+local last_chat_ms_by_user = {}
+
+-- =========================================================
+-- 1. LEADERBOARDS (4 OFFICIAL BOARDS + LEGACY COMPAT)
+-- =========================================================
 local function ensure_leaderboards()
     local boards = {
-        { id = "thien_kieu", sort = "desc", operator = "set" },
-        { id = "dan_tong",   sort = "desc", operator = "set" },
-        { id = "tram_yeu",   sort = "desc", operator = "set" }
+        { id = "luc_chien",    sort = "desc", operator = "set" },
+        { id = "thien_kieu",   sort = "desc", operator = "set" },
+        { id = "van_yeu_thap", sort = "desc", operator = "set" },
+        { id = "tram_yeu",     sort = "desc", operator = "set" },
+        { id = "dan_tong",     sort = "desc", operator = "set" }
     }
     for _, b in ipairs(boards) do
-        local ok, err = pcall(function()
+        pcall(function()
             nk.leaderboard_create(b.id, false, b.sort, b.operator, nil, { game = "KhiVanChiTu" })
         end)
-        if not ok then
-            nk.logger_debug("Leaderboard create (" .. b.id .. "): " .. tostring(err))
-        end
     end
+end
+
+local function read_storage_full(collection, key, user_id)
+    local objs = nk.storage_read({{ collection = collection, key = key, user_id = user_id or SYSTEM_USER_ID }})
+    if objs and #objs > 0 then
+        return objs[1].value, objs[1].version
+    end
+    return nil, nil
 end
 
 local function read_storage(collection, key, user_id)
-    local objs = nk.storage_read({{ collection = collection, key = key, user_id = user_id or SYSTEM_USER_ID }})
-    if objs and #objs > 0 and objs[1].value then
-        return objs[1].value
-    end
-    return nil
+    local val, _ = read_storage_full(collection, key, user_id)
+    return val
 end
 
-local function write_storage(collection, key, value, user_id)
+local function write_storage(collection, key, value, user_id, perm_read)
     nk.storage_write({{
         collection = collection,
         key = key,
         user_id = user_id or SYSTEM_USER_ID,
         value = value,
-        permission_read = 2,
+        permission_read = perm_read or 2,
         permission_write = 0
     }})
 end
 
+-- =========================================================
+-- 2. VIETNAMESE DIACRITIC FOLDING, PROFANITY & NAME GUARD
+-- =========================================================
+local VN_MAP = {
+    ["à"]="a",["á"]="a",["ạ"]="a",["ả"]="a",["ã"]="a",["â"]="a",["ầ"]="a",["ấ"]="a",["ậ"]="a",["ẩ"]="a",["ẫ"]="a",["ă"]="a",["ằ"]="a",["ắ"]="a",["ặ"]="a",["ẳ"]="a",["ẵ"]="a",
+    ["À"]="a",["Á"]="a",["Ạ"]="a",["Ả"]="a",["Ã"]="a",["Â"]="a",["Ầ"]="a",["Ấ"]="a",["Ậ"]="a",["Ẩ"]="a",["Ẫ"]="a",["Ă"]="a",["Ằ"]="a",["Ắ"]="a",["Ặ"]="a",["Ẳ"]="a",["Ẵ"]="a",
+    ["è"]="e",["é"]="e",["ẹ"]="e",["ẻ"]="e",["ẽ"]="e",["ê"]="e",["ề"]="e",["ế"]="e",["ệ"]="e",["ể"]="e",["ễ"]="e",
+    ["È"]="e",["É"]="e",["Ẹ"]="e",["Ẻ"]="e",["Ẽ"]="e",["Ê"]="e",["Ề"]="e",["Ế"]="e",["Ệ"]="e",["Ể"]="e",["Ễ"]="e",
+    ["ì"]="i",["í"]="i",["ị"]="i",["ỉ"]="i",["ĩ"]="i",["Ì"]="i",["Í"]="i",["Ị"]="i",["Ỉ"]="i",["Ĩ"]="i",
+    ["ò"]="o",["ó"]="o",["ọ"]="o",["ỏ"]="o",["õ"]="o",["ô"]="o",["ồ"]="o",["ố"]="o",["ộ"]="o",["ổ"]="o",["ỗ"]="o",["ơ"]="o",["ờ"]="o",["ớ"]="o",["ợ"]="o",["ở"]="o",["ỡ"]="o",
+    ["Ò"]="o",["Ó"]="o",["Ọ"]="o",["Ỏ"]="o",["Õ"]="o",["Ô"]="o",["Ồ"]="o",["Ố"]="o",["Ộ"]="o",["Ổ"]="o",["Ỗ"]="o",["Ơ"]="o",["Ờ"]="o",["Ớ"]="o",["Ợ"]="o",["Ở"]="o",["Ỡ"]="o",
+    ["ù"]="u",["ú"]="u",["ụ"]="u",["ủ"]="u",["ũ"]="u",["ư"]="u",["ừ"]="u",["ứ"]="u",["ự"]="u",["ử"]="u",["ữ"]="u",
+    ["Ù"]="u",["Ú"]="u",["Ụ"]="u",["Ủ"]="u",["Ũ"]="u",["Ư"]="u",["Ừ"]="u",["Ứ"]="u",["Ự"]="u",["Ử"]="u",["Ữ"]="u",
+    ["ỳ"]="y",["ý"]="y",["ỵ"]="y",["ỷ"]="y",["ỹ"]="y",["Ỳ"]="y",["Ý"]="y",["Ỵ"]="y",["Ỷ"]="y",["Ỹ"]="y",
+    ["đ"]="d",["Đ"]="d"
+}
+
+local function fold_vietnamese_ascii(s)
+    if not s or s == "" then return "" end
+    local out = s
+    for k, v in pairs(VN_MAP) do
+        out = string.gsub(out, k, v)
+    end
+    return string.lower(out)
+end
+
+local function trim_collapse_spaces(s)
+    if not s then return "" end
+    s = string.gsub(s, "^%s+", "")
+    s = string.gsub(s, "%s+$", "")
+    s = string.gsub(s, "%s+", " ")
+    return s
+end
+
+local function utf8_len_approx(s)
+    local _, count = string.gsub(s, "[^\128-\193]", "")
+    return count
+end
+
+-- Normalized ASCII bad-word roots & abbreviations (unambiguous after folding)
+local BAD_WORDS_EXACT = {
+    "dm", "dmm", "dkm", "dcm", "dcmm", "vcl", "vl", "vkl", "clgt", "cc", "loz", "l0n",
+    "c4c", "cak", "dit", "djt", "d3o", "cave", "occho",
+    "fuck", "fck", "shit", "bitch", "asshole", "dick", "pussy", "cunt", "bastard"
+}
+
+-- Accented Vietnamese vulgar words that must NOT collide with clean words ("các", "lớn", "đi", "đủ", "đeo", "buổi")
+local BAD_WORDS_VN_ACCENTED = {
+    "cặc", "CẶC", "Cặc", "lồn", "LỒN", "Lồn", "đĩ", "ĐĨ", "Đĩ", "đụ", "ĐỤ", "Đụ",
+    "đéo", "ĐÉO", "Đéo", "buồi", "BUỒI", "Buồi", "địt", "ĐỊT", "Địt", "lìn", "LÌN"
+}
+
+local BAD_PHRASES_COMPACT = {
+    "ditme", "djtme", "duma", "dume", "concho", "occho", "vailon", "vaicac", "caiconcac",
+    "conmemay", "chchet", "motherfucker", "fuckyou"
+}
+
+local RESERVED_NAMES = {
+    "admin", "administrator", "gm", "gamemaster", "moderator", "hethong", "thiendao", "system", "support", "dev"
+}
+
+local BAD_SET = {}
+for _, w in ipairs(BAD_WORDS_EXACT) do BAD_SET[w] = true end
+
+local function contains_bad_word(text)
+    if not text or text == "" then return false end
+    -- 1. Check diacritic-exact Vietnamese vulgar words first
+    for _, vw in ipairs(BAD_WORDS_VN_ACCENTED) do
+        if string.find(text, vw, 1, true) then return true end
+    end
+    local ascii = fold_vietnamese_ascii(text)
+    -- Normalize leetspeak & separators
+    local norm = string.gsub(ascii, "0", "o")
+    norm = string.gsub(norm, "1", "i")
+    norm = string.gsub(norm, "3", "e")
+    norm = string.gsub(norm, "4", "a")
+    norm = string.gsub(norm, "[%.%-%_%*%+%~%|%/%\\%!%?%,%;%:%(%)%[%]%{%}]", " ")
+    for token in string.gmatch(norm, "%w+") do
+        if BAD_SET[token] then return true end
+    end
+    for alpha in string.gmatch(ascii, "%a+") do
+        if BAD_SET[alpha] then return true end
+    end
+    -- Also detect spaced-out single letters like "d m" or "v l" or "c c"
+    local compact = string.gsub(norm, "%s+", "")
+    for _, p in ipairs(BAD_PHRASES_COMPACT) do
+        if string.find(compact, p, 1, true) then return true end
+    end
+    if string.find(" " .. norm .. " ", " d m ", 1, true) or
+       string.find(" " .. norm .. " ", " v l ", 1, true) or
+       string.find(" " .. norm .. " ", " v c l ", 1, true) or
+       string.find(" " .. norm .. " ", " d k m ", 1, true) then
+        return true
+    end
+    return false
+end
+
+local function sanitize_chat_message(raw)
+    local msg = trim_collapse_spaces(tostring(raw or ""))
+    if msg == "" then return "", true, "empty_message" end
+    if #msg > 240 then msg = string.sub(msg, 1, 240) end
+
+    -- Block extreme character spam e.g. "aaaaaaaaaa"
+    local ascii_check = fold_vietnamese_ascii(msg)
+    if string.find(ascii_check, "(.)%1%1%1%1%1%1") then
+        return "", true, "spam_repeated_chars"
+    end
+
+    -- Replace bad words token-by-token while preserving clean Vietnamese words
+    local words = {}
+    local masked_count = 0
+    local total_words = 0
+    for tok in string.gmatch(msg, "%S+") do
+        total_words = total_words + 1
+        if contains_bad_word(tok) then
+            table.insert(words, "***")
+            masked_count = masked_count + 1
+        else
+            table.insert(words, tok)
+        end
+    end
+    local rebuilt = table.concat(words, " ")
+
+    -- Catch multi-token spaced bypasses like "d m" or "địt mẹ"
+    if contains_bad_word(rebuilt) then
+        -- Mask entire offending phrase if spaced bypass detected
+        if total_words <= 3 then
+            return "***", true, "profanity_blocked"
+        end
+        rebuilt = string.gsub(rebuilt, "[dđDĐ]%s*[%.%-%_]*%s*[mM]", "***")
+        rebuilt = string.gsub(rebuilt, "[vV]%s*[%.%-%_]*%s*[lL]", "***")
+        if contains_bad_word(rebuilt) then
+            return "***", true, "profanity_blocked"
+        end
+    end
+
+    if total_words > 0 and (masked_count == total_words or (total_words <= 3 and masked_count >= 2)) then
+        return "***", true, "profanity_blocked"
+    end
+    return rebuilt, false, nil
+end
+
+local function validate_dao_name(raw_name)
+    local clean = trim_collapse_spaces(tostring(raw_name or ""))
+    local ulen = utf8_len_approx(clean)
+    if ulen < 3 then
+        return nil, nil, "Đạo hiệu phải có tối thiểu 3 ký tự."
+    end
+    if ulen > 16 then
+        return nil, nil, "Đạo hiệu tối đa 16 ký tự."
+    end
+
+    local ascii = fold_vietnamese_ascii(clean)
+    -- Only allow letters, digits, and single spaces
+    if string.find(ascii, "[^a-z0-9 ]") then
+        return nil, nil, "Đạo hiệu không được chứa ký tự đặc biệt."
+    end
+
+    local _, letter_count = string.gsub(ascii, "[a-z]", "")
+    if letter_count < 2 then
+        return nil, nil, "Đạo hiệu phải có ít nhất 2 chữ cái hợp nghĩa."
+    end
+
+    if string.find(ascii, "^%d+$") then
+        return nil, nil, "Đạo hiệu không được chỉ gồm chữ số."
+    end
+
+    local nospace = string.gsub(ascii, "%s+", "")
+    if string.find(nospace, "(.)%1%1%1") then
+        return nil, nil, "Đạo hiệu chứa ký tự lặp vô nghĩa."
+    end
+
+    for _, res in ipairs(RESERVED_NAMES) do
+        if nospace == res or string.find(nospace, res, 1, true) == 1 then
+            return nil, nil, "Đạo hiệu này thuộc danh xưng hệ thống, không thể đặt."
+        end
+    end
+
+    if contains_bad_word(clean) then
+        return nil, nil, "Đạo hiệu chứa từ ngữ không phù hợp thuần phong mỹ tục."
+    end
+
+    -- Canonical uniqueness key (case-insensitive & space-insensitive so "Thanh Van" == "thanh  van")
+    local name_key = "name_" .. nospace
+    return clean, name_key, nil
+end
+
+-- =========================================================
+-- 3. ACCOUNT REGISTRY METADATA & UNIQUE DAO NAME LOCK
+-- =========================================================
+local function rpc_register_account_meta(context, payload)
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" then
+        return nk.json_encode({ ok = false, error = "invalid_payload" })
+    end
+    local uname = string.lower(trim_collapse_spaces(tostring(req.username or "")))
+    if #uname < 4 or #uname > 20 or string.find(uname, "[^a-z0-9_%.]") then
+        return nk.json_encode({ ok = false, error = "Tên tài khoản cần 4–20 ký tự (a-z, 0-9, _)." })
+    end
+
+    local acc_key = "acc_" .. uname
+    local existing, _ = read_storage_full(COLLECTION_AUTH, acc_key, SYSTEM_USER_ID)
+    if existing and existing.ownerId and existing.ownerId ~= context.user_id then
+        return nk.json_encode({ ok = false, error = "Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập." })
+    end
+
+    local write_ok = pcall(function()
+        if not existing then
+            nk.storage_write({{
+                collection = COLLECTION_AUTH,
+                key = acc_key,
+                user_id = SYSTEM_USER_ID,
+                value = { ownerId = context.user_id, username = uname, createdAt = nk.time() },
+                version = "*",
+                permission_read = 0,
+                permission_write = 0
+            }})
+        end
+    end)
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "Tên tài khoản này vừa được người khác đăng ký!" })
+    end
+    return nk.json_encode({ ok = true, username = uname, userId = context.user_id })
+end
+
+local function rpc_claim_dao_name(context, payload)
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" then
+        return nk.json_encode({ ok = false, error = "Dữ liệu đặt tên không hợp lệ." })
+    end
+
+    local slot_idx = tonumber(req.slotIndex) or 0
+    local clean_name, name_key, val_err = validate_dao_name(req.daoName)
+    if val_err then
+        return nk.json_encode({ ok = false, error = val_err })
+    end
+
+    local existing, ver = read_storage_full(COLLECTION_NAMES, name_key, SYSTEM_USER_ID)
+    if existing then
+        if existing.ownerId == context.user_id and tonumber(existing.slotIndex) == slot_idx then
+            return nk.json_encode({ ok = true, daoName = clean_name })
+        end
+        return nk.json_encode({ ok = false, error = "Đạo hiệu '" .. clean_name .. "' đã có đạo hữu khác sử dụng!" })
+    end
+
+    -- Release previous name owned by this (user_id, slot_idx) if provided
+    if req.previousDaoName and req.previousDaoName ~= "" then
+        local _, prev_key, _ = validate_dao_name(req.previousDaoName)
+        if prev_key and prev_key ~= name_key then
+            local prev_val, _ = read_storage_full(COLLECTION_NAMES, prev_key, SYSTEM_USER_ID)
+            if prev_val and prev_val.ownerId == context.user_id and tonumber(prev_val.slotIndex) == slot_idx then
+                pcall(function()
+                    nk.storage_delete({{ collection = COLLECTION_NAMES, key = prev_key, user_id = SYSTEM_USER_ID }})
+                end)
+            end
+        end
+    end
+
+    -- Atomic conditional claim (version = "*" fails if another user claimed it in the same millisecond)
+    local claim_ok = pcall(function()
+        nk.storage_write({{
+            collection = COLLECTION_NAMES,
+            key = name_key,
+            user_id = SYSTEM_USER_ID,
+            value = {
+                ownerId = context.user_id,
+                slotIndex = slot_idx,
+                daoName = clean_name,
+                claimedAt = nk.time()
+            },
+            version = ver or "*",
+            permission_read = 2,
+            permission_write = 0
+        }})
+    end)
+
+    if not claim_ok then
+        return nk.json_encode({ ok = false, error = "Đạo hiệu '" .. clean_name .. "' vừa có đạo hữu khác đăng ký!" })
+    end
+
+    return nk.json_encode({ ok = true, daoName = clean_name })
+end
+
+local function rpc_release_dao_name(context, payload)
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or not req.daoName then
+        return nk.json_encode({ ok = false })
+    end
+    local slot_idx = tonumber(req.slotIndex) or 0
+    local _, name_key, _ = validate_dao_name(req.daoName)
+    if not name_key then return nk.json_encode({ ok = false }) end
+
+    local existing, _ = read_storage_full(COLLECTION_NAMES, name_key, SYSTEM_USER_ID)
+    if existing and existing.ownerId == context.user_id and tonumber(existing.slotIndex) == slot_idx then
+        pcall(function()
+            nk.storage_delete({{ collection = COLLECTION_NAMES, key = name_key, user_id = SYSTEM_USER_ID }})
+        end)
+    end
+    return nk.json_encode({ ok = true })
+end
+
+-- =========================================================
+-- 4. CLOUD SAVE (3 CHARACTER SLOTS) & PUBLIC INSPECTOR CARD
+-- =========================================================
+local function rpc_save_cloud_slots(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" then
+        return nk.json_encode({ ok = false, error = "invalid_cloud_payload" })
+    end
+
+    local record = {
+        slot0 = tostring(req.slot0 or ""),
+        slot1 = tostring(req.slot1 or ""),
+        slot2 = tostring(req.slot2 or ""),
+        activeSlot = tonumber(req.activeSlot) or 0,
+        updatedAtMs = nk.time()
+    }
+    write_storage(COLLECTION_CLOUD, "slots_v1", record, context.user_id, 1)
+
+    if type(req.publicProfile) == "table" then
+        req.publicProfile.userId = context.user_id
+        req.publicProfile.updatedAtMs = nk.time()
+        write_storage(COLLECTION_PROFILE, "card", req.publicProfile, context.user_id, 2)
+    end
+
+    return nk.json_encode({ ok = true, updatedAtMs = record.updatedAtMs })
+end
+
+local function rpc_load_cloud_slots(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local data = read_storage(COLLECTION_CLOUD, "slots_v1", context.user_id)
+    if not data then
+        return nk.json_encode({ ok = true, hasCloud = false })
+    end
+    return nk.json_encode({
+        ok = true,
+        hasCloud = true,
+        slot0 = data.slot0 or "",
+        slot1 = data.slot1 or "",
+        slot2 = data.slot2 or "",
+        activeSlot = data.activeSlot or 0,
+        updatedAtMs = data.updatedAtMs or 0
+    })
+end
+
+local function rpc_get_public_profile(context, payload)
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or not req.targetUserId or req.targetUserId == "" then
+        return nk.json_encode({ ok = false })
+    end
+    local card = read_storage(COLLECTION_PROFILE, "card", tostring(req.targetUserId))
+    if not card then
+        return nk.json_encode({ ok = false })
+    end
+    return nk.json_encode({ ok = true, profile = card })
+end
+
+-- =========================================================
+-- 5. WORLD CHAT, DIRECT MESSAGES (WITH FILTER) & HO PHAP
+-- =========================================================
 local function rpc_post_world_chat(context, payload)
     local req = {}
     if payload and payload ~= "" then
@@ -45,12 +424,34 @@ local function rpc_post_world_chat(context, payload)
         if ok and type(decoded) == "table" then req = decoded end
     end
 
-    local msg = tostring(req.message or "")
-    if msg == "" then return nk.json_encode({ ok = false, error = "empty_message" }) end
-    if #msg > 180 then msg = string.sub(msg, 1, 180) end
-
-    local sender = tostring(req.daoName or context.username or "Đạo Hữu")
     local kind = tostring(req.kind or "chat")
+    local now_ms = nk.time()
+    if kind ~= "announce" and context.user_id then
+        local prev_ms = last_chat_ms_by_user[context.user_id] or 0
+        if (now_ms - prev_ms) < CHAT_RATE_LIMIT_MS then
+            return nk.json_encode({ ok = false, error = "rate_limited", message = "Xin chờ 2.5 giây giữa mỗi tin nhắn!" })
+        end
+    end
+
+    local raw_msg = tostring(req.message or "")
+    local msg = raw_msg
+    if kind ~= "announce" then
+        local cleaned, blocked, reason = sanitize_chat_message(raw_msg)
+        if blocked then
+            return nk.json_encode({ ok = false, error = reason or "profanity_blocked", message = "Tin nhắn chứa ngôn từ không phù hợp hoặc lặp ký tự!" })
+        end
+        msg = cleaned
+        if context.user_id then
+            last_chat_ms_by_user[context.user_id] = now_ms
+        end
+    else
+        if #msg > 220 then msg = string.sub(msg, 1, 220) end
+    end
+
+    local sender = trim_collapse_spaces(tostring(req.daoName or context.username or "Đạo Hữu"))
+    if kind ~= "announce" and contains_bad_word(sender) then
+        sender = "Đạo Hữu"
+    end
 
     local data = read_storage(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID) or { items = {} }
     local items = data.items or {}
@@ -60,13 +461,13 @@ local function rpc_post_world_chat(context, payload)
         daoName = sender,
         kind = kind,
         message = msg,
-        ts = nk.time()
+        ts = now_ms
     })
-    while #items > 50 do
+    while #items > 60 do
         table.remove(items, 1)
     end
-    write_storage(COLLECTION_SOCIAL, "world_chat", { items = items }, SYSTEM_USER_ID)
-    return nk.json_encode({ ok = true, count = #items })
+    write_storage(COLLECTION_SOCIAL, "world_chat", { items = items }, SYSTEM_USER_ID, 2)
+    return nk.json_encode({ ok = true, count = #items, cleanedMessage = msg })
 end
 
 local function rpc_get_world_chat(context, payload)
@@ -87,9 +488,20 @@ local function rpc_post_dm(context, payload)
     if not ok or type(req) ~= "table" or not req.targetUserId or not req.message then
         return nk.json_encode({ ok = false, error = "invalid_dm" })
     end
-    local msg = tostring(req.message)
-    if msg == "" then return nk.json_encode({ ok = false, error = "empty" }) end
-    if #msg > 160 then msg = string.sub(msg, 1, 160) end
+
+    local now_ms = nk.time()
+    if context.user_id then
+        local prev_ms = last_chat_ms_by_user[context.user_id] or 0
+        if (now_ms - prev_ms) < 1500 then
+            return nk.json_encode({ ok = false, error = "rate_limited" })
+        end
+    end
+
+    local cleaned, blocked, reason = sanitize_chat_message(req.message)
+    if blocked then
+        return nk.json_encode({ ok = false, error = reason or "profanity_blocked" })
+    end
+    if context.user_id then last_chat_ms_by_user[context.user_id] = now_ms end
 
     local key = dm_key(context.user_id, req.targetUserId)
     local data = read_storage(COLLECTION_SOCIAL, key, SYSTEM_USER_ID) or { items = {} }
@@ -97,11 +509,11 @@ local function rpc_post_dm(context, payload)
     table.insert(items, {
         fromId = context.user_id,
         fromName = tostring(req.daoName or context.username or "Đạo Hữu"),
-        message = msg,
-        ts = nk.time()
+        message = cleaned,
+        ts = now_ms
     })
-    while #items > 30 do table.remove(items, 1) end
-    write_storage(COLLECTION_SOCIAL, key, { items = items }, SYSTEM_USER_ID)
+    while #items > 40 do table.remove(items, 1) end
+    write_storage(COLLECTION_SOCIAL, key, { items = items }, SYSTEM_USER_ID, 2)
     return nk.json_encode({ ok = true, items = items })
 end
 
@@ -136,7 +548,7 @@ local function rpc_assist_hophap(context, payload)
         end
     end
     table.insert(helpers, context.user_id)
-    write_storage(COLLECTION_SOCIAL, key, { helpers = helpers, count = #helpers }, SYSTEM_USER_ID)
+    write_storage(COLLECTION_SOCIAL, key, { helpers = helpers, count = #helpers }, SYSTEM_USER_ID, 2)
     return nk.json_encode({ ok = true, count = #helpers })
 end
 
@@ -148,16 +560,22 @@ end
 
 local function rpc_consume_hophap(context, payload)
     local key = "hophap_" .. tostring(context.user_id)
-    write_storage(COLLECTION_SOCIAL, key, { helpers = {}, count = 0 }, SYSTEM_USER_ID)
+    write_storage(COLLECTION_SOCIAL, key, { helpers = {}, count = 0 }, SYSTEM_USER_ID, 2)
     return nk.json_encode({ ok = true })
 end
 
 ensure_leaderboards()
-nk.register_rpc(rpc_post_world_chat, "rpc_post_world_chat")
-nk.register_rpc(rpc_get_world_chat,  "rpc_get_world_chat")
-nk.register_rpc(rpc_post_dm,         "rpc_post_dm")
-nk.register_rpc(rpc_get_dm,          "rpc_get_dm")
-nk.register_rpc(rpc_assist_hophap,   "rpc_assist_hophap")
-nk.register_rpc(rpc_get_my_hophap,   "rpc_get_my_hophap")
-nk.register_rpc(rpc_consume_hophap,  "rpc_consume_hophap")
-nk.logger_info("[KhiVanChiTu] Nakama Lua module loaded: 3 leaderboards + chat/DM/HoPhap RPCs ready.")
+nk.register_rpc(rpc_register_account_meta, "rpc_register_account_meta")
+nk.register_rpc(rpc_claim_dao_name,        "rpc_claim_dao_name")
+nk.register_rpc(rpc_release_dao_name,      "rpc_release_dao_name")
+nk.register_rpc(rpc_save_cloud_slots,      "rpc_save_cloud_slots")
+nk.register_rpc(rpc_load_cloud_slots,      "rpc_load_cloud_slots")
+nk.register_rpc(rpc_get_public_profile,    "rpc_get_public_profile")
+nk.register_rpc(rpc_post_world_chat,       "rpc_post_world_chat")
+nk.register_rpc(rpc_get_world_chat,        "rpc_get_world_chat")
+nk.register_rpc(rpc_post_dm,               "rpc_post_dm")
+nk.register_rpc(rpc_get_dm,                "rpc_get_dm")
+nk.register_rpc(rpc_assist_hophap,         "rpc_assist_hophap")
+nk.register_rpc(rpc_get_my_hophap,         "rpc_get_my_hophap")
+nk.register_rpc(rpc_consume_hophap,        "rpc_consume_hophap")
+nk.logger_info("[KhiVanChiTu] Nakama Lua v2 loaded: 4 leaderboards + Auth/CloudSave/UniqueDaoName/ChatFilter ready.")

@@ -29,18 +29,18 @@ namespace KhiVanChiTu.Remake
             720f    // 8: Do Kiep (Endgame)
         };
 
-        // Tu Vi mục tiêu quy chuẩn của cả Đại Cảnh Giới (khớp nhịp 720h / 30 ngày ở nhịp chiến đấu chậm rãi mới)
+        // Tu Vi mục tiêu quy chuẩn HARDCORE x100 của cả Đại Cảnh Giới (tập trung treo máy lâu dài)
         private static readonly double[] BaseRealmTotalTuVi =
         {
-            36000,          // 0: Luyen Khi (~4h o ai 1-1 -> 1-10, ~650 kills/h)
-            420000,         // 1: Truc Co (~20h o ai 2-1 -> 2-10)
-            3200000,        // 2: Kim Dan (~48h)
-            22000000,       // 3: Nguyen Anh (~96h)
-            135000000,      // 4: Hoa Than (~144h)
-            720000000,      // 5: Luyen Hu (~180h)
-            3600000000,     // 6: Hop The -> len Dai Thua (~228h, tich luy 720h)
-            22000000000,    // 7: Dai Thua
-            120000000000    // 8: Do Kiep
+            3600000,            // 0: Luyen Khi (x100)
+            42000000,           // 1: Truc Co (x100)
+            320000000,          // 2: Kim Dan (x100)
+            2200000000,         // 3: Nguyen Anh (x100)
+            13500000000,        // 4: Hoa Than (x100)
+            72000000000,        // 5: Luyen Hu (x100)
+            360000000000,       // 6: Hop The (x100)
+            2200000000000,      // 7: Dai Thua (x100)
+            12000000000000      // 8: Do Kiep (x100)
         };
 
         public static double GetRealmTotalTuVi(int realmIndex)
@@ -48,13 +48,13 @@ namespace KhiVanChiTu.Remake
             return BaseRealmTotalTuVi[Mathf.Clamp(realmIndex, 0, BaseRealmTotalTuVi.Length - 1)];
         }
 
-        // Ty le phan bo 10 tang trong 1 Dai Canh Gioi (Tang 10 = 19% -> tong = 100%)
-        // Luyen Khi (R0) nhe nhang hon o T1-T3 (~5 phut len T4 mo Dao Van & Loi Phat), bu sang T7-T9 va giu nguyen T10 = 19%!
+        // Ty le phan bo 10 tang trong 1 Dai Canh Gioi (Tang 10 = 19% -> tong = 1.000)
+        // Luyen Khi (R0) T1-T3 giu nhip onboarding ~15-20p len T4 mo Dao Van & Loi Phat, T4-T10 & Truc Co+ hardcore x100!
         private static readonly double[] LuyenKhiSubStageWeights =
         {
-            0.018, 0.026, 0.036, // Tang 1-3: So Ky (~5-6 phut dau game)
-            0.065, 0.080, 0.100, // Tang 4-6: Trung Ky
-            0.135, 0.165, 0.185, // Tang 7-9: Hau Ky
+            0.004, 0.006, 0.008, // Tang 1-3: So Ky (~15-20p dau game voi 50-100 quai/tang)
+            0.062, 0.085, 0.115, // Tang 4-6: Trung Ky (Hardcore)
+            0.155, 0.180, 0.195, // Tang 7-9: Hau Ky (Hardcore)
             0.190                // Tang 10: Dinh Phong Binh Canh (19.0%)
         };
 
@@ -85,10 +85,167 @@ namespace KhiVanChiTu.Remake
             0.95f, 0.85f, 0.75f, 0.65f, 0.55f, 0.45f, 0.35f, 0.25f, 0.15f
         };
 
+        // Chuc Phuc (Pity) da duoc GO BO HOAN TOAN theo yeu cau hardcore
         public static readonly float[] SwordMergePityStep =
         {
-            0.15f, 0.12f, 0.10f, 0.08f, 0.07f, 0.06f, 0.05f, 0.05f, 0.04f
+            0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f
         };
+
+        // 10-Page Expandable Inventory (8 free -> 200 max across 10 pages x 20 slots, anti-inflation Linh Thach sink)
+        // Page 1 rows: 8->12 (5K), 12->16 (25K), 16->20 (120K)
+        // Pages 2..10 (20 slots each): 2M, 12M, 60M, 300M, 1.5B, 7.5B, 35B, 150B, 600B LT
+        public const int InventoryPageSize = 20;
+        public const int InventoryMaxPages = 10;
+        public const int InventoryMaxSlots = InventoryPageSize * InventoryMaxPages; // 200
+
+        public static readonly double[] InventoryRowUnlockCostsLt =
+        {
+            5_000,              // 8  -> 12 (Trang 1 - Hang 3)
+            25_000,             // 12 -> 16 (Trang 1 - Hang 4)
+            120_000,            // 16 -> 20 (Trang 1 - Hang 5)
+            2_000_000,          // 20 -> 40 (Mo Trang 2)
+            12_000_000,         // 40 -> 60 (Mo Trang 3)
+            60_000_000,         // 60 -> 80 (Mo Trang 4)
+            300_000_000,        // 80 -> 100 (Mo Trang 5)
+            1_500_000_000,      // 100 -> 120 (Mo Trang 6)
+            7_500_000_000,      // 120 -> 140 (Mo Trang 7)
+            35_000_000_000,     // 140 -> 160 (Mo Trang 8)
+            150_000_000_000,    // 160 -> 180 (Mo Trang 9)
+            600_000_000_000     // 180 -> 200 (Mo Trang 10 Max)
+        };
+
+        public static double GetNextInventoryUnlockStep(int currentUnlockedSlots, out int slotsAdded, out int targetPageNumber)
+        {
+            int cur = Mathf.Clamp(currentUnlockedSlots, 8, InventoryMaxSlots);
+            if (cur >= InventoryMaxSlots)
+            {
+                slotsAdded = 0;
+                targetPageNumber = InventoryMaxPages;
+                return -1;
+            }
+            if (cur < InventoryPageSize)
+            {
+                int rowStep = Mathf.Clamp((cur - 8) / 4, 0, 2);
+                slotsAdded = Mathf.Min(4, InventoryPageSize - cur);
+                targetPageNumber = 1;
+                return InventoryRowUnlockCostsLt[rowStep];
+            }
+            int unlockedPages = cur / InventoryPageSize; // 1..9
+            int costIdx = Mathf.Clamp(3 + (unlockedPages - 1), 3, InventoryRowUnlockCostsLt.Length - 1);
+            slotsAdded = InventoryPageSize;
+            targetPageNumber = unlockedPages + 1;
+            return InventoryRowUnlockCostsLt[costIdx];
+        }
+
+        public static double GetNextInventoryRowUnlockCost(int currentUnlockedSlots)
+        {
+            return GetNextInventoryUnlockStep(currentUnlockedSlots, out _, out _);
+        }
+
+        // =========================================================
+        // V5: NGU KIEM (SWORD RIDING — UNLOCKS AT TRUC CO T1, LV.1..50, 5 TIERS)
+        // =========================================================
+        public const int SwordRidingMaxLevel = 50;
+
+        public static readonly string[] SwordRidingTierNames =
+        {
+            "Thanh Phong Kiếm",   // Bậc 1 (Lv.1-10)
+            "Bích Lạc Linh Kiếm", // Bậc 2 (Lv.11-20)
+            "Tử Tiêu Lôi Kiếm",   // Bậc 3 (Lv.21-30)
+            "Kim Ô Phần Kiếm",    // Bậc 4 (Lv.31-40)
+            "Thái Hư Tiên Kiếm"   // Bậc 5 (Lv.41-50)
+        };
+
+        public static readonly string[] SwordRidingTierPassiveDescs =
+        {
+            "Bậc 1 · Ngự Phong: Cưỡi Cự Kiếm 3D lơ lửng, lướt mượt qua chướng ngại nhỏ & mở Xuyên Giáp.",
+            "Bậc 2 · Kiếm Khí Lưu Ảnh: Khi đang Ngự Kiếm lướt sát quái sẽ để lại luồng kiếm khí gây sát thương AoE liên tục.",
+            "Bậc 3 · Vạn Kiếm Hưởng Ứng: +12% Tốc Độ Đánh & Bay của toàn bộ Phi Kiếm hộ thân.",
+            "Bậc 4 · Kim Ô Trảm Phá: +18% Sát Thương Chí Mạng khi đang kích hoạt Ngự Kiếm.",
+            "Bậc 5 · Thái Hư Kiếm Vực: Cứ mỗi 4 giây phát nổ Kiếm Vực r=4.8m gây 240% sát thương quanh thân."
+        };
+
+        public static int GetSwordRidingTier(int level)
+        {
+            if (level <= 0) return 0;
+            return Mathf.Clamp((level - 1) / 10, 0, SwordRidingTierNames.Length - 1);
+        }
+
+        public static string GetSwordRidingTierName(int level)
+        {
+            return SwordRidingTierNames[GetSwordRidingTier(level)];
+        }
+
+        public static float GetSwordRidingMoveBonus(int level)
+        {
+            if (level <= 0) return 0f;
+            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
+            return 0.15f + (lv - 1) * (0.50f / 49f); // +15% -> +65%
+        }
+
+        public static float GetSwordRidingArmorPen(int level)
+        {
+            if (level <= 0) return 0f;
+            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
+            return 0.08f + (lv - 1) * (0.52f / 49f); // +8% -> +60% Xuyen Giap (counters StoneArmor Elite!)
+        }
+
+        public static float GetSwordRidingDamageBonus(int level)
+        {
+            if (level <= 0) return 0f;
+            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
+            return 0.08f + (lv - 1) * (1.12f / 49f); // +8% -> +120% All Sword Damage
+        }
+
+        public static float GetSwordRidingEvasion(int level)
+        {
+            if (level <= 0) return 0f;
+            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
+            return 0.05f + (lv - 1) * (0.20f / 49f); // +5% -> +25% Evasion while riding
+        }
+
+        public static void GetSwordRidingUnlockCost(out double ltCost, out int oreCost, out int swordLevel, out int swordCount)
+        {
+            ltCost = 3_000;
+            oreCost = 10;
+            swordLevel = 1;
+            swordCount = 1;
+        }
+
+        public static void GetSwordRidingUpgradeCost(int targetLevel, out double ltCost, out int oreCost, out int swordMatLevel, out int swordMatCount)
+        {
+            int lv = Mathf.Clamp(targetLevel, 2, SwordRidingMaxLevel);
+            ltCost = Math.Round(1_800.0 * Math.Pow(1.24, lv - 2));
+            oreCost = 4 + lv * 2;
+            bool isTierBreakthrough = (lv % 10 == 1); // Lv 11, 21, 31, 41
+            if (isTierBreakthrough)
+            {
+                int tier = GetSwordRidingTier(lv); // 1..4
+                swordMatLevel = Mathf.Clamp(tier + 1, 2, 5);
+                swordMatCount = 1;
+                ltCost = Math.Round(ltCost * 2.2);
+                oreCost += tier * 10;
+            }
+            else
+            {
+                swordMatLevel = 0;
+                swordMatCount = 0;
+            }
+        }
+
+        public static double GetDismantleYieldLt(string itemKind, int tierOrRarity, int qty = 1)
+        {
+            int q = Mathf.Max(1, qty);
+            double perUnit = itemKind switch
+            {
+                "sword" => Math.Round(35.0 * Math.Pow(2.35, Mathf.Clamp(tierOrRarity - 1, 0, 9))),
+                "equip" => Math.Round(80.0 * Math.Pow(2.6, Mathf.Clamp(tierOrRarity, 0, 4))),
+                "herb" => Math.Round(65.0 * Math.Pow(2.2, Mathf.Clamp(tierOrRarity - 1, 0, 5))),
+                "pill" => Math.Round(120.0 * Math.Pow(2.4, Mathf.Clamp(tierOrRarity, 0, 4))),
+                _ => 25.0
+            };
+            return Math.Round(perUnit * q);
+        }
 
         public static readonly double[] SwordMergeLinhThachCost =
         {
@@ -303,43 +460,47 @@ namespace KhiVanChiTu.Remake
 
             // Within-act intra-stage pacing multiplier (1-1 = 0.92x -> 1-9 = 1.24x -> 1-10 = 1.28x)
             double stageFactor = 0.92 + (stageNum - 1) * 0.040;
-            // Target TTK for normal monster: ~4.0s early -> ~6.2s late (deliberate, weighty pace)
-            double targetNormalTtk = 4.3 + diffIdx * 0.30 + (stageNum - 1) * 0.05;
-            double normalBaseHp = Math.Max(28.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
+            // V5 Enemy Strength Buff (+2.2x..3.0x from Truc Co -> Do Kiep; gentler 1.35x..1.85x in Act 1 onboarding)
+            double v5PowerMult = reqR == 0
+                ? (1.35 + (stageNum - 1) * 0.055)
+                : Math.Min(3.0, 2.20 + (reqR - 1) * 0.12);
+            // Horde-balanced normal mob TTK (~2.4s early -> ~4.2s late) so buffed horde & Elites challenge Sword Riding + Formations!
+            double targetNormalTtk = (1.9 + diffIdx * 0.18 + (stageNum - 1) * 0.03) * (v5PowerMult * 0.68);
+            double normalBaseHp = Math.Max(32.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
 
-            // Boss tankiness multiplier: 7.0x -> 8.2x normal 10th-stage base (~8.2x-10x X-9, ~33x-45x X-1)
-            // Delivers ~38-52s dramatic tanky Boss duel at recommended Realm (beatable inside 60s limit, punishing if under-geared!)
-            double bossTankMult = 7.0 + diffIdx * 0.40;
-            enemyHp = isBoss ? Math.Round(normalBaseHp * bossTankMult) : normalBaseHp;
+            // Boss HP synchronized cleanly to 60s Boss duel window (44.8s Act 1 -> 58.2s Endgame Boss 120, >30x stage 1-1!)
+            double targetBossTtk = 35.0 + diffIdx * 3.5;
+            enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
-            // Monster hit damage: ~3.4% on-curve EHP per slow hit (~2.1s), Boss hits 2.15x harder (~9.2% EHP per 2.4s slam)
-            double normalHit = Math.Max(7.0, Math.Round(expectedEhp * 0.034 * stageFactor));
-            enemyDamage = isBoss ? Math.Round(normalHit * 2.15) : normalHit;
+            // Buffed monster damage (~2.1x..2.7x higher pressure for 64-72 dense horde + Sword Riding evasion/defense value)
+            double normalHit = Math.Max(6.0, Math.Round(expectedEhp * 0.0135 * stageFactor * Math.Min(2.4, v5PowerMult * 0.82)));
+            enemyDamage = isBoss ? Math.Round(normalHit * 4.2) : normalHit;
 
-            // Continuous strictly monotonic Tu Vi & Linh Thach scaling across ALL 120 stages (R0..R8, zero drops across Act boundaries!)
+            // Continuous strictly monotonic Tu Vi & Linh Thach scaling (divided by 100.0 baseline so x100 BaseRealmTotalTuVi is GENUINELY x100 harder!)
             double cultProg = lin < 30
                 ? (lin / 10.0)
                 : (3.0 + (lin - 30) * (5.7 / 89.0));
             int rLow = Mathf.Clamp((int)Math.Floor(cultProg), 0, BaseRealmTotalTuVi.Length - 2);
             int rHigh = rLow + 1;
             double frac = Math.Max(0.0, Math.Min(1.0, cultProg - rLow));
-            double anchorLow = GetRealmTotalTuVi(rLow) / (ExpectedRealmHours24x7[rLow] * 650.0 * (1.0 + rLow * 0.22));
-            double anchorHigh = GetRealmTotalTuVi(rHigh) / (ExpectedRealmHours24x7[rHigh] * 650.0 * (1.0 + rHigh * 0.22));
+            double anchorLow = (GetRealmTotalTuVi(rLow) / 100.0) / (ExpectedRealmHours24x7[rLow] * 650.0 * (1.0 + rLow * 0.22));
+            double anchorHigh = (GetRealmTotalTuVi(rHigh) / 100.0) / (ExpectedRealmHours24x7[rHigh] * 650.0 * (1.0 + rHigh * 0.22));
             double interpTuVi = anchorLow * Math.Pow(anchorHigh / Math.Max(1.0, anchorLow), frac);
             double normalTuVi = Math.Max(11.0, Math.Round(interpTuVi * 0.80));
-            tuViPerKill = isBoss ? Math.Round(normalTuVi * 11.0) : normalTuVi;
+            tuViPerKill = isBoss ? Math.Round(normalTuVi * 18.0) : normalTuVi;
 
             // Linh Thach per kill strictly climbs with stage & difficulty
             double normalLt = Math.Max(9.0, Math.Round(normalTuVi * (0.85 + cultProg * 0.095)));
-            linhThachPerKill = isBoss ? Math.Round(normalLt * 12.0) : normalLt;
+            linhThachPerKill = isBoss ? Math.Round(normalLt * 20.0) : normalLt;
 
             recommendedPower = Math.Round(expectedDps * (isBoss ? 1.15 : 0.90) * 10.0);
         }
 
         public static float GetSwordMergeEffectiveChance(int fromLevel, float pityBonus)
         {
+            // Chuc Phuc (pityBonus) da bi go bo hoan toan
             int idx = Mathf.Clamp(fromLevel - 1, 0, SwordMergeBaseRate.Length - 1);
-            return Mathf.Clamp01(SwordMergeBaseRate[idx] + pityBonus);
+            return Mathf.Clamp01(SwordMergeBaseRate[idx]);
         }
 
         public static double GetSwordMergeCost(int fromLevel)
@@ -392,6 +553,7 @@ namespace KhiVanChiTu.Remake
                 RemakeFeatureId.PvpArena => linearRealmStage >= 35,           // Nguyen Anh Tang 5 (Luan Kiem Dai)
                 RemakeFeatureId.Companions => linearRealmStage >= 17,         // Truc Co Tang 7 (Linh Thu Ho Dao)
                 RemakeFeatureId.CodexCollection => true,                      // Do Giam Van Gioi
+                RemakeFeatureId.SwordRiding => linearRealmStage >= 11,        // Truc Co So Ky (Ngu Kiem 3D)
                 RemakeFeatureId.OnlineFeatures => true,
                 _ => false
             };
@@ -415,6 +577,7 @@ namespace KhiVanChiTu.Remake
             RemakeFeatureId.PvpArena => "Mở ở Nguyên Anh Tầng 5",
             RemakeFeatureId.Companions => "Mở ở Trúc Cơ Tầng 7",
             RemakeFeatureId.CodexCollection => "Đã mở",
+            RemakeFeatureId.SwordRiding => "Mở ở Trúc Cơ Sơ Kỳ",
             RemakeFeatureId.OnlineFeatures => "Mở ở Mốc 3 (Online LAN)",
             _ => "Đã mở"
         };

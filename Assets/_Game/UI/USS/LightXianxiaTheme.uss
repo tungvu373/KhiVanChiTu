@@ -51,7 +51,7 @@
     -unity-slice-scale: 0.20;
     background-color: transparent;
     border-width: 0;
-    padding: 14px;
+    padding: 20px;
 }
 
 .panel-compact {

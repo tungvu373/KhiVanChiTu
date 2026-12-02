@@ -120,7 +120,17 @@ namespace KhiVanChiTu.Remake
         PvpComingSoon = 14,
         PvpArena = 15,
         Companions = 16,
-        CodexCollection = 17
+        CodexCollection = 17,
+        SwordRiding = 18
+    }
+
+    public enum RemakeEliteAffix
+    {
+        None = 0,
+        StoneArmor = 1, // Hộ Giáp Nham Thạch (-50% DMG, countered by Ngự Kiếm Armor Pen)
+        Berserk = 2,    // Cuồng Bạo (+45% Speed & ATK below 40% HP)
+        LifeLeech = 3,  // Hấp Linh (Heals 8% Max HP on hit)
+        VenomNova = 4   // Lôi Độc (Explodes r=3.2m AoE ring on death)
     }
 
     public enum RemakeArenaMode

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -28,47 +29,185 @@ namespace KhiVanChiTu.Remake
             public int mergedCount;
         }
 
+        private sealed class ActiveSlashArc
+        {
+            public Transform root;
+            public MeshRenderer renderer;
+            public float elapsed;
+            public float duration;
+            public float baseScale;
+            public Color coreColor;
+            public Color edgeColor;
+            public bool active;
+        }
+
+        private sealed class ActiveDomeBurst
+        {
+            public Transform root;
+            public MeshRenderer renderer;
+            public float elapsed;
+            public float duration;
+            public float startRadius;
+            public float endRadius;
+            public Color mainColor;
+            public Color rimColor;
+            public bool active;
+        }
+
+        private sealed class ActiveGroundCrack
+        {
+            public Transform root;
+            public MeshRenderer renderer;
+            public float elapsed;
+            public float duration;
+            public Color borderColor;
+            public Color fillColor;
+            public bool active;
+        }
+
+        private sealed class RainSwordSlot
+        {
+            public Transform root;
+            public TrailRenderer trail;
+            public Transform followPlayer;
+            public Vector3 backLocalOffset;
+            public Vector3 startPos;
+            public Vector3 endPos;
+            public float hoverDuration;
+            public float launchDelay;
+            public float elapsed;
+            public float flightDuration;
+            public bool launched;
+            public bool impacted;
+            public bool active;
+        }
+
+        // Sustained 3.5s Wide-AoE Loi Phat Storm state
+        private float _loiPhatStormRemaining;
+        private float _loiPhatNextBoltTimer;
+        private Vector3 _loiPhatStormCenter;
+        private static readonly Quaternion BladeTipNoseDownFlip = Quaternion.Euler(0f, 180f, 0f);
+
         private readonly HitCoalesceEntry[] _hitCoalesce = new HitCoalesceEntry[8];
         private int _hitCoalesceCursor;
         private VfxVisualPriority _dominantPriority;
         private float _dominantUntilTime;
+
+        private RemakeStylizedVfxBankSO _bank;
+        private MaterialPropertyBlock _mpb;
 
         private ParticleSystem _hitSparks;
         private ParticleSystem _critBurst;
         private ParticleSystem _critStarFlash;
         private ParticleSystem _deathDissolve;
         private ParticleSystem _shockwaveRing;
+        private ParticleSystem _footstepDust;
+
         private LineRenderer[] _boltPool;
         private float[] _boltTimers;
         private int _boltCursor;
 
-        private ParticleSystem _wanJianRainPs;
-        private GameObject _yinYangDisc;
+        // 3D Stylized Mesh Pools (Zero Square Quads!)
+        private readonly List<ActiveSlashArc> _slashPool = new List<ActiveSlashArc>(6);
+        private readonly List<ActiveDomeBurst> _domePool = new List<ActiveDomeBurst>(6);
+        private readonly List<ActiveGroundCrack> _crackPool = new List<ActiveGroundCrack>(6);
+        private readonly List<RainSwordSlot> _rainSwordPool = new List<RainSwordSlot>(18);
+
+        // 3D Yin-Yang Taiji Domain (Dual Counter-Rotating Rings + Vortex Cylinder)
+        private Transform _yinYangRoot;
+        private Transform _yinYangInnerDisc;
+        private Transform _yinYangOuterRune;
+        private Transform _yinYangVortexCyl;
         private float _yinYangTimer;
-        private GameObject _palmStrikeDisc;
+
+        // 3D An Chuong Celestial Golden Palm
+        private Transform _palmRoot;
+        private Transform _palmHandMesh;
+        private Transform _palmSkyHalo;
         private float _palmTimer;
+        private bool _palmImpacted;
         private Vector3 _palmImpactPos;
+
+        // 3D Character Level-Up Golden Pillar (Tracks Moving Player!)
+        private Transform _levelUpRoot;
+        private Transform _levelUpCylinder;
+        private Transform _levelUpRuneDisc;
+        private MeshRenderer _levelUpCylRenderer;
+        private Transform _levelUpFollowTarget;
+        private float _levelUpTimer;
+        private float _levelUpDuration;
+
         private int _hitStopToken;
         private RemakeTribulationVfx _tribulationVfx;
+        private RemakeSoulOrbPool _soulOrbPool;
 
-        private Material _sparkMat;
-        private Material _critStarMat;
-        private Material _wispMat;
-        private Material _ringMat;
-        private Material _boltMat;
-        private Material _yinYangMat;
-        private Material _palmMat;
-        private Material _wanJianMat;
-        private Texture2D _glowTex;
-        private Texture2D _streakTex;
-        private Texture2D _star4Tex;
-        private Texture2D _bladeRainTex;
-        private Texture2D _ringTex;
+        // Fallback runtime materials only when running isolated headless EditMode tests without asset load
+        private readonly List<UnityEngine.Object> _ownedTempAssets = new List<UnityEngine.Object>();
+
+        private static readonly int PropProgress = Shader.PropertyToID("_Progress");
+        private static readonly int PropCoreColor = Shader.PropertyToID("_CoreColor");
+        private static readonly int PropEdgeColor = Shader.PropertyToID("_EdgeColor");
+        private static readonly int PropMainColor = Shader.PropertyToID("_MainColor");
+        private static readonly int PropRimColor = Shader.PropertyToID("_RimColor");
+        private static readonly int PropDissolve = Shader.PropertyToID("_Dissolve");
+        private static readonly int PropBorderColor = Shader.PropertyToID("_BorderColor");
+        private static readonly int PropFillColor = Shader.PropertyToID("_FillColor");
+        private static readonly int PropFillProgress = Shader.PropertyToID("_FillProgress");
+        private static readonly int PropShapeMode = Shader.PropertyToID("_ShapeMode");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStaticState()
+        private static void ResetStaticState() => Instance = null;
+
+        public static void GetSwordTierPalette(int swordLevel, out Color coreHdr, out Color edgeHdr, out float widthScale)
         {
-            Instance = null;
+            int lv = Mathf.Clamp(swordLevel, 1, 10);
+            widthScale = Mathf.Lerp(0.92f, 1.48f, (lv - 1) / 9f);
+            switch (lv)
+            {
+                case 1:
+                case 2: // Thanh Ngoc (Crisp Sunlit Jade)
+                    coreHdr = new Color(1.95f, 2.25f, 2.05f, 1f);
+                    edgeHdr = new Color(0.22f, 1.45f, 1.08f, 1f);
+                    break;
+                case 3:
+                case 4: // Thien Lam (Azure Sky)
+                    coreHdr = new Color(2.05f, 2.25f, 2.45f, 1f);
+                    edgeHdr = new Color(0.24f, 1.15f, 1.85f, 1f);
+                    break;
+                case 5:
+                case 6: // Tu Loi (Violet Thunder)
+                    coreHdr = new Color(2.25f, 1.95f, 2.50f, 1f);
+                    edgeHdr = new Color(1.18f, 0.42f, 1.95f, 1f);
+                    break;
+                case 7:
+                case 8: // Huyen Kim (Radiant Gold)
+                    coreHdr = new Color(2.50f, 2.30f, 1.65f, 1f);
+                    edgeHdr = new Color(1.95f, 1.18f, 0.22f, 1f);
+                    break;
+                default: // Thai Hu Tien Kim (Celestial Sovereign Gold-Jade)
+                    coreHdr = new Color(2.65f, 2.50f, 1.95f, 1f);
+                    edgeHdr = new Color(2.20f, 1.55f, 0.38f, 1f);
+                    break;
+            }
+        }
+
+        public static void GetRealmAuraPalette(int realmIndex, out Color primaryHdr, out Color rimHdr, out float radiusScale)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, 8);
+            radiusScale = 1.0f + r * 0.085f;
+            primaryHdr = r switch
+            {
+                0 => new Color(0.32f, 1.20f, 0.92f, 0.72f), // Luyen Khi
+                1 => new Color(0.26f, 1.42f, 1.18f, 0.80f), // Truc Co
+                2 => new Color(1.55f, 1.18f, 0.28f, 0.85f), // Kim Dan
+                3 => new Color(0.35f, 1.25f, 1.85f, 0.88f), // Nguyen Anh
+                4 => new Color(1.25f, 0.48f, 1.88f, 0.90f), // Hoa Than
+                5 => new Color(0.45f, 1.65f, 1.55f, 0.92f), // Luyen Hu
+                6 => new Color(1.75f, 1.35f, 0.42f, 0.94f), // Hop The
+                7 => new Color(2.05f, 1.62f, 0.52f, 0.96f), // Dai Thua
+                _ => new Color(2.25f, 1.85f, 0.75f, 1.00f)  // Do Kiep
+            };
+            rimHdr = Color.Lerp(primaryHdr, new Color(2.3f, 2.2f, 1.7f, 1f), 0.55f);
         }
 
         private void Awake()
@@ -79,25 +218,18 @@ namespace KhiVanChiTu.Remake
                 return;
             }
             Instance = this;
+            _mpb = new MaterialPropertyBlock();
             InitializePools();
         }
 
         private void OnDestroy()
         {
             if (_hitStopToken > 0 && Time.timeScale != 1f) Time.timeScale = 1f;
-            if (_sparkMat != null) Destroy(_sparkMat);
-            if (_critStarMat != null) Destroy(_critStarMat);
-            if (_wispMat != null) Destroy(_wispMat);
-            if (_ringMat != null) Destroy(_ringMat);
-            if (_boltMat != null) Destroy(_boltMat);
-            if (_yinYangMat != null) Destroy(_yinYangMat);
-            if (_palmMat != null) Destroy(_palmMat);
-            if (_wanJianMat != null) Destroy(_wanJianMat);
-            if (_glowTex != null) Destroy(_glowTex);
-            if (_streakTex != null) Destroy(_streakTex);
-            if (_star4Tex != null) Destroy(_star4Tex);
-            if (_bladeRainTex != null) Destroy(_bladeRainTex);
-            if (_ringTex != null) Destroy(_ringTex);
+            for (int i = 0; i < _ownedTempAssets.Count; i++)
+            {
+                if (_ownedTempAssets[i] != null) Destroy(_ownedTempAssets[i]);
+            }
+            _ownedTempAssets.Clear();
             if (Instance == this) Instance = null;
         }
 
@@ -112,12 +244,12 @@ namespace KhiVanChiTu.Remake
             _dominantUntilTime = 0f;
             for (int i = 0; i < _hitCoalesce.Length; i++) _hitCoalesce[i] = default;
 
-            if (_hitSparks != null) _hitSparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (_critBurst != null) _critBurst.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (_critStarFlash != null) _critStarFlash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (_deathDissolve != null) _deathDissolve.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (_shockwaveRing != null) _shockwaveRing.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            if (_wanJianRainPs != null) _wanJianRainPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _hitSparks?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _critBurst?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _critStarFlash?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _deathDissolve?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _shockwaveRing?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            _footstepDust?.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             if (_boltPool != null)
             {
@@ -127,10 +259,38 @@ namespace KhiVanChiTu.Remake
                     if (_boltPool[i] != null) _boltPool[i].enabled = false;
                 }
             }
+
+            for (int i = 0; i < _slashPool.Count; i++)
+            {
+                _slashPool[i].active = false;
+                if (_slashPool[i].root != null) _slashPool[i].root.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < _domePool.Count; i++)
+            {
+                _domePool[i].active = false;
+                if (_domePool[i].root != null) _domePool[i].root.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < _crackPool.Count; i++)
+            {
+                _crackPool[i].active = false;
+                if (_crackPool[i].root != null) _crackPool[i].root.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < _rainSwordPool.Count; i++)
+            {
+                _rainSwordPool[i].active = false;
+                if (_rainSwordPool[i].trail != null) _rainSwordPool[i].trail.emitting = false;
+                if (_rainSwordPool[i].root != null) _rainSwordPool[i].root.gameObject.SetActive(false);
+            }
+
             _yinYangTimer = 0f;
-            if (_yinYangDisc != null) _yinYangDisc.SetActive(false);
+            if (_yinYangRoot != null) _yinYangRoot.gameObject.SetActive(false);
             _palmTimer = 0f;
-            if (_palmStrikeDisc != null) _palmStrikeDisc.SetActive(false);
+            if (_palmRoot != null) _palmRoot.gameObject.SetActive(false);
+            _levelUpTimer = 0f;
+            if (_levelUpRoot != null) _levelUpRoot.gameObject.SetActive(false);
+            _loiPhatStormRemaining = 0f;
+
+            _soulOrbPool?.ClearAll();
         }
 
         private bool TryClaimDominantFlash(VfxVisualPriority priority, float duration)
@@ -143,16 +303,180 @@ namespace KhiVanChiTu.Remake
             return true;
         }
 
-        public void SpawnTutorialEmbryoRing(Vector3 worldPos)
+        // =========================================================
+        // NEW ACTION-COMBAT, SOUL ABSORB, LEVEL-UP & BOSS SLAM VFX
+        // =========================================================
+        public void SpawnMeleeSlashArc(Vector3 playerWorldPos, Quaternion playerRot, int comboStep, int swordLevel)
         {
-            TryClaimDominantFlash(VfxVisualPriority.RareOrForge, 0.55f);
+            var slot = AcquireSlashSlot();
+            if (slot == null) return;
+
+            GetSwordTierPalette(swordLevel, out Color coreHdr, out Color edgeHdr, out float tierWidth);
+            if (comboStep == 3)
+            {
+                // Finisher slash gets radiant golden-jade boost
+                coreHdr = Color.Lerp(coreHdr, new Color(2.6f, 2.35f, 1.5f, 1f), 0.55f);
+                edgeHdr = Color.Lerp(edgeHdr, new Color(2.1f, 1.25f, 0.28f, 1f), 0.55f);
+            }
+
+            Quaternion rollTilt = comboStep switch
+            {
+                1 => Quaternion.Euler(8f, 0f, -14f),   // Horizontal right-to-left sweep
+                2 => Quaternion.Euler(-12f, 180f, 28f), // Reverse diagonal upward slash
+                _ => Quaternion.Euler(52f, 0f, -8f)     // Heavy downward spinning cleave
+            };
+
+            slot.elapsed = 0f;
+            slot.duration = comboStep == 3 ? 0.32f : 0.24f;
+            slot.baseScale = (comboStep == 3 ? 1.28f : 1.02f) * Mathf.Lerp(0.95f, 1.25f, (tierWidth - 0.92f) / 0.56f);
+            slot.coreColor = coreHdr;
+            slot.edgeColor = edgeHdr;
+            slot.active = true;
+
+            slot.root.SetPositionAndRotation(playerWorldPos + Vector3.up * 0.98f, playerRot * rollTilt);
+            slot.root.localScale = Vector3.one * slot.baseScale;
+            slot.root.gameObject.SetActive(true);
+            UpdateSlashMaterialBlock(slot, 0.05f);
+        }
+
+        public void SpawnComboFinisherExplosion(Vector3 impactPos, int swordLevel)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.Crit, 0.35f);
+            GetSwordTierPalette(swordLevel, out Color coreHdr, out Color edgeHdr, out _);
+
+            SpawnDomeBurst(impactPos, 0.45f, 2.95f, 0.34f, edgeHdr, coreHdr);
+            SpawnGroundCrack(impactPos, 2.6f, 0.85f, coreHdr, edgeHdr * 0.65f);
+
+            float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
+            if (_critBurst != null)
+            {
+                _critBurst.transform.position = impactPos + Vector3.up * 0.45f;
+                _critBurst.Emit(Mathf.Max(4, Mathf.RoundToInt(10 * scale)));
+            }
+            if (_critStarFlash != null && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
+            {
+                _critStarFlash.transform.position = impactPos + Vector3.up * 0.65f;
+                _critStarFlash.Emit(2);
+            }
+
+            TriggerHitStop(0.038f);
+            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.4f : 1f;
+            MeadowEnvironmentController.Instance?.AddCameraTrauma(0.16f * shakeScale);
+        }
+
+        public void SpawnCharacterLevelUpPillar(Transform followTarget, bool isMajorRealm)
+        {
+            if (_levelUpRoot == null) return;
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, isMajorRealm ? 1.3f : 0.85f);
+
+            _levelUpFollowTarget = followTarget;
+            _levelUpDuration = isMajorRealm ? 1.45f : 0.95f;
+            _levelUpTimer = _levelUpDuration;
+
+            Vector3 basePos = followTarget != null ? followTarget.position : Vector3.zero;
+            _levelUpRoot.position = basePos;
+            _levelUpRoot.localScale = Vector3.one * (isMajorRealm ? 1.32f : 1.0f);
+            _levelUpRoot.gameObject.SetActive(true);
+
+            SpawnDomeBurst(basePos, 0.35f, isMajorRealm ? 3.4f : 2.3f, 0.45f,
+                new Color(1.85f, 1.45f, 0.35f, 0.85f),
+                new Color(2.4f, 2.2f, 1.35f, 1f));
+
+            if (_critStarFlash != null && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
+            {
+                _critStarFlash.transform.position = basePos + Vector3.up * 1.35f;
+                _critStarFlash.Emit(isMajorRealm ? 5 : 3);
+            }
+        }
+
+        public void SpawnDashAfterimage(Vector3 worldPos, Quaternion facingRot)
+        {
             if (_shockwaveRing != null)
             {
                 var main = _shockwaveRing.main;
-                main.startColor = new Color(0.55f, 0.96f, 0.82f, 0.72f);
-                _shockwaveRing.transform.position = new Vector3(worldPos.x, 0.14f, worldPos.z);
+                main.startColor = new Color(0.38f, 0.98f, 0.84f, 0.65f);
+                _shockwaveRing.transform.position = worldPos + Vector3.up * 0.14f;
                 _shockwaveRing.Emit(1);
             }
+            if (_deathDissolve != null)
+            {
+                _deathDissolve.transform.position = worldPos + Vector3.up * 0.75f;
+                _deathDissolve.Emit(6);
+            }
+        }
+
+        public void SpawnFootstepMote(Vector3 footPos)
+        {
+            if (_footstepDust == null) return;
+            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal) return;
+            _footstepDust.transform.position = footPos + Vector3.up * 0.08f;
+            _footstepDust.Emit(1);
+        }
+
+        public void SpawnSoulAbsorbPulse(Vector3 playerFeetPos)
+        {
+            if (_shockwaveRing == null) return;
+            var main = _shockwaveRing.main;
+            main.startColor = new Color(0.42f, 1.0f, 0.84f, 0.38f);
+            _shockwaveRing.transform.position = new Vector3(playerFeetPos.x, 0.10f, playerFeetPos.z);
+            _shockwaveRing.Emit(1);
+        }
+
+        public void SpawnBossSlamExplosion(Vector3 pos, float radius, bool isEntrance = false)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 0.60f);
+            Color mainHdr = isEntrance ? new Color(1.65f, 0.45f, 1.45f, 0.90f) : new Color(2.15f, 0.42f, 0.20f, 0.92f);
+            Color rimHdr = new Color(2.45f, 1.65f, 0.55f, 1.0f);
+
+            SpawnDomeBurst(pos, 0.55f, Mathf.Max(2.5f, radius * 1.05f), 0.44f, mainHdr, rimHdr);
+            SpawnGroundCrack(pos, Mathf.Max(2.8f, radius * 1.15f), 1.45f, rimHdr, mainHdr);
+
+            float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
+            if (_critBurst != null)
+            {
+                _critBurst.transform.position = pos + Vector3.up * 0.45f;
+                _critBurst.Emit(Mathf.Max(6, Mathf.RoundToInt(14 * scale)));
+            }
+
+            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.42f : 1f;
+            MeadowEnvironmentController.Instance?.AddCameraTrauma((isEntrance ? 0.60f : 0.58f) * shakeScale);
+        }
+
+        public void SpawnBossWaveSlashVisual(Vector3 bossPos, Vector3 dir, float length)
+        {
+            Vector3 flatDir = Vector3.ProjectOnPlane(dir, Vector3.up).normalized;
+            if (flatDir.sqrMagnitude < 0.001f) flatDir = Vector3.back;
+            Quaternion look = Quaternion.LookRotation(flatDir, Vector3.up);
+
+            var slot = AcquireSlashSlot();
+            if (slot != null)
+            {
+                slot.elapsed = 0f;
+                slot.duration = 0.42f;
+                slot.baseScale = 1.85f;
+                slot.coreColor = new Color(2.4f, 1.55f, 0.55f, 1f);
+                slot.edgeColor = new Color(2.15f, 0.26f, 0.20f, 1f);
+                slot.active = true;
+                slot.root.SetPositionAndRotation(bossPos + flatDir * (length * 0.38f) + Vector3.up * 0.95f, look);
+                slot.root.localScale = Vector3.one * slot.baseScale;
+                slot.root.gameObject.SetActive(true);
+                UpdateSlashMaterialBlock(slot, 0.1f);
+            }
+
+            SpawnGroundCrack(bossPos + flatDir * (length * 0.5f), length * 0.55f, 1.1f,
+                new Color(2.2f, 0.45f, 0.22f, 1f), new Color(1.2f, 0.18f, 0.12f, 0.8f));
+
+            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.42f : 1f;
+            MeadowEnvironmentController.Instance?.AddCameraTrauma(0.42f * shakeScale);
+        }
+
+        // =========================================================
+        // EXISTING GAMEPLAY VFX HOOKS (UPGRADED TO 3D URP MESHES)
+        // =========================================================
+        public void SpawnTutorialEmbryoRing(Vector3 worldPos)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.RareOrForge, 0.55f);
+            SpawnDomeBurst(worldPos, 0.25f, 1.65f, 0.35f, new Color(0.35f, 1.45f, 1.10f, 0.75f), new Color(1.8f, 2.2f, 1.6f, 1f));
             if (_critStarFlash != null && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
             {
                 _critStarFlash.transform.position = worldPos + Vector3.up * 0.55f;
@@ -164,89 +488,32 @@ namespace KhiVanChiTu.Remake
         {
             TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 0.50f);
             bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
-            if (_shockwaveRing != null)
+            if (shattered)
+            {
+                SpawnDomeBurst(pos, 0.6f, 3.2f, 0.40f, new Color(0.42f, 1.65f, 1.25f, 0.85f), new Color(2.2f, 1.95f, 0.65f, 1f));
+                if (_critStarFlash != null && !reduceFlash)
+                {
+                    _critStarFlash.transform.position = pos + Vector3.up * 0.95f;
+                    _critStarFlash.Emit(3);
+                }
+                MeadowEnvironmentController.Instance?.AddCameraTrauma(reduceFlash ? 0.18f : 0.38f);
+            }
+            else if (_shockwaveRing != null)
             {
                 var main = _shockwaveRing.main;
-                main.startColor = shattered
-                    ? new Color(1.0f, 0.86f, 0.34f, reduceFlash ? 0.38f : 0.70f)
-                    : new Color(0.45f, 0.72f, 0.68f, 0.40f);
+                main.startColor = new Color(0.45f, 0.78f, 0.72f, 0.45f);
                 _shockwaveRing.transform.position = new Vector3(pos.x, 0.22f, pos.z);
                 _shockwaveRing.Emit(1);
             }
-            if (shattered && _critStarFlash != null && !reduceFlash)
-            {
-                _critStarFlash.transform.position = pos + Vector3.up * 0.95f;
-                _critStarFlash.Emit(2);
-            }
-            if (_deathDissolve != null)
-            {
-                _deathDissolve.transform.position = pos + Vector3.up * 0.75f;
-                _deathDissolve.Emit(shattered ? 10 : 5);
-            }
         }
 
-        private void Update()
+        public void TriggerBossHitStop(float duration = 0.045f) => TriggerHitStop(duration);
+
+        public void TriggerHitStop(float duration = 0.045f)
         {
-            float dt = Time.deltaTime;
-            if (_boltPool != null)
-            {
-                for (int i = 0; i < _boltPool.Length; i++)
-                {
-                    if (_boltTimers[i] > 0f)
-                    {
-                        _boltTimers[i] -= dt;
-                        if (_boltTimers[i] <= 0f && _boltPool[i] != null)
-                            _boltPool[i].enabled = false;
-                    }
-                }
-            }
-
-            if (_yinYangTimer > 0f && _yinYangDisc != null)
-            {
-                const float yinYangDur = 4.5f;
-                _yinYangTimer -= dt;
-                float elapsed = yinYangDur - Mathf.Max(0f, _yinYangTimer);
-                float scale;
-                if (elapsed < 0.65f)
-                {
-                    float e = elapsed / 0.65f;
-                    scale = Mathf.Lerp(1.8f, 7.6f, 1f - (1f - e) * (1f - e));
-                }
-                else if (_yinYangTimer < 0.65f)
-                {
-                    float f = Mathf.Clamp01(_yinYangTimer / 0.65f);
-                    scale = Mathf.Lerp(2.2f, 7.6f, f);
-                }
-                else
-                {
-                    scale = 7.6f + Mathf.Sin(elapsed * 3.4f) * 0.28f;
-                }
-                _yinYangDisc.transform.localScale = new Vector3(scale, scale, 1f);
-                _yinYangDisc.transform.Rotate(0f, 0f, 64f * dt, Space.Self);
-                if (_yinYangTimer <= 0f) _yinYangDisc.SetActive(false);
-            }
-
-            if (_palmTimer > 0f && _palmStrikeDisc != null)
-            {
-                const float palmDur = 1.25f;
-                _palmTimer -= dt;
-                float elapsed = palmDur - Mathf.Max(0f, _palmTimer);
-                float fallT = Mathf.Clamp01(elapsed / 0.28f);
-                float y = Mathf.Lerp(6.2f, 0.24f, fallT * fallT);
-                float sc = elapsed < 0.45f
-                    ? Mathf.Lerp(2.2f, 4.6f, Mathf.Clamp01((elapsed - 0.18f) / 0.27f))
-                    : 4.6f + Mathf.Sin(elapsed * 5f) * 0.14f;
-                _palmStrikeDisc.transform.position = new Vector3(_palmImpactPos.x, y, _palmImpactPos.z);
-                _palmStrikeDisc.transform.localScale = new Vector3(sc, sc, 1f);
-                if (_palmTimer <= 0f) _palmStrikeDisc.SetActive(false);
-            }
-        }
-
-        public void TriggerBossHitStop(float duration = 0.045f)
-        {
-            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal)
-                return;
-            StartCoroutine(HitStopRoutine(duration));
+            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) return;
+            if (gameObject.activeInHierarchy)
+                StartCoroutine(HitStopRoutine(duration));
         }
 
         private IEnumerator HitStopRoutine(float duration)
@@ -274,7 +541,6 @@ namespace KhiVanChiTu.Remake
             int cx = Mathf.RoundToInt(pos.x / 0.75f);
             int cz = Mathf.RoundToInt(pos.z / 0.75f);
 
-            // Merge rapid multi-sword hits on the same target zone within ~0.10s window
             for (int i = 0; i < _hitCoalesce.Length; i++)
             {
                 if (_hitCoalesce[i].cellX == cx && _hitCoalesce[i].cellZ == cz && (now - _hitCoalesce[i].lastTime) <= mergeWin)
@@ -317,135 +583,242 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        public void SpawnDeathDissolve(Vector3 pos)
+        public void SpawnDeathDissolve(Vector3 pos, bool isBoss = false)
         {
             float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
             if (_deathDissolve != null)
             {
                 _deathDissolve.transform.position = pos;
-                _deathDissolve.Emit(Mathf.Max(4, Mathf.RoundToInt(12 * scale)));
+                _deathDissolve.Emit(Mathf.Max(4, Mathf.RoundToInt((isBoss ? 22 : 10) * scale)));
             }
+            if (isBoss)
+            {
+                SpawnDomeBurst(pos, 0.5f, 3.6f, 0.48f, new Color(1.85f, 1.42f, 0.35f, 0.85f), new Color(2.4f, 2.15f, 1.2f, 1f));
+            }
+            _soulOrbPool?.SpawnSoulAbsorption(pos, isBoss);
         }
 
+        // 1. SKILL 1: LOI PHAT (Sustained 3.5s Wide AoE Storm r=6.5m, 8 staggered lightning columns + glowing fissure!)
         public void SpawnLoiPhatLightning(Vector3 targetPos)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 1.2f);
+            _loiPhatStormCenter = targetPos;
+            _loiPhatStormRemaining = 3.5f;
+            _loiPhatNextBoltTimer = 0.01f; // First main cluster strikes immediately!
+
+            // Wide glowing ground lightning fissure lasting the full 3.8s storm duration!
+            SpawnGroundCrack(targetPos, 6.5f, 3.8f,
+                new Color(1.45f, 2.15f, 2.55f, 1f),
+                new Color(0.25f, 0.85f, 1.75f, 0.85f));
+            SpawnDomeBurst(targetPos, 0.45f, 6.2f, 0.65f,
+                new Color(0.32f, 1.35f, 2.15f, 0.85f),
+                new Color(2.15f, 2.35f, 2.55f, 1.0f));
+        }
+
+        private void EmitLoiPhatStormStrike(Vector3 strikePos, bool isMainCenter)
         {
             if (_boltPool != null && _boltPool.Length > 0)
             {
-                LineRenderer lr = _boltPool[_boltCursor];
-                _boltTimers[_boltCursor] = 0.44f;
-                _boltCursor = (_boltCursor + 1) % _boltPool.Length;
-                if (lr != null)
+                int boltsToFire = Mathf.Min(3, _boltPool.Length);
+                for (int b = 0; b < boltsToFire; b++)
                 {
-                    Vector3 top = targetPos + new Vector3(UnityEngine.Random.Range(-0.55f, 0.55f), 11.2f, UnityEngine.Random.Range(-0.40f, 0.40f));
-                    int count = lr.positionCount;
-                    lr.SetPosition(0, top);
-                    for (int s = 1; s < count - 1; s++)
+                    int idx = (_boltCursor + b) % _boltPool.Length;
+                    LineRenderer lr = _boltPool[idx];
+                    _boltTimers[idx] = b == 0 ? 0.56f : 0.42f;
+                    if (lr != null)
                     {
-                        float u = s / (float)(count - 1);
-                        float amp = Mathf.Sin(u * Mathf.PI) * 0.45f;
-                        Vector3 jitter = new Vector3(UnityEngine.Random.Range(-amp, amp), 0f, UnityEngine.Random.Range(-amp, amp));
-                        lr.SetPosition(s, Vector3.Lerp(top, targetPos, u) + jitter);
+                        lr.startWidth = b == 0 ? 0.44f : 0.18f;
+                        lr.endWidth = b == 0 ? 0.16f : 0.04f;
+                        Vector3 top = strikePos + new Vector3(
+                            b == 0 ? UnityEngine.Random.Range(-0.35f, 0.35f) : UnityEngine.Random.Range(-2.2f, 2.2f),
+                            13.0f,
+                            b == 0 ? UnityEngine.Random.Range(-0.35f, 0.35f) : UnityEngine.Random.Range(-1.8f, 1.8f));
+                        Vector3 endPt = b == 0
+                            ? strikePos
+                            : strikePos + new Vector3(UnityEngine.Random.Range(-1.8f, 1.8f), 0.05f, UnityEngine.Random.Range(-1.8f, 1.8f));
+
+                        int count = lr.positionCount;
+                        lr.SetPosition(0, top);
+                        for (int s = 1; s < count - 1; s++)
+                        {
+                            float u = s / (float)(count - 1);
+                            float amp = Mathf.Sin(u * Mathf.PI) * (b == 0 ? 0.48f : 0.78f);
+                            Vector3 jitter = new Vector3(UnityEngine.Random.Range(-amp, amp), 0f, UnityEngine.Random.Range(-amp, amp));
+                            lr.SetPosition(s, Vector3.Lerp(top, endPt, u) + jitter);
+                        }
+                        lr.SetPosition(count - 1, endPt);
+                        lr.enabled = true;
                     }
-                    lr.SetPosition(count - 1, targetPos);
-                    lr.enabled = true;
+                }
+                _boltCursor = (_boltCursor + boltsToFire) % _boltPool.Length;
+            }
+
+            if (isMainCenter)
+            {
+                SpawnDomeBurst(strikePos, 0.35f, 3.6f, 0.44f,
+                    new Color(0.32f, 1.35f, 2.15f, 0.80f),
+                    new Color(2.15f, 2.35f, 2.55f, 1.0f));
+            }
+            if (_critBurst != null)
+            {
+                _critBurst.transform.position = strikePos + Vector3.up * 0.65f;
+                _critBurst.Emit(10);
+            }
+            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.35f : 1f;
+            MeadowEnvironmentController.Instance?.AddCameraTrauma((isMainCenter ? 0.22f : 0.12f) * shakeScale);
+        }
+
+        // 2. SKILL 2: AM DUONG THAI CUC DO (3D Counter-Rotating Taiji + Bagua Rings + Qi Vortex Cylinder)
+        public void SpawnYinYangDomain(Vector3 center)
+        {
+            if (_yinYangRoot != null)
+            {
+                _yinYangRoot.position = new Vector3(center.x, 0.08f, center.z);
+                _yinYangRoot.localScale = Vector3.one * 0.4f;
+                _yinYangRoot.gameObject.SetActive(true);
+                _yinYangTimer = 4.6f;
+            }
+            SpawnDomeBurst(center, 0.4f, 3.2f, 0.42f,
+                new Color(0.28f, 1.50f, 1.22f, 0.78f),
+                new Color(1.95f, 2.15f, 1.55f, 1f));
+        }
+
+        // 3. SKILL 3: VAN KIEM QUY TONG (~3.4s 2-Phase Choreography):
+        //    Phase 1 (1.15s): 18 oversized (1.85x) 3D Golden Swords fan out BEHIND the cultivator's back!
+        //    Phase 2 (2.2s): Swords plunge BLADE-TIP-FIRST (nose-down) straight into the ground across the horde!
+        public void SpawnWanJianVolley(Vector3 targetPos) =>
+            SpawnWanJianVolley(targetPos, RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerTransformRef : null);
+
+        public void SpawnWanJianVolley(Vector3 targetPos, Transform playerTr)
+        {
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 1.35f);
+            bool minimal = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal;
+            int swordCount = minimal ? 10 : _rainSwordPool.Count;
+
+            Vector3 pPos = playerTr != null ? playerTr.position : targetPos - Vector3.forward * 2.5f;
+            Vector3 pFwd = playerTr != null ? Vector3.ProjectOnPlane(playerTr.forward, Vector3.up).normalized : Vector3.forward;
+            if (pFwd.sqrMagnitude < 0.001f) pFwd = Vector3.forward;
+            Vector3 pRight = Vector3.Cross(Vector3.up, pFwd).normalized;
+
+            for (int i = 0; i < swordCount && i < _rainSwordPool.Count; i++)
+            {
+                var slot = _rainSwordPool[i];
+                // Fan arc behind the cultivator's back (2 concentric halos so all 18 oversized swords are clearly legible!)
+                float tNorm = swordCount > 1 ? (i / (float)(swordCount - 1)) : 0.5f;
+                float arcAngle = Mathf.Lerp(-82f, 82f, tNorm) * Mathf.Deg2Rad;
+                float ringRad = (i % 2 == 0) ? 2.15f : 2.95f;
+                Vector3 backLocal = new Vector3(
+                    Mathf.Sin(arcAngle) * ringRad,
+                    1.55f + Mathf.Cos(arcAngle) * (ringRad * 0.62f),
+                    -1.45f - (i % 2) * 0.45f);
+
+                float ang = (i / (float)swordCount) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.22f, 0.22f);
+                float rad = UnityEngine.Random.Range(0.45f, 5.4f);
+                Vector3 impact = targetPos + new Vector3(Mathf.Cos(ang) * rad, 0.14f, Mathf.Sin(ang) * rad);
+                Vector3 hoverWorld = pPos + pRight * backLocal.x + Vector3.up * backLocal.y + pFwd * backLocal.z;
+
+                slot.followPlayer = playerTr;
+                slot.backLocalOffset = backLocal;
+                slot.startPos = hoverWorld;
+                slot.endPos = impact;
+                slot.hoverDuration = 1.15f; // Full 1.15s majestic back-halo reveal!
+                slot.launchDelay = slot.hoverDuration + i * 0.075f; // Staggered launch wave across 1.35s
+                slot.elapsed = 0f;
+                slot.flightDuration = 0.34f;
+                slot.launched = false;
+                slot.impacted = false;
+                slot.active = true;
+
+                Vector3 aimDir = (impact - hoverWorld).normalized;
+                slot.root.localScale = Vector3.one * 1.85f; // Oversized heroic golden swords!
+                slot.root.SetPositionAndRotation(hoverWorld, Quaternion.LookRotation(aimDir, Vector3.up) * BladeTipNoseDownFlip);
+                slot.root.gameObject.SetActive(true);
+                if (slot.trail != null)
+                {
+                    slot.trail.Clear();
+                    slot.trail.emitting = false;
                 }
             }
 
-            if (_shockwaveRing != null)
+            // Golden halo ring around the cultivator during Phase 1 assembly!
+            SpawnDomeBurst(pPos, 0.45f, 3.4f, 0.95f,
+                new Color(1.95f, 1.55f, 0.35f, 0.55f),
+                new Color(2.55f, 2.25f, 1.15f, 0.95f));
+            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.35f : 1f;
+            MeadowEnvironmentController.Instance?.AddCameraTrauma(0.26f * shakeScale);
+        }
+
+        // =========================================================
+        // 6 FORMATION ACTIVE COMBAT VFX
+        // =========================================================
+        public void SpawnChainLightningArc(Vector3 fromPos, Vector3 toPos)
+        {
+            if (_boltPool == null || _boltPool.Length == 0) return;
+            int idx = _boltCursor % _boltPool.Length;
+            _boltCursor = (_boltCursor + 1) % _boltPool.Length;
+            LineRenderer lr = _boltPool[idx];
+            if (lr == null) return;
+            _boltTimers[idx] = 0.32f;
+            lr.startWidth = 0.22f;
+            lr.endWidth = 0.14f;
+            int count = lr.positionCount;
+            lr.SetPosition(0, fromPos);
+            for (int s = 1; s < count - 1; s++)
             {
-                var main = _shockwaveRing.main;
-                main.startColor = new Color(0.62f, 0.94f, 1.0f, 0.58f);
-                _shockwaveRing.transform.position = new Vector3(targetPos.x, 0.14f, targetPos.z);
-                _shockwaveRing.Emit(1);
+                float u = s / (float)(count - 1);
+                float amp = Mathf.Sin(u * Mathf.PI) * 0.42f;
+                lr.SetPosition(s, Vector3.Lerp(fromPos, toPos, u) + new Vector3(UnityEngine.Random.Range(-amp, amp), UnityEngine.Random.Range(-amp * 0.4f, amp * 0.4f), UnityEngine.Random.Range(-amp, amp)));
             }
-            if (_critBurst != null)
+            lr.SetPosition(count - 1, toPos);
+            lr.enabled = true;
+        }
+
+        public void SpawnFrostNovaRing(Vector3 center, float radius)
+        {
+            SpawnDomeBurst(center, 0.5f, radius, 0.52f,
+                new Color(0.45f, 1.65f, 2.35f, 0.72f),
+                new Color(1.85f, 2.40f, 2.65f, 0.95f));
+            SpawnGroundCrack(center, radius, 1.25f,
+                new Color(1.45f, 2.35f, 2.65f, 0.95f),
+                new Color(0.32f, 1.15f, 1.85f, 0.65f));
+        }
+
+        public void SpawnBloodDrainPulse(Vector3 center, float radius)
+        {
+            SpawnDomeBurst(center, radius * 0.9f, 0.35f, 0.45f,
+                new Color(1.85f, 0.18f, 0.32f, 0.68f),
+                new Color(2.35f, 0.55f, 0.68f, 0.92f));
+        }
+
+        public void SpawnPhantomSweepSwords(Vector3 center, int count)
+        {
+            for (int k = 0; k < Mathf.Clamp(count, 1, 2); k++)
             {
-                _critBurst.transform.position = targetPos + Vector3.up * 0.85f;
-                _critBurst.Emit(10);
+                Quaternion rot = Quaternion.Euler(0f, Time.time * 180f + k * 180f, 0f);
+                SpawnMeleeSlashArc(center + Vector3.up * 0.12f, rot, k == 0 ? 1 : 2, 9);
             }
         }
 
-        public void SpawnYinYangDomain(Vector3 center)
+        public void SpawnShieldReflectWave(Vector3 center, float radius)
         {
-            if (_yinYangDisc != null)
-            {
-                _yinYangDisc.transform.position = new Vector3(center.x, 0.12f, center.z);
-                _yinYangDisc.transform.localScale = new Vector3(1.8f, 1.8f, 1f);
-                _yinYangDisc.SetActive(true);
-                _yinYangTimer = 4.5f;
-            }
-            if (_shockwaveRing != null)
-            {
-                var main = _shockwaveRing.main;
-                main.startColor = new Color(0.28f, 0.92f, 0.76f, 0.52f);
-                _shockwaveRing.transform.position = center + Vector3.up * 0.16f;
-                _shockwaveRing.Emit(1);
-            }
-            if (_deathDissolve != null)
-            {
-                _deathDissolve.transform.position = center + Vector3.up * 0.45f;
-                _deathDissolve.Emit(10);
-            }
+            SpawnDomeBurst(center, 0.45f, radius, 0.42f,
+                new Color(0.42f, 1.75f, 1.18f, 0.72f),
+                new Color(2.35f, 2.15f, 0.85f, 0.98f));
         }
 
-        private static readonly ParticleSystem.Burst[] WanJianBurstsMinimal =
-        {
-            new ParticleSystem.Burst(0.00f, 6),
-            new ParticleSystem.Burst(0.28f, 6)
-        };
-
-        private static readonly ParticleSystem.Burst[] WanJianBurstsFull =
-        {
-            new ParticleSystem.Burst(0.00f, 10),
-            new ParticleSystem.Burst(0.25f, 10),
-            new ParticleSystem.Burst(0.50f, 8)
-        };
-
-        public void SpawnWanJianVolley(Vector3 targetPos)
-        {
-            bool minimal = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal;
-            if (_wanJianRainPs != null)
-            {
-                _wanJianRainPs.transform.position = targetPos + new Vector3(-1.4f, 5.6f, 0.8f);
-                var em = _wanJianRainPs.emission;
-                em.SetBursts(minimal ? WanJianBurstsMinimal : WanJianBurstsFull);
-                _wanJianRainPs.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-                _wanJianRainPs.Play(true);
-            }
-            if (_critBurst != null)
-            {
-                _critBurst.transform.position = targetPos + Vector3.up * 0.75f;
-                _critBurst.Emit(minimal ? 6 : 10);
-            }
-            if (_shockwaveRing != null)
-            {
-                var main = _shockwaveRing.main;
-                main.startColor = new Color(0.98f, 0.84f, 0.30f, 0.54f);
-                _shockwaveRing.transform.position = targetPos + Vector3.up * 0.15f;
-                _shockwaveRing.Emit(1);
-            }
-        }
-
+        // 4. SKILL 4: AN CHUONG (Giant 3D Translucent Golden Immortal Palm Descending & Cratering!)
         public void SpawnAnChuongStrike(Vector3 targetPos)
         {
-            if (_palmStrikeDisc != null)
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 0.90f);
+            if (_palmRoot != null)
             {
-                _palmImpactPos = targetPos;
-                _palmStrikeDisc.transform.position = new Vector3(targetPos.x, 6.2f, targetPos.z);
-                _palmStrikeDisc.SetActive(true);
+                _palmImpactPos = new Vector3(targetPos.x, 0.08f, targetPos.z);
+                _palmRoot.position = _palmImpactPos;
+                _palmRoot.gameObject.SetActive(true);
                 _palmTimer = 1.25f;
-            }
-            if (_shockwaveRing != null)
-            {
-                var main = _shockwaveRing.main;
-                main.startColor = new Color(1.0f, 0.80f, 0.24f, 0.62f);
-                _shockwaveRing.transform.position = targetPos + Vector3.up * 0.22f;
-                _shockwaveRing.Emit(2);
-            }
-            if (_critBurst != null)
-            {
-                _critBurst.transform.position = targetPos + Vector3.up * 1.1f;
-                _critBurst.Emit(16);
+                _palmImpacted = false;
+                if (_palmHandMesh != null)
+                    _palmHandMesh.localPosition = new Vector3(0f, 7.2f, 0f);
             }
         }
 
@@ -459,22 +832,14 @@ namespace KhiVanChiTu.Remake
         public void SpawnBreakthroughFlash(Vector3 pos, bool success)
         {
             EnsureTribulationVfxLoaded();
+            if (success && RemakeArenaController.Instance != null)
+            {
+                SpawnCharacterLevelUpPillar(RemakeArenaController.Instance.PlayerTransformRef, true);
+            }
             if (_tribulationVfx != null)
             {
                 _tribulationVfx.PlayOutcomeBurst(pos, success);
                 return;
-            }
-            if (_shockwaveRing != null)
-            {
-                var main = _shockwaveRing.main;
-                main.startColor = success ? new Color(1f, 0.85f, 0.28f, 0.65f) : new Color(0.90f, 0.25f, 0.20f, 0.60f);
-                _shockwaveRing.transform.position = pos + Vector3.up * 0.2f;
-                _shockwaveRing.Emit(2);
-            }
-            if (_critBurst != null)
-            {
-                _critBurst.transform.position = pos + Vector3.up * 1.0f;
-                _critBurst.Emit(success ? 18 : 12);
             }
             SpawnLoiPhatLightning(pos);
         }
@@ -501,88 +866,612 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        // =========================================================
+        // FRAME UPDATE FOR ALL POOLED 3D MESH EFFECTS
+        // =========================================================
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            // 0. Sustained 3.5s Wide-AoE Loi Phat Storm Bolt Cadence (8 dramatic strikes over 3.5s!)
+            if (_loiPhatStormRemaining > 0f)
+            {
+                _loiPhatStormRemaining -= dt;
+                _loiPhatNextBoltTimer -= dt;
+                if (_loiPhatNextBoltTimer <= 0f)
+                {
+                    bool firstCenter = _loiPhatStormRemaining >= 3.2f;
+                    _loiPhatNextBoltTimer = 0.44f;
+                    Vector3 strikePos = firstCenter
+                        ? _loiPhatStormCenter
+                        : _loiPhatStormCenter + new Vector3(UnityEngine.Random.Range(-5.2f, 5.2f), 0f, UnityEngine.Random.Range(-5.2f, 5.2f));
+                    EmitLoiPhatStormStrike(strikePos, firstCenter);
+                }
+            }
+
+            // 1. Lightning Bolts fade
+            if (_boltPool != null)
+            {
+                for (int i = 0; i < _boltPool.Length; i++)
+                {
+                    if (_boltTimers[i] <= 0f) continue;
+                    _boltTimers[i] -= dt;
+                    var lr = _boltPool[i];
+                    if (lr == null) continue;
+                    if (_boltTimers[i] <= 0f)
+                    {
+                        lr.enabled = false;
+                    }
+                    else
+                    {
+                        float a = Mathf.Clamp01(_boltTimers[i] / 0.35f);
+                        lr.startColor = new Color(1f, 0.99f, 0.85f, a);
+                        lr.endColor = new Color(0.42f, 0.90f, 1f, a * 0.85f);
+                    }
+                }
+            }
+
+            // 2. Curved 3D Slash Arcs
+            for (int i = 0; i < _slashPool.Count; i++)
+            {
+                var s = _slashPool[i];
+                if (!s.active) continue;
+                s.elapsed += dt;
+                float t = Mathf.Clamp01(s.elapsed / s.duration);
+                if (t >= 1f)
+                {
+                    s.active = false;
+                    s.root.gameObject.SetActive(false);
+                    continue;
+                }
+                s.root.localScale = Vector3.one * (s.baseScale * Mathf.Lerp(0.88f, 1.16f, t));
+                UpdateSlashMaterialBlock(s, t);
+            }
+
+            // 3. 3D Fresnel Shockwave Domes
+            for (int i = 0; i < _domePool.Count; i++)
+            {
+                var d = _domePool[i];
+                if (!d.active) continue;
+                d.elapsed += dt;
+                float t = Mathf.Clamp01(d.elapsed / d.duration);
+                if (t >= 1f)
+                {
+                    d.active = false;
+                    d.root.gameObject.SetActive(false);
+                    continue;
+                }
+                float ease = 1f - Mathf.Pow(1f - t, 3f);
+                float rad = Mathf.Lerp(d.startRadius, d.endRadius, ease);
+                d.root.localScale = new Vector3(rad, rad * 0.62f, rad);
+
+                d.renderer.GetPropertyBlock(_mpb);
+                Color mc = d.mainColor; mc.a *= (1f - t);
+                _mpb.SetColor(PropMainColor, mc);
+                _mpb.SetColor(PropRimColor, d.rimColor);
+                _mpb.SetFloat(PropDissolve, t * 0.85f);
+                d.renderer.SetPropertyBlock(_mpb);
+            }
+
+            // 4. Glowing Ground Fissure Cracks
+            for (int i = 0; i < _crackPool.Count; i++)
+            {
+                var c = _crackPool[i];
+                if (!c.active) continue;
+                c.elapsed += dt;
+                float t = Mathf.Clamp01(c.elapsed / c.duration);
+                if (t >= 1f)
+                {
+                    c.active = false;
+                    c.root.gameObject.SetActive(false);
+                    continue;
+                }
+                c.renderer.GetPropertyBlock(_mpb);
+                _mpb.SetFloat(PropShapeMode, 3f);
+                _mpb.SetFloat(PropFillProgress, t * t);
+                _mpb.SetColor(PropBorderColor, c.borderColor);
+                _mpb.SetColor(PropFillColor, c.fillColor);
+                c.renderer.SetPropertyBlock(_mpb);
+            }
+
+            // 5. Wan Jian 18 Oversized 3D Golden Swords (Phase 1: Back-Halo Hover -> Phase 2: Nose-Down Plunge & Ground Embed!)
+            for (int i = 0; i < _rainSwordPool.Count; i++)
+            {
+                var rs = _rainSwordPool[i];
+                if (!rs.active) continue;
+                rs.elapsed += dt;
+
+                // Phase 1: Hover & rise in majestic golden halo behind the cultivator's back!
+                if (!rs.launched)
+                {
+                    Vector3 hoverPos = rs.startPos;
+                    if (rs.followPlayer != null)
+                    {
+                        Vector3 pFwd = Vector3.ProjectOnPlane(rs.followPlayer.forward, Vector3.up).normalized;
+                        if (pFwd.sqrMagnitude < 0.001f) pFwd = Vector3.forward;
+                        Vector3 pRight = Vector3.Cross(Vector3.up, pFwd).normalized;
+                        float hoverBob = Mathf.Sin(Time.time * 5.2f + i * 0.65f) * 0.14f;
+                        hoverPos = rs.followPlayer.position
+                            + pRight * rs.backLocalOffset.x
+                            + Vector3.up * (rs.backLocalOffset.y + hoverBob)
+                            + pFwd * rs.backLocalOffset.z;
+                    }
+                    rs.startPos = hoverPos;
+                    rs.root.position = hoverPos;
+                    float introScale = Mathf.Lerp(0.35f, 1.85f, Mathf.Clamp01(rs.elapsed / 0.25f));
+                    rs.root.localScale = Vector3.one * introScale;
+
+                    Vector3 aimDir = (rs.endPos - hoverPos).normalized;
+                    if (aimDir.sqrMagnitude > 0.001f)
+                        rs.root.rotation = Quaternion.LookRotation(aimDir, Vector3.up) * BladeTipNoseDownFlip;
+
+                    if (rs.elapsed >= rs.launchDelay)
+                    {
+                        rs.launched = true;
+                        if (rs.trail != null)
+                        {
+                            rs.trail.Clear();
+                            rs.trail.emitting = true;
+                        }
+                    }
+                    continue;
+                }
+
+                // Phase 2: High-speed nose-down plunge straight into the ground (blade tip impaling earth!)
+                float flightT = (rs.elapsed - rs.launchDelay) / Mathf.Max(0.05f, rs.flightDuration);
+                if (flightT < 1f)
+                {
+                    float ease = flightT * flightT;
+                    rs.root.position = Vector3.Lerp(rs.startPos, rs.endPos, ease);
+                    Vector3 plungeDir = (rs.endPos - rs.startPos).normalized;
+                    // Tilt steeper nose-down as it approaches impact so the blade tip stabs cleanly downward into the earth!
+                    Vector3 noseDownDir = Vector3.Slerp(plungeDir, Vector3.down, 0.35f + ease * 0.45f).normalized;
+                    rs.root.rotation = Quaternion.LookRotation(noseDownDir, Vector3.up) * BladeTipNoseDownFlip;
+                }
+                else
+                {
+                    if (!rs.impacted)
+                    {
+                        rs.impacted = true;
+                        rs.root.position = rs.endPos;
+                        // Stick vertically nose-down in the ground with sharp tip buried and hilt rising!
+                        Vector3 stickDir = (Vector3.down * 0.92f + (rs.endPos - rs.startPos).normalized * 0.28f).normalized;
+                        rs.root.rotation = Quaternion.LookRotation(stickDir, Vector3.up) * BladeTipNoseDownFlip;
+                        if (rs.trail != null) rs.trail.emitting = false;
+                        if (_shockwaveRing != null && (i % 2 == 0))
+                        {
+                            var main = _shockwaveRing.main;
+                            main.startColor = new Color(1f, 0.86f, 0.32f, 0.72f);
+                            _shockwaveRing.transform.position = rs.endPos + Vector3.up * 0.06f;
+                            _shockwaveRing.Emit(1);
+                        }
+                        if (_hitSparks != null)
+                        {
+                            _hitSparks.transform.position = rs.endPos + Vector3.up * 0.18f;
+                            _hitSparks.Emit(3);
+                        }
+                        if (i % 4 == 0)
+                        {
+                            SpawnGroundCrack(rs.endPos, 1.45f, 0.95f,
+                                new Color(2.35f, 1.95f, 0.55f, 1f),
+                                new Color(1.45f, 0.95f, 0.22f, 0.75f));
+                        }
+                    }
+                    // Linger embedded nose-down in the earth for ~0.95s so players admire the sword field!
+                    if (rs.elapsed - rs.launchDelay - rs.flightDuration >= 0.95f)
+                    {
+                        rs.active = false;
+                        rs.root.gameObject.SetActive(false);
+                    }
+                }
+            }
+
+            // 6. 3D Yin-Yang Taiji Domain
+            if (_yinYangTimer > 0f && _yinYangRoot != null)
+            {
+                _yinYangTimer -= dt;
+                if (_yinYangTimer <= 0f)
+                {
+                    _yinYangRoot.gameObject.SetActive(false);
+                }
+                else
+                {
+                    float grow = Mathf.Clamp01((4.6f - _yinYangTimer) / 0.28f);
+                    float fadeOut = Mathf.Clamp01(_yinYangTimer / 0.35f);
+                    float sc = Mathf.SmoothStep(0.3f, 3.6f, grow) * Mathf.Lerp(0.85f, 1f, fadeOut);
+                    _yinYangRoot.localScale = new Vector3(sc, Mathf.Lerp(0.2f, 1.0f, fadeOut), sc);
+                    if (_yinYangInnerDisc != null) _yinYangInnerDisc.Rotate(0f, 82f * dt, 0f, Space.Self);
+                    if (_yinYangOuterRune != null) _yinYangOuterRune.Rotate(0f, -54f * dt, 0f, Space.Self);
+                    if (_yinYangVortexCyl != null) _yinYangVortexCyl.Rotate(0f, 140f * dt, 0f, Space.Self);
+                }
+            }
+
+            // 7. 3D An Chuong Celestial Golden Palm
+            if (_palmTimer > 0f && _palmRoot != null)
+            {
+                _palmTimer -= dt;
+                if (_palmTimer <= 0f)
+                {
+                    _palmRoot.gameObject.SetActive(false);
+                }
+                else
+                {
+                    float elapsed = 1.25f - _palmTimer;
+                    if (_palmSkyHalo != null) _palmSkyHalo.Rotate(0f, 95f * dt, 0f, Space.Self);
+                    if (elapsed < 0.28f)
+                    {
+                        float u = elapsed / 0.28f;
+                        u = u * u;
+                        if (_palmHandMesh != null)
+                            _palmHandMesh.localPosition = new Vector3(0f, Mathf.Lerp(7.4f, 0.32f, u), 0f);
+                    }
+                    else
+                    {
+                        if (!_palmImpacted)
+                        {
+                            _palmImpacted = true;
+                            if (_palmHandMesh != null) _palmHandMesh.localPosition = new Vector3(0f, 0.26f, 0f);
+                            SpawnDomeBurst(_palmImpactPos, 0.6f, 4.2f, 0.45f,
+                                new Color(1.95f, 1.38f, 0.26f, 0.90f),
+                                new Color(2.5f, 2.25f, 1.25f, 1.0f));
+                            SpawnGroundCrack(_palmImpactPos, 3.8f, 1.35f,
+                                new Color(2.35f, 1.85f, 0.45f, 1f),
+                                new Color(1.45f, 0.85f, 0.18f, 0.85f));
+                            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.38f : 1f;
+                            MeadowEnvironmentController.Instance?.AddCameraTrauma(0.45f * shakeScale);
+                        }
+                        float lingerU = Mathf.Clamp01((elapsed - 0.28f) / 0.97f);
+                        if (_palmHandMesh != null)
+                            _palmHandMesh.localScale = Vector3.Lerp(new Vector3(2.35f, 2.35f, 2.35f), new Vector3(2.55f, 0.4f, 2.55f), lingerU * lingerU);
+                    }
+                }
+            }
+
+            // 8. 3D Character Level-Up Golden Pillar (tracks moving player!)
+            if (_levelUpTimer > 0f && _levelUpRoot != null)
+            {
+                _levelUpTimer -= dt;
+                if (_levelUpFollowTarget != null)
+                    _levelUpRoot.position = _levelUpFollowTarget.position;
+
+                if (_levelUpTimer <= 0f)
+                {
+                    _levelUpRoot.gameObject.SetActive(false);
+                }
+                else
+                {
+                    float t = 1f - Mathf.Clamp01(_levelUpTimer / Mathf.Max(0.1f, _levelUpDuration));
+                    float env = t < 0.18f ? (t / 0.18f) : (1f - (t - 0.18f) / 0.82f);
+                    if (_levelUpCylinder != null)
+                    {
+                        _levelUpCylinder.Rotate(0f, 165f * dt, 0f, Space.Self);
+                        float w = Mathf.Lerp(0.35f, 1.08f, Mathf.Sin(Mathf.Clamp01(t * 1.2f) * Mathf.PI * 0.5f));
+                        _levelUpCylinder.localScale = new Vector3(w, Mathf.Lerp(0.6f, 1.25f, t), w);
+                    }
+                    if (_levelUpRuneDisc != null)
+                        _levelUpRuneDisc.Rotate(0f, -95f * dt, 0f, Space.Self);
+                    if (_levelUpCylRenderer != null)
+                    {
+                        _levelUpCylRenderer.GetPropertyBlock(_mpb);
+                        _mpb.SetColor(PropMainColor, new Color(1.95f, 1.55f, 0.38f, 0.88f * env));
+                        _mpb.SetColor(PropRimColor, new Color(2.5f, 2.35f, 1.45f, env));
+                        _mpb.SetFloat(PropDissolve, Mathf.Clamp01((t - 0.45f) * 1.6f));
+                        _levelUpCylRenderer.SetPropertyBlock(_mpb);
+                    }
+                }
+            }
+        }
+
+        // =========================================================
+        // POOL BUILDERS
+        // =========================================================
         private void InitializePools()
         {
-            _glowTex = CreateRadialGlowTexture(64);
-            _streakTex = CreateSpindleStreakTexture(128, 32);
-            _star4Tex = CreateFourPointStarTexture(64);
-            _bladeRainTex = CreatePhantomBladeTexture(128, 32);
-            _ringTex = CreateShockwaveRingTexture(96);
+            _bank = RemakeStylizedVfxBankSO.Load();
 
-            Texture2D streakArt = CodexArtLoader.LoadCodexTexture("VFX/vfx_sword_slash_streak") ?? _streakTex;
-            Texture2D star4Art = CodexArtLoader.LoadCodexTexture("VFX/vfx_sparkle_4point_star") ?? _star4Tex;
+            Shader shSlash = Shader.Find("KhiVanChiTu/VFX/XianxiaSlashArc") ?? Shader.Find("Sprites/Default");
+            Shader shEnergy = Shader.Find("KhiVanChiTu/VFX/XianxiaEnergyStream") ?? Shader.Find("Sprites/Default");
+            Shader shSoft = Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default");
+            Shader shTele = Shader.Find("KhiVanChiTu/VFX/XianxiaGroundTelegraph") ?? Shader.Find("Sprites/Default");
 
-            Shader particleShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-            _sparkMat = CreateTransparentParticleMat(particleShader, streakArt, new Color(0.88f, 0.96f, 1.0f, 1f), true);
-            _critStarMat = CreateTransparentParticleMat(particleShader, star4Art, new Color(1.0f, 0.84f, 0.34f, 1f), true);
-            _wispMat = CreateTransparentParticleMat(particleShader, _glowTex, new Color(0.75f, 1.0f, 0.90f, 0.92f), true);
-            _ringMat = CreateTransparentParticleMat(particleShader, _ringTex, new Color(0.98f, 0.88f, 0.42f, 0.65f), true);
-            _boltMat = CreateTransparentParticleMat(particleShader, _streakTex, new Color(0.88f, 0.97f, 1.0f, 1f), true);
+            Material matOrb = _bank != null && _bank.matSoftOrb != null ? _bank.matSoftOrb : MakeFallbackSoftMat(shSoft, 0f);
+            Material matStreak = _bank != null && _bank.matSoftStreak != null ? _bank.matSoftStreak : MakeFallbackSoftMat(shSoft, 1f);
+            Material matStar4 = _bank != null && _bank.matSoftStar4 != null ? _bank.matSoftStar4 : MakeFallbackSoftMat(shSoft, 2f);
+            Material matRing = _bank != null && _bank.matSoftRing != null ? _bank.matSoftRing : MakeFallbackSoftMat(shSoft, 3f);
+            Material matSlash = _bank != null && _bank.matSlashArc != null ? _bank.matSlashArc : TrackTemp(new Material(shSlash));
+            Material matEnergy = _bank != null && _bank.matEnergyStream != null ? _bank.matEnergyStream : TrackTemp(new Material(shEnergy));
+            Material matTele = _bank != null && _bank.matGroundTelegraph != null ? _bank.matGroundTelegraph : TrackTemp(new Material(shTele));
+            Material matTaiji = _bank != null && _bank.matTaijiDomain != null ? _bank.matTaijiDomain : matEnergy;
+            Material matRune = _bank != null && _bank.matRuneCircle != null ? _bank.matRuneCircle : matEnergy;
+            Material matPalm = _bank != null && _bank.matCelestialPalm != null ? _bank.matCelestialPalm : matEnergy;
+            Material matPhantomSword = _bank != null && _bank.matGoldenSwordPhantom != null ? _bank.matGoldenSwordPhantom : matEnergy;
+
+            Mesh slashMesh = _bank != null && _bank.crescentSlashMesh != null ? _bank.crescentSlashMesh : BuildRuntimeCrescentFallback();
+            Mesh domeMesh = _bank != null && _bank.shockwaveDomeMesh != null ? _bank.shockwaveDomeMesh : BuildRuntimeDomeFallback();
+            Mesh cylMesh = _bank != null && _bank.levelUpCylinderMesh != null ? _bank.levelUpCylinderMesh : domeMesh;
+            Mesh discMesh = _bank != null && _bank.flatDiscMesh != null ? _bank.flatDiscMesh : BuildRuntimeDiscFallback();
+            Mesh palmMesh = _bank != null && _bank.celestialPalmMesh != null ? _bank.celestialPalmMesh : domeMesh;
+            Mesh swordMesh = _bank != null && _bank.sword3DMesh != null ? _bank.sword3DMesh : null;
 
             var tuning = RemakeVisualTuningSO.Active;
             float hitLife = tuning != null ? (tuning.normalHitLifeMin + tuning.normalHitLifeMax) * 0.5f : 0.15f;
 
-            // Cold steel-silver blade sparks (0.12-0.18s) biased along sword direction + amber crit burst & 4-point star
-            _hitSparks = CreateStreakBurstSystem("VFX_HitSparks", _sparkMat, new Color(0.82f, 0.94f, 1.0f, 1f), hitLife, 3.8f, 6.8f, 0.06f, 0.11f, 2.8f);
-            _critBurst = CreateStreakBurstSystem("VFX_CritBurst", _sparkMat, new Color(1f, 0.78f, 0.26f, 1f), 0.22f, 4.8f, 8.6f, 0.09f, 0.15f, 3.2f);
-            _critStarFlash = CreateFourPointStarSystem("VFX_CritStarFlash", _critStarMat, tuning != null ? tuning.critStarFlashLife : 0.24f);
+            _hitSparks = CreateStreakBurstSystem("VFX_HitSparks", matStreak, new Color(0.84f, 0.96f, 1.0f, 1f), hitLife, 4.0f, 7.2f, 0.08f, 0.14f, 3.0f);
+            _critBurst = CreateStreakBurstSystem("VFX_CritBurst", matStreak, new Color(1f, 0.82f, 0.28f, 1f), 0.24f, 5.0f, 9.2f, 0.11f, 0.18f, 3.4f);
+            _critStarFlash = CreateFourPointStarSystem("VFX_CritStarFlash", matStar4, tuning != null ? tuning.critStarFlashLife : 0.24f);
+            _deathDissolve = CreateSpiritWispSystem("VFX_DeathDissolve", matOrb, new Color(0.52f, 1.0f, 0.86f, 0.92f));
+            _shockwaveRing = CreateRingSystem("VFX_Shockwave", matRing, new Color(0.96f, 0.88f, 0.38f, 0.65f), 0.34f, 3.2f);
+            _footstepDust = CreateSpiritWispSystem("VFX_FootstepQi", matOrb, new Color(0.75f, 0.98f, 0.88f, 0.42f), 0.35f, 0.22f);
 
-            // Ascending ethereal Spirit Wisps on death/dissolve (zero flat rings or squares!)
-            _deathDissolve = CreateSpiritWispSystem("VFX_DeathDissolve", _wispMat, new Color(0.58f, 0.98f, 0.84f, 0.90f));
-
-            // Delicate feathered Qi ripple
-            _shockwaveRing = CreateRingSystem("VFX_Shockwave", _ringMat, new Color(0.95f, 0.85f, 0.36f, 0.55f), 0.34f, 3.2f);
-
-            _wanJianMat = CreateTransparentParticleMat(particleShader, _bladeRainTex, Color.white, true);
-            _wanJianRainPs = CreateWanJianRainSystem("VFX_WanJianRain", _wanJianMat);
-
-            _boltPool = new LineRenderer[3];
-            _boltTimers = new float[3];
-            for (int i = 0; i < 3; i++)
+            // Lightning Bolts (4 pool slots for branching Loi Phat)
+            _boltPool = new LineRenderer[4];
+            _boltTimers = new float[4];
+            for (int i = 0; i < _boltPool.Length; i++)
             {
                 var go = new GameObject($"VFX_Bolt_{i}");
                 go.transform.SetParent(transform, false);
                 var lr = go.AddComponent<LineRenderer>();
-                lr.sharedMaterial = _boltMat;
-                lr.positionCount = 8;
+                lr.sharedMaterial = matStreak;
+                lr.positionCount = 10;
                 lr.useWorldSpace = true;
-                lr.startWidth = 0.18f;
-                lr.endWidth = 0.05f;
+                lr.startWidth = 0.26f;
+                lr.endWidth = 0.06f;
                 lr.numCornerVertices = 4;
                 lr.numCapVertices = 4;
-                lr.startColor = new Color(1f, 0.99f, 0.78f, 0.95f);
-                lr.endColor = new Color(0.45f, 0.90f, 1f, 0.75f);
                 lr.shadowCastingMode = ShadowCastingMode.Off;
                 lr.receiveShadows = false;
                 lr.enabled = false;
                 _boltPool[i] = lr;
             }
 
-            Texture2D yyTex = CodexArtLoader.LoadReusedSprite("SkillYinYang")?.texture ?? _ringTex;
-            _yinYangMat = CreateTransparentParticleMat(particleShader, yyTex, new Color(0.85f, 1f, 0.92f, 0.82f), false);
-            _yinYangDisc = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
-            _yinYangDisc.name = "VFX_YinYangDisc";
-            _yinYangDisc.transform.SetParent(transform, false);
-            _yinYangDisc.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            var yyMr = _yinYangDisc.GetComponent<MeshRenderer>();
-            yyMr.sharedMaterial = _yinYangMat;
-            yyMr.shadowCastingMode = ShadowCastingMode.Off;
-            yyMr.receiveShadows = false;
-            _yinYangDisc.SetActive(false);
+            // Curved 3D Slash Arc Pool
+            for (int i = 0; i < 6; i++)
+            {
+                var go = CreateMeshNode($"VFX_SlashArc_{i}", slashMesh, matSlash, out var mr);
+                go.SetActive(false);
+                _slashPool.Add(new ActiveSlashArc { root = go.transform, renderer = mr });
+            }
 
-            Texture2D palmTex = CodexArtLoader.LoadReusedSprite("SkillPalm")?.texture ?? _glowTex;
-            _palmMat = CreateTransparentParticleMat(particleShader, palmTex, new Color(1f, 0.88f, 0.35f, 0.90f), false);
-            _palmStrikeDisc = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
-            _palmStrikeDisc.name = "VFX_PalmSeal";
-            _palmStrikeDisc.transform.SetParent(transform, false);
-            _palmStrikeDisc.transform.rotation = Quaternion.Euler(70f, 0f, 0f);
-            var pmMr = _palmStrikeDisc.GetComponent<MeshRenderer>();
-            pmMr.sharedMaterial = _palmMat;
-            pmMr.shadowCastingMode = ShadowCastingMode.Off;
-            pmMr.receiveShadows = false;
-            _palmStrikeDisc.SetActive(false);
+            // 3D Fresnel Shockwave Dome Pool
+            for (int i = 0; i < 6; i++)
+            {
+                var go = CreateMeshNode($"VFX_ShockDome_{i}", domeMesh, matEnergy, out var mr);
+                go.SetActive(false);
+                _domePool.Add(new ActiveDomeBurst { root = go.transform, renderer = mr });
+            }
+
+            // Ground Fissure Crack Decal Pool
+            for (int i = 0; i < 6; i++)
+            {
+                var go = CreateMeshNode($"VFX_GroundCrack_{i}", discMesh, matTele, out var mr);
+                go.SetActive(false);
+                _crackPool.Add(new ActiveGroundCrack { root = go.transform, renderer = mr });
+            }
+
+            // Wan Jian 18 Real 3D Swords Pool
+            for (int i = 0; i < 18; i++)
+            {
+                GameObject go;
+                if (swordMesh != null)
+                {
+                    go = CreateMeshNode($"VFX_WanJianSword3D_{i}", swordMesh, matPhantomSword, out _);
+                    go.transform.localScale = Vector3.one * 0.92f;
+                }
+                else
+                {
+                    go = RemakeRenderPrimitive.Create(PrimitiveType.Cube);
+                    go.name = $"VFX_WanJianSword3D_{i}";
+                    go.transform.SetParent(transform, false);
+                    go.transform.localScale = new Vector3(0.08f, 0.04f, 1.35f);
+                    var mr = go.GetComponent<MeshRenderer>();
+                    mr.sharedMaterial = matPhantomSword;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                }
+
+                var tr = go.AddComponent<TrailRenderer>();
+                tr.sharedMaterial = matStreak;
+                tr.time = 0.18f;
+                tr.startWidth = 0.22f;
+                tr.endWidth = 0.02f;
+                tr.startColor = new Color(1.0f, 0.90f, 0.42f, 0.92f);
+                tr.endColor = new Color(1.0f, 0.65f, 0.18f, 0f);
+                tr.shadowCastingMode = ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+                tr.emitting = false;
+                go.SetActive(false);
+
+                _rainSwordPool.Add(new RainSwordSlot { root = go.transform, trail = tr });
+            }
+
+            // 3D Yin-Yang Taiji Domain Hierarchy
+            _yinYangRoot = new GameObject("VFX_YinYang3D_Root").transform;
+            _yinYangRoot.SetParent(transform, false);
+            var yyInnerGo = CreateMeshNode("TaijiInnerDisc", discMesh, matTaiji, out _, _yinYangRoot);
+            yyInnerGo.transform.localScale = new Vector3(1.0f, 1f, 1.0f);
+            _yinYangInnerDisc = yyInnerGo.transform;
+
+            var yyOuterGo = CreateMeshNode("BaguaOuterRing", discMesh, matRune, out _, _yinYangRoot);
+            yyOuterGo.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+            yyOuterGo.transform.localScale = new Vector3(1.28f, 1f, 1.28f);
+            _yinYangOuterRune = yyOuterGo.transform;
+
+            var yyCylGo = CreateMeshNode("YinYangQiVortex", cylMesh, matEnergy, out var yyCylMr, _yinYangRoot);
+            yyCylGo.transform.localScale = new Vector3(0.92f, 0.38f, 0.92f);
+            yyCylMr.GetPropertyBlock(_mpb);
+            _mpb.SetColor(PropMainColor, new Color(0.28f, 1.45f, 1.18f, 0.45f));
+            _mpb.SetColor(PropRimColor, new Color(1.85f, 2.25f, 1.75f, 0.85f));
+            yyCylMr.SetPropertyBlock(_mpb);
+            _yinYangVortexCyl = yyCylGo.transform;
+            _yinYangRoot.gameObject.SetActive(false);
+
+            // 3D An Chuong Celestial Palm Hierarchy
+            _palmRoot = new GameObject("VFX_AnChuong3D_Root").transform;
+            _palmRoot.SetParent(transform, false);
+            var palmHandGo = CreateMeshNode("CelestialPalm3D", palmMesh, matPalm, out _, _palmRoot);
+            palmHandGo.transform.localRotation = Quaternion.Euler(12f, 0f, 0f);
+            palmHandGo.transform.localScale = Vector3.one * 2.35f;
+            _palmHandMesh = palmHandGo.transform;
+
+            var palmHaloGo = CreateMeshNode("SkyGateRune", discMesh, matRune, out _, _palmRoot);
+            palmHaloGo.transform.localPosition = new Vector3(0f, 6.8f, 0f);
+            palmHaloGo.transform.localScale = new Vector3(2.8f, 1f, 2.8f);
+            _palmSkyHalo = palmHaloGo.transform;
+            _palmRoot.gameObject.SetActive(false);
+
+            // 3D Character Level-Up Golden Pillar Hierarchy
+            _levelUpRoot = new GameObject("VFX_CharacterLevelUp3D_Root").transform;
+            _levelUpRoot.SetParent(transform, false);
+            var lvCylGo = CreateMeshNode("GoldenPillarCyl", cylMesh, matEnergy, out _levelUpCylRenderer, _levelUpRoot);
+            _levelUpCylinder = lvCylGo.transform;
+            var lvRuneGo = CreateMeshNode("FootLevelUpRune", discMesh, matRune, out _, _levelUpRoot);
+            lvRuneGo.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            lvRuneGo.transform.localScale = new Vector3(1.85f, 1f, 1.85f);
+            _levelUpRuneDisc = lvRuneGo.transform;
+            _levelUpRoot.gameObject.SetActive(false);
+
+            // Soul Absorption Stream Pool
+            var soulGo = new GameObject("RemakeSoulOrbPool");
+            soulGo.transform.SetParent(transform, false);
+            _soulOrbPool = soulGo.AddComponent<RemakeSoulOrbPool>();
 
             EnsureTribulationVfxLoaded();
+        }
+
+        private GameObject CreateMeshNode(string name, Mesh mesh, Material mat, out MeshRenderer mr, Transform parentOverride = null)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parentOverride != null ? parentOverride : transform, false);
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
+            mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        private ActiveSlashArc AcquireSlashSlot()
+        {
+            for (int i = 0; i < _slashPool.Count; i++)
+                if (!_slashPool[i].active) return _slashPool[i];
+            return _slashPool.Count > 0 ? _slashPool[0] : null;
+        }
+
+        private void UpdateSlashMaterialBlock(ActiveSlashArc slot, float progress01)
+        {
+            if (slot?.renderer == null) return;
+            slot.renderer.GetPropertyBlock(_mpb);
+            _mpb.SetFloat(PropProgress, progress01);
+            _mpb.SetColor(PropCoreColor, slot.coreColor);
+            _mpb.SetColor(PropEdgeColor, slot.edgeColor);
+            slot.renderer.SetPropertyBlock(_mpb);
+        }
+
+        private void SpawnDomeBurst(Vector3 pos, float startRad, float endRad, float duration, Color mainCol, Color rimCol)
+        {
+            ActiveDomeBurst pick = null;
+            for (int i = 0; i < _domePool.Count; i++)
+            {
+                if (!_domePool[i].active) { pick = _domePool[i]; break; }
+            }
+            if (pick == null && _domePool.Count > 0) pick = _domePool[0];
+            if (pick == null) return;
+
+            pick.elapsed = 0f;
+            pick.duration = Mathf.Max(0.15f, duration);
+            pick.startRadius = startRad;
+            pick.endRadius = endRad;
+            pick.mainColor = mainCol;
+            pick.rimColor = rimCol;
+            pick.active = true;
+
+            pick.root.position = new Vector3(pos.x, 0.04f, pos.z);
+            pick.root.localScale = new Vector3(startRad, startRad * 0.6f, startRad);
+            pick.root.gameObject.SetActive(true);
+        }
+
+        private void SpawnGroundCrack(Vector3 pos, float radius, float duration, Color borderHdr, Color fillHdr)
+        {
+            ActiveGroundCrack pick = null;
+            for (int i = 0; i < _crackPool.Count; i++)
+            {
+                if (!_crackPool[i].active) { pick = _crackPool[i]; break; }
+            }
+            if (pick == null && _crackPool.Count > 0) pick = _crackPool[0];
+            if (pick == null) return;
+
+            pick.elapsed = 0f;
+            pick.duration = Mathf.Max(0.25f, duration);
+            pick.borderColor = borderHdr;
+            pick.fillColor = fillHdr;
+            pick.active = true;
+
+            pick.root.SetPositionAndRotation(new Vector3(pos.x, 0.055f, pos.z), Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
+            pick.root.localScale = new Vector3(radius, 1f, radius);
+            pick.root.gameObject.SetActive(true);
+        }
+
+        private Material MakeFallbackSoftMat(Shader shSoft, float shapeType)
+        {
+            var m = TrackTemp(new Material(shSoft));
+            if (m.HasProperty("_ShapeType")) m.SetFloat("_ShapeType", shapeType);
+            if (m.HasProperty("_DstBlendMode")) m.SetFloat("_DstBlendMode", 1f);
+            return m;
+        }
+
+        private T TrackTemp<T>(T obj) where T : UnityEngine.Object
+        {
+            if (obj != null) _ownedTempAssets.Add(obj);
+            return obj;
+        }
+
+        private Mesh BuildRuntimeDiscFallback()
+        {
+            var m = TrackTemp(new Mesh { name = "RuntimeDiscFallback" });
+            m.vertices = new[] { new Vector3(-1f, 0f, -1f), new Vector3(-1f, 0f, 1f), new Vector3(1f, 0f, 1f), new Vector3(1f, 0f, -1f) };
+            m.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
+            m.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            m.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            return m;
+        }
+
+        private Mesh BuildRuntimeCrescentFallback()
+        {
+            var m = TrackTemp(new Mesh { name = "RuntimeCrescentFallback" });
+            const int segs = 24;
+            var v = new Vector3[(segs + 1) * 2];
+            var uv = new Vector2[(segs + 1) * 2];
+            var n = new Vector3[(segs + 1) * 2];
+            var tri = new int[segs * 6];
+            for (int i = 0; i <= segs; i++)
+            {
+                float u = i / (float)segs;
+                float ang = Mathf.Lerp(-1.45f, 1.45f, u);
+                float env = Mathf.Sin(u * Mathf.PI);
+                Vector3 d = new Vector3(Mathf.Sin(ang), 0f, Mathf.Cos(ang));
+                v[i * 2] = d * 1.15f;
+                v[i * 2 + 1] = d * Mathf.Lerp(1.22f, 2.25f, env);
+                uv[i * 2] = new Vector2(u, 0f);
+                uv[i * 2 + 1] = new Vector2(u, 1f);
+                n[i * 2] = Vector3.up; n[i * 2 + 1] = Vector3.up;
+                if (i < segs)
+                {
+                    int b = i * 2, t = i * 6;
+                    tri[t] = b; tri[t + 1] = b + 1; tri[t + 2] = b + 3;
+                    tri[t + 3] = b; tri[t + 4] = b + 3; tri[t + 5] = b + 2;
+                }
+            }
+            m.vertices = v; m.uv = uv; m.normals = n; m.triangles = tri;
+            return m;
+        }
+
+        private Mesh BuildRuntimeDomeFallback()
+        {
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Mesh copy = TrackTemp(Instantiate(tmp.GetComponent<MeshFilter>().sharedMesh));
+            Destroy(tmp);
+            return copy;
         }
 
         private ParticleSystem CreateStreakBurstSystem(string goName, Material mat, Color startColor, float life, float minSpd, float maxSpd, float minSz, float maxSz, float stretchLen)
@@ -598,24 +1487,18 @@ namespace KhiVanChiTu.Remake
             main.startSpeed = new ParticleSystem.MinMaxCurve(minSpd, maxSpd);
             main.startSize = new ParticleSystem.MinMaxCurve(minSz, maxSz);
             main.startColor = startColor;
-            main.gravityModifier = 0.15f;
+            main.gravityModifier = 0.12f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
-            var em = ps.emission;
-            em.enabled = false;
-            var shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Sphere;
-            shape.radius = 0.12f;
+            var em = ps.emission; em.enabled = false;
+            var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Sphere; shape.radius = 0.12f;
+            var sz = ps.sizeOverLifetime; sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.12f)));
 
-            var sz = ps.sizeOverLifetime;
-            sz.enabled = true;
-            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.15f)));
-
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
+            var col = ps.colorOverLifetime; col.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
-                new[] { new GradientColorKey( Color.Lerp(startColor, Color.white, 0.45f), 0f), new GradientColorKey(startColor, 1f) },
+                new[] { new GradientColorKey(Color.Lerp(startColor, Color.white, 0.5f), 0f), new GradientColorKey(startColor, 1f) },
                 new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
             col.color = grad;
 
@@ -638,26 +1521,20 @@ namespace KhiVanChiTu.Remake
             var main = ps.main;
             main.playOnAwake = false;
             main.loop = false;
-            main.startLifetime = Mathf.Clamp(life, 0.14f, 0.40f);
-            main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.42f, 0.62f);
-            main.startColor = new Color(1.0f, 0.86f, 0.34f, 0.96f);
+            main.startLifetime = Mathf.Clamp(life, 0.14f, 0.42f);
+            main.startSpeed = 0.25f;
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.68f);
+            main.startColor = new Color(1.0f, 0.88f, 0.36f, 0.96f);
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
-            var em = ps.emission;
-            em.enabled = false;
-            var sh = ps.shape;
-            sh.enabled = false;
+            var em = ps.emission; em.enabled = false;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.18f;
 
-            var sz = ps.sizeOverLifetime;
-            sz.enabled = true;
+            var sz = ps.sizeOverLifetime; sz.enabled = true;
             sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-                new Keyframe(0f, 0.30f),
-                new Keyframe(0.22f, 1.15f),
-                new Keyframe(1f, 0.15f)));
+                new Keyframe(0f, 0.28f), new Keyframe(0.22f, 1.18f), new Keyframe(1f, 0.12f)));
 
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
+            var col = ps.colorOverLifetime; col.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(new Color(1f, 0.98f, 0.82f), 0f), new GradientColorKey(new Color(1f, 0.78f, 0.24f), 1f) },
@@ -672,32 +1549,7 @@ namespace KhiVanChiTu.Remake
             return ps;
         }
 
-        private static Texture2D CreateFourPointStarTexture(int size)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            float half = (size - 1) * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = Mathf.Abs((x - half) / half);
-                    float dy = Mathf.Abs((y - half) / half);
-                    float hSpike = Mathf.Exp(-dy * 12f) * Mathf.Clamp01(1f - dx);
-                    float vSpike = Mathf.Exp(-dx * 12f) * Mathf.Clamp01(1f - dy);
-                    float core = Mathf.Exp(-(dx * dx + dy * dy) * 14f);
-                    float a = Mathf.Clamp01(Mathf.Max(core, Mathf.Max(hSpike, vSpike)));
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            }
-            tex.Apply(false, true);
-            return tex;
-        }
-
-        private ParticleSystem CreateSpiritWispSystem(string goName, Material mat, Color tint)
+        private ParticleSystem CreateSpiritWispSystem(string goName, Material mat, Color tint, float life = 0.78f, float sizeMax = 0.28f)
         {
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
@@ -706,28 +1558,17 @@ namespace KhiVanChiTu.Remake
             var main = ps.main;
             main.playOnAwake = false;
             main.loop = false;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.65f, 1.15f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(0.65f, 1.85f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.22f);
-            main.startColor = new ParticleSystem.MinMaxGradient(tint, new Color(1.0f, 0.92f, 0.56f, 0.90f));
-            main.gravityModifier = -0.42f; // Ascend gently into heaven as spirit motes!
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life * 0.75f, life * 1.15f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.45f, 1.45f);
+            main.startSize = new ParticleSystem.MinMaxCurve(sizeMax * 0.45f, sizeMax);
+            main.startColor = tint;
+            main.gravityModifier = -0.35f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
-            var em = ps.emission;
-            em.enabled = false;
-            var shape = ps.shape;
-            shape.shapeType = ParticleSystemShapeType.Hemisphere;
-            shape.radius = 0.35f;
+            var em = ps.emission; em.enabled = false;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.32f;
 
-            var sz = ps.sizeOverLifetime;
-            sz.enabled = true;
-            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-                new Keyframe(0f, 0.45f),
-                new Keyframe(0.25f, 1.0f),
-                new Keyframe(1f, 0.0f)));
-
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
+            var col = ps.colorOverLifetime; col.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
                 new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(tint, 1f) },
@@ -736,15 +1577,13 @@ namespace KhiVanChiTu.Remake
 
             var r = ps.GetComponent<ParticleSystemRenderer>();
             r.sharedMaterial = mat;
-            r.renderMode = ParticleSystemRenderMode.Stretch;
-            r.velocityScale = 0.06f;
-            r.lengthScale = 1.6f;
+            r.renderMode = ParticleSystemRenderMode.Billboard;
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
             return ps;
         }
 
-        private ParticleSystem CreateRingSystem(string goName, Material mat, Color startColor, float life, float endSize)
+        private ParticleSystem CreateRingSystem(string goName, Material mat, Color tint, float life, float endSize)
         {
             var go = new GameObject(goName);
             go.transform.SetParent(transform, false);
@@ -755,26 +1594,21 @@ namespace KhiVanChiTu.Remake
             main.loop = false;
             main.startLifetime = life;
             main.startSpeed = 0f;
-            main.startSize = 0.35f;
-            main.startColor = startColor;
+            main.startSize = endSize;
+            main.startColor = tint;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
 
-            var em = ps.emission;
-            em.enabled = false;
-            var shape = ps.shape;
-            shape.enabled = false;
+            var em = ps.emission; em.enabled = false;
+            var sh = ps.shape; sh.enabled = false;
 
-            var sz = ps.sizeOverLifetime;
-            sz.enabled = true;
-            var curve = new AnimationCurve(new Keyframe(0f, 0.30f), new Keyframe(1f, endSize));
-            sz.size = new ParticleSystem.MinMaxCurve(1f, curve);
+            var sz = ps.sizeOverLifetime; sz.enabled = true;
+            sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.22f), new Keyframe(1f, 1f)));
 
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
+            var col = ps.colorOverLifetime; col.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
-                new[] { new GradientColorKey(startColor, 0f), new GradientColorKey(startColor, 1f) },
-                new[] { new GradientAlphaKey(0.60f, 0f), new GradientAlphaKey(0f, 1f) });
+                new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0f, 1f) });
             col.color = grad;
 
             var r = ps.GetComponent<ParticleSystemRenderer>();
@@ -783,185 +1617,6 @@ namespace KhiVanChiTu.Remake
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
             return ps;
-        }
-
-        private ParticleSystem CreateWanJianRainSystem(string goName, Material mat)
-        {
-            var go = new GameObject(goName);
-            go.transform.SetParent(transform, false);
-            var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = ps.main;
-            main.playOnAwake = false;
-            main.loop = false;
-            main.duration = 0.90f;
-            main.maxParticles = 40;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 0.78f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(10f, 14f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.22f, 0.34f);
-            main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(1f, 0.94f, 0.46f, 1f),
-                new Color(0.45f, 0.94f, 1.0f, 1f));
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-
-            var em = ps.emission;
-            em.enabled = true;
-            em.rateOverTime = 0f;
-            em.SetBursts(WanJianBurstsFull);
-
-            var shape = ps.shape;
-            shape.enabled = true;
-            shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 5f;
-            shape.radius = 3.8f;
-            shape.rotation = new Vector3(72f, 28f, 0f);
-
-            var col = ps.colorOverLifetime;
-            col.enabled = true;
-            var grad = new Gradient();
-            grad.SetKeys(
-                new[]
-                {
-                    new GradientColorKey(new Color(1f, 0.98f, 0.80f), 0f),
-                    new GradientColorKey(new Color(0.98f, 0.78f, 0.24f), 0.6f),
-                    new GradientColorKey(new Color(0.88f, 0.42f, 0.12f), 1f)
-                },
-                new[]
-                {
-                    new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(0.95f, 0.12f),
-                    new GradientAlphaKey(0.88f, 0.75f),
-                    new GradientAlphaKey(0f, 1f)
-                });
-            col.color = grad;
-
-            var r = ps.GetComponent<ParticleSystemRenderer>();
-            r.sharedMaterial = mat;
-            r.renderMode = ParticleSystemRenderMode.Stretch;
-            r.lengthScale = 6.2f;
-            r.velocityScale = 0.06f;
-            r.shadowCastingMode = ShadowCastingMode.Off;
-            r.receiveShadows = false;
-            return ps;
-        }
-
-        private static Material CreateTransparentParticleMat(Shader shader, Texture2D tex, Color color, bool additive)
-        {
-            var mat = new Material(shader) { color = color, mainTexture = tex };
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", additive ? 2f : 0f);
-            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
-            if (mat.HasProperty("_SrcBlendAlpha")) mat.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
-            if (mat.HasProperty("_DstBlendAlpha")) mat.SetFloat("_DstBlendAlpha", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
-            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", 0f);
-            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-            mat.SetOverrideTag("RenderType", "Transparent");
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-            mat.renderQueue = (int)RenderQueue.Transparent;
-            return mat;
-        }
-
-        private static Texture2D CreateRadialGlowTexture(int size)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            float half = (size - 1) * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x - half) / half;
-                    float dy = (y - half) / half;
-                    float r2 = dx * dx + dy * dy;
-                    float a = r2 < 0.94f ? Mathf.Exp(-r2 * 5.2f) * Mathf.Clamp01((0.94f - r2) / 0.22f) : 0f;
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            }
-            tex.Apply(false, true);
-            return tex;
-        }
-
-        private static Texture2D CreateSpindleStreakTexture(int w, int h)
-        {
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            for (int y = 0; y < h; y++)
-            {
-                float ny = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f); // 0 at center -> 1 at top/bottom edge
-                for (int x = 0; x < w; x++)
-                {
-                    float nx = Mathf.Abs((x / (float)(w - 1)) * 2f - 1f); // 0 at middle -> 1 at tips
-                    float taperWidth = Mathf.Max(0.05f, 1f - nx * nx);
-                    float d = ny / taperWidth;
-                    float a = (d < 1f && nx < 0.98f)
-                        ? Mathf.Pow(1f - d, 2.4f) * Mathf.Pow(1f - nx, 1.35f)
-                        : 0f;
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            }
-            tex.Apply(false, true);
-            return tex;
-        }
-
-        private static Texture2D CreatePhantomBladeTexture(int w, int h)
-        {
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            for (int y = 0; y < h; y++)
-            {
-                float ny = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f);
-                for (int x = 0; x < w; x++)
-                {
-                    float u = x / (float)(w - 1); // 0 = pommel/hilt, 0.26 = crossguard, 1.0 = sharp sword tip
-                    float bladeProfile = u < 0.20f ? 0.16f : Mathf.Lerp(0.32f, 0.02f, (u - 0.20f) / 0.80f);
-                    float guardCross = Mathf.Exp(-Mathf.Pow((u - 0.24f) / 0.035f, 2f)) * 0.82f;
-                    float maxHalfW = Mathf.Max(bladeProfile, guardCross);
-                    float a = (ny < maxHalfW && u > 0.03f && u < 0.98f)
-                        ? Mathf.Pow(1f - ny / Mathf.Max(0.02f, maxHalfW), 1.6f) * Mathf.Sin(Mathf.Clamp01(u) * Mathf.PI * 0.95f + 0.05f)
-                        : 0f;
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(a)));
-                }
-            }
-            tex.Apply(false, true);
-            return tex;
-        }
-
-        private static Texture2D CreateShockwaveRingTexture(int size)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear
-            };
-            float half = (size - 1) * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x - half) / half;
-                    float dy = (y - half) / half;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    float dRing = (dist - 0.76f) / 0.085f;
-                    float edgeFade = Mathf.Clamp01((0.96f - dist) / 0.12f);
-                    float a = dist <= 0.96f ? Mathf.Exp(-dRing * dRing) * edgeFade * 0.72f : 0f;
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-                }
-            }
-            tex.Apply(false, true);
-            return tex;
         }
     }
 }

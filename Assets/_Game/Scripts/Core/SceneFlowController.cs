@@ -177,6 +177,7 @@ namespace KhiVanChiTu.Remake
             if (!string.IsNullOrEmpty(ActiveWorldSceneName))
                 yield return UnloadAllInstancesOfScene(ActiveWorldSceneName);
             ActiveWorldSceneName = null;
+            CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
             if (!IsSceneLoaded(CharacterSelectScene))
@@ -201,6 +202,7 @@ namespace KhiVanChiTu.Remake
 
             yield return UnloadAllInstancesOfScene(MainMenuScene);
             yield return UnloadAllInstancesOfScene(CharacterSelectScene);
+            CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
             OnLoadingOverlayChanged?.Invoke(true, 0.35f, "Đang mở Đồng Cỏ Thanh Vân...");

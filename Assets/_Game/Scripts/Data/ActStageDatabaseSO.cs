@@ -121,7 +121,7 @@ namespace KhiVanChiTu.Remake
                 stageNumber = s,
                 stageCode = $"{a + 1}-{s}",
                 stageName = isBoss ? $"Thủ Lĩnh {GetActLabel(a)} ({a + 1}-10)" : $"{GetActLabel(a)} · Ải {a + 1}-{s}",
-                killsToClearWave = isBoss ? 1 : 10,
+                killsToClearWave = isBoss ? 81 : Mathf.Clamp(120 + (s - 1) * 7, 120, 180),
                 isBossStage = isBoss,
                 requiredRealmIndex = reqRealm,
                 requiredSubStage = reqSub,
@@ -130,11 +130,11 @@ namespace KhiVanChiTu.Remake
                 enemyDamage = dmg,
                 tuViPerKill = tuVi,
                 linhThachPerKill = linhThach,
-                swordDropRate = Mathf.Clamp(0.015f + (s - 1) * 0.0015f + d * 0.001f, 0.015f, 0.03f),
+                swordDropRate = 0.004f, // V5 anti-inflation 0.4% sword drop on dense 120-180 horde mobs
                 swordDropMinLevel = Mathf.Clamp(1 + d, 1, 4),
                 swordDropMaxLevel = Mathf.Clamp(1 + d + (a >= 1 ? 1 : 0), 1, 5),
-                herbDropRate = isBoss ? 1.0f : Mathf.Clamp(0.20f + s * 0.012f, 0.20f, 0.35f),
-                herbTier = Mathf.Clamp(1 + d + (a >= 2 ? 1 : 0), 1, 6),
+                herbDropRate = isBoss ? 0.35f : 0f, // V5 Boss-only 35% Linh Thao matched to Boss realm/stage tier!
+                herbTier = Mathf.Clamp(1 + reqRealm, 1, 6),
                 maxEquipmentRarity = (RemakeRarity)Mathf.Clamp(d + (s >= 7 ? 1 : 0), 0, 4)
             };
         }

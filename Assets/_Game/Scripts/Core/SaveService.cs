@@ -11,7 +11,7 @@ namespace KhiVanChiTu.Remake
     {
         public const string BaseSaveFileName = "KhiVanChiTu_RemakeSave.json";
         public const string TestAllProfileId = "test_all";
-        public const int CurrentSchemaVersion = 5;
+        public const int CurrentSchemaVersion = 7;
         public const int MaxCharacterSlots = 3;
         private static string _profileOverride;
         private static int _activeSlotIndex;
@@ -21,6 +21,7 @@ namespace KhiVanChiTu.Remake
 
         public static bool IsActiveSaveFromNewerVersion { get; private set; }
         public static int ActiveSlotIndex => _activeSlotIndex;
+        public static event Action OnSaveWritten;
 
         public static bool IsTestAllProfileActive => string.Equals(_profileOverride, TestAllProfileId, StringComparison.Ordinal);
 
@@ -225,10 +226,76 @@ namespace KhiVanChiTu.Remake
 
             _cached = target;
             _primaryIsKnownGood = true;
+            OnSaveWritten?.Invoke();
 
 #if UNITY_WEBGL && !UNITY_EDITOR
             WebGLBridge_SyncIndexedDb();
 #endif
+        }
+
+        public static string ExportSlotJson(int slotIndex)
+        {
+            var data = slotIndex == _activeSlotIndex && _cached != null ? _cached : PeekSlot(slotIndex);
+            if (data == null || !data.hasCreatedCharacter) return string.Empty;
+            return JsonUtility.ToJson(data);
+        }
+
+        public static bool ImportSlotJsonIfNewer(int slotIndex, string rawJson)
+        {
+            if (string.IsNullOrWhiteSpace(rawJson)) return false;
+            try
+            {
+                var incoming = new RemakeSaveData { schemaVersion = 0 };
+                JsonUtility.FromJsonOverwrite(rawJson, incoming);
+                if (incoming.schemaVersion <= 0 || incoming.schemaVersion > CurrentSchemaVersion || !incoming.hasCreatedCharacter)
+                    return false;
+
+                Migrate(incoming, PlatformWebBridge.IsTouchPlatform());
+                var local = PeekSlot(slotIndex);
+                if (local != null && local.hasCreatedCharacter && local.lastSavedUtcTicks > incoming.lastSavedUtcTicks)
+                    return false; // Local slot is strictly newer
+
+                string path = GetSaveFilePathForSlot(slotIndex);
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, JsonUtility.ToJson(incoming), new System.Text.UTF8Encoding(false));
+                if (slotIndex == _activeSlotIndex)
+                    ClearLoadedSave();
+#if UNITY_WEBGL && !UNITY_EDITOR
+                WebGLBridge_SyncIndexedDb();
+#endif
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[SaveService] ImportSlotJsonIfNewer failed on slot {slotIndex}: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static void CopyAllSlotsToProfile(string targetProfileId)
+        {
+            if (string.IsNullOrEmpty(targetProfileId)) return;
+            string[] jsons = new string[MaxCharacterSlots];
+            for (int i = 0; i < MaxCharacterSlots; i++)
+                jsons[i] = ExportSlotJson(i);
+
+            string prevProfile = _profileOverride;
+            int prevSlot = _activeSlotIndex;
+            try
+            {
+                SetProfileOverride(targetProfileId);
+                for (int i = 0; i < MaxCharacterSlots; i++)
+                {
+                    if (!string.IsNullOrEmpty(jsons[i]))
+                        ImportSlotJsonIfNewer(i, jsons[i]);
+                }
+            }
+            finally
+            {
+                _profileOverride = prevProfile;
+                _activeSlotIndex = prevSlot;
+                ClearLoadedSave();
+            }
         }
 
         public static void ResetCurrentSave(bool keepGraphics = true)
@@ -378,6 +445,29 @@ namespace KhiVanChiTu.Remake
                     }
                 }
             }
+            if (data.schemaVersion < 6)
+            {
+                // Remove legacy Sword Pity (Chuc Phuc) cleanly on migration
+                Array.Clear(data.swordPityByLevel, 0, data.swordPityByLevel.Length);
+                if (data.inventoryUnlockedSlots < 8) data.inventoryUnlockedSlots = 8;
+            }
+            if (data.schemaVersion < 7)
+            {
+                if (data.swordRidingLevel < 0) data.swordRidingLevel = 0;
+                if (data.swordRidingUnlocked && data.swordRidingLevel < 1) data.swordRidingLevel = 1;
+            }
+            data.inventoryUnlockedSlots = Mathf.Clamp(data.inventoryUnlockedSlots, 8, CultivationTable.InventoryMaxSlots);
+            if (data.inventoryUnlockedSlots > CultivationTable.InventoryPageSize) data.inventoryPage2Unlocked = true;
+            data.swordRidingLevel = Mathf.Clamp(data.swordRidingLevel, 0, CultivationTable.SwordRidingMaxLevel);
+            if (!data.swordRidingUnlocked) data.swordRidingActive = false;
+            if (data.overflowItemInbox == null)
+                data.overflowItemInbox = new System.Collections.Generic.List<RemakeOverflowItem>();
+            if (data.ownedLegacyRelicIds == null)
+                data.ownedLegacyRelicIds = new System.Collections.Generic.List<string>();
+            if (data.legacyExchangeIds == null)
+                data.legacyExchangeIds = new System.Collections.Generic.List<string>();
+            if (data.legacyExchangeCounts == null)
+                data.legacyExchangeCounts = new System.Collections.Generic.List<int>();
             data.schemaVersion = CurrentSchemaVersion;
         }
     }

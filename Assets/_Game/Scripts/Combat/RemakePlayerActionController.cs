@@ -1,0 +1,885 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+
+namespace KhiVanChiTu.Remake
+{
+    /// <summary>
+    /// Seamless Action-Idle 3D Player Controller:
+    /// - Manual WASD / Arrows / Mouse / Touch Virtual Joystick & Slash/Dash buttons override AI instantly.
+    /// - Resumes smart Auto-Combat AI smoothly after 2.0s of no manual input (or in Mini-Mode).
+    /// - Drives upright standing, running, 3-hit melee sword combo (with AoE explosive 3rd hit), and Khinh Cong dash
+    ///   using exact SkinnedMeshRenderer bindpose restoration, while blending back to Lotus Cloud Meditation during Tribulation/AFK.
+    /// </summary>
+    public sealed class RemakePlayerActionController : MonoBehaviour
+    {
+        public const float ArenaWalkableRadius = RemakeArenaBounds.OuterWalkableRadius;
+        public const float MoveSpeed = 5.6f;
+        public const float SprintSpeed = 8.8f; // GAM202 Khinh Cong sprint after >3.0s continuous run
+        public const float AutoResumeDelaySec = 2.0f;
+        public const float DashDurationSec = 0.22f;
+        public const float DashInvulnDurationSec = 0.30f;
+        public const float DashCooldownSec = 2.8f;
+        public const float DashDistance = 4.6f;
+        public const float MeleeEngageRange = 2.25f;
+
+        private sealed class RigBoneCache
+        {
+            public Transform visualRoot;
+            public Animator animator;
+            public Transform armature;
+            public Transform hips;
+            public Transform spine, spine1, spine2, neck, head;
+            public Transform leftShoulder, leftArm, leftForeArm, leftHand;
+            public Transform rightShoulder, rightArm, rightForeArm, rightHand;
+            public Transform leftUpLeg, leftLeg, leftFoot;
+            public Transform rightUpLeg, rightLeg, rightFoot;
+
+            public readonly Dictionary<Transform, Quaternion> bindLocalRot = new Dictionary<Transform, Quaternion>();
+            public Vector3 hipsBindLocalPos;
+            public GameObject handSwordGo;
+            public MeshFilter handSwordMf;
+            public MeshRenderer handSwordMr;
+            public TrailRenderer handSwordTrail;
+        }
+
+        public static RemakePlayerActionController Instance { get; private set; }
+
+        public bool IsManualControlActive => _manualIdleTimer > 0f;
+        public float ManualIdleRemaining => _manualIdleTimer;
+        public bool IsDashing => _dashTimer > 0f;
+        public bool IsDashInvulnerable => _dashInvulnTimer > 0f;
+        public float DashCooldownRemaining => Mathf.Max(0f, _dashCooldownTimer);
+        public bool IsMeditating { get; private set; }
+        public int CurrentComboStep => _comboStep;
+        public bool IsAttacking => _attackTimer > 0f;
+
+        private Transform _femaleVisual;
+        private Transform _maleVisual;
+        private RemakeCloudCushionVfx _cloudCushion;
+        private Mesh[] _swordTierMeshes;
+        private Material[] _swordTierMaterials;
+
+        private RigBoneCache _femaleRig;
+        private RigBoneCache _maleRig;
+        private RigBoneCache _activeRig;
+        private int _boundSwordLevel = -1;
+
+        // V5 3D Giant Rideable Sword (Ngu Kiem - unlocks at Truc Co T1)
+        private GameObject _mountSwordGo;
+        private MeshFilter _mountSwordMf;
+        private MeshRenderer _mountSwordMr;
+        private ParticleSystem _mountHiltParticles;
+        private int _boundRidingTier = -1;
+        public bool IsSwordRidingVisualActive => _mountSwordGo != null && _mountSwordGo.activeSelf;
+
+        // Input & AI state
+        private Vector2 _hudMoveInput;
+        private bool _hudSlashQueued;
+        private bool _hudDashQueued;
+        private float _manualIdleTimer;
+        private Vector3 _velocity;
+        private float _runCyclePhase;
+        private float _footstepTimer;
+        private float _moveContinuousTimer; // GAM202 continuous run -> Khinh Cong sprint boost!
+        public bool IsKhinhCongSprinting => _moveContinuousTimer >= 3.0f && _velocity.sqrMagnitude > 1f;
+
+        // Melee 3-Hit Combo state
+        private int _comboStep; // 1, 2, 3
+        private float _comboResetTimer;
+        private float _attackTimer;
+        private float _attackDuration;
+        private bool _attackHitApplied;
+        private float _attackCooldown;
+        private Vector3 _attackForward = Vector3.forward;
+
+        // Khinh Cong Dash state
+        private float _dashTimer;
+        private float _dashInvulnTimer;
+        private float _dashCooldownTimer;
+        private Vector3 _dashDir = Vector3.forward;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic() => Instance = null;
+
+        public void Initialize(
+            Transform femaleVisual,
+            Transform maleVisual,
+            RemakeCloudCushionVfx cloudCushion,
+            Mesh[] swordMeshes,
+            Material[] swordMats)
+        {
+            Instance = this;
+            _femaleVisual = femaleVisual;
+            _maleVisual = maleVisual;
+            _cloudCushion = cloudCushion;
+            _swordTierMeshes = swordMeshes;
+            _swordTierMaterials = swordMats;
+
+            if (_femaleVisual != null) _femaleRig = BuildRigCache(_femaleVisual);
+            if (_maleVisual != null) _maleRig = BuildRigCache(_maleVisual);
+            EnsureMountSwordVisual();
+            RefreshGenderAndSwordVisual();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public void SetHudMoveInput(Vector2 moveDir)
+        {
+            _hudMoveInput = Vector2.ClampMagnitude(moveDir, 1f);
+            if (_hudMoveInput.sqrMagnitude > 0.01f)
+                _manualIdleTimer = AutoResumeDelaySec;
+        }
+
+        public void TriggerManualSlash()
+        {
+            _hudSlashQueued = true;
+            _manualIdleTimer = AutoResumeDelaySec;
+        }
+
+        public bool TriggerManualDash()
+        {
+            _manualIdleTimer = AutoResumeDelaySec;
+            _hudDashQueued = true;
+            return _dashCooldownTimer <= 0.01f;
+        }
+
+        public void ForceSimulateManualInputForTest(Vector2 move, bool slash, bool dash)
+        {
+            if (move.sqrMagnitude > 0.01f) SetHudMoveInput(move);
+            if (slash) TriggerManualSlash();
+            if (dash) TriggerManualDash();
+            TickAction(0.02f);
+        }
+
+        public void TickActionForTest(float dt)
+        {
+            if (dt > 0f) TickAction(dt);
+        }
+
+        public void RefreshGenderAndSwordVisual()
+        {
+            var gender = SaveService.Current != null ? SaveService.Current.gender : RemakeCharacterGender.Female;
+            _activeRig = gender == RemakeCharacterGender.Male ? (_maleRig ?? _femaleRig) : (_femaleRig ?? _maleRig);
+
+            int bestLv = GameplayEngine.Instance != null ? GameplayEngine.Instance.GetHighestEquippedSwordLevel() : 1;
+            _boundSwordLevel = bestLv;
+            BindSwordToRig(_femaleRig, bestLv);
+            BindSwordToRig(_maleRig, bestLv);
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+            TickAction(dt);
+        }
+
+        private void TickAction(float dt)
+        {
+
+            var engine = GameplayEngine.Instance;
+            bool respawning = engine != null && engine.IsRespawning;
+            bool inTrib = engine != null && engine.IsInTribulation;
+            bool afkSit = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.afkDimMode;
+
+            int latestBestLv = engine != null ? engine.GetHighestEquippedSwordLevel() : 1;
+            if (latestBestLv != _boundSwordLevel)
+                RefreshGenderAndSwordVisual();
+
+            if (_dashCooldownTimer > 0f) _dashCooldownTimer -= dt;
+            if (_dashInvulnTimer > 0f) _dashInvulnTimer -= dt;
+            if (_attackCooldown > 0f) _attackCooldown -= dt;
+            if (_comboResetTimer > 0f)
+            {
+                _comboResetTimer -= dt;
+                if (_comboResetTimer <= 0f) _comboStep = 0;
+            }
+
+            IsMeditating = inTrib || afkSit;
+            if (respawning || IsMeditating)
+            {
+                _velocity = Vector3.zero;
+                _attackTimer = 0f;
+                _dashTimer = 0f;
+                SetHandSwordVisible(false);
+                SetMountSwordVisible(false);
+                if (_cloudCushion != null && !_cloudCushion.gameObject.activeSelf && !respawning)
+                    _cloudCushion.gameObject.SetActive(true);
+                if (_activeRig?.animator != null && !_activeRig.animator.enabled)
+                    _activeRig.animator.enabled = true;
+                return;
+            }
+
+            // Standing action mode (or V5 Sword Riding floating stance!)
+            if (_cloudCushion != null && _cloudCushion.gameObject.activeSelf)
+                _cloudCushion.gameObject.SetActive(false);
+
+            bool ridingActive = engine != null && engine.IsSwordRidingActive;
+            SetMountSwordVisible(ridingActive);
+            float rideBobY = ridingActive ? (0.48f + Mathf.Sin(Time.time * 3.2f) * 0.045f) : 0f;
+            Vector3 visualOffset = new Vector3(0f, rideBobY, 0f);
+            if (_femaleVisual != null) _femaleVisual.localPosition = visualOffset;
+            if (_maleVisual != null) _maleVisual.localPosition = visualOffset;
+            if (_mountSwordGo != null && ridingActive)
+            {
+                _mountSwordGo.transform.localPosition = new Vector3(0f, rideBobY - 0.10f, 0f);
+                _mountSwordGo.transform.localRotation = Quaternion.Euler(0f, 180f, Mathf.Sin(Time.time * 2.8f) * 2.5f);
+            }
+
+            if (_activeRig?.animator != null && _activeRig.animator.enabled)
+                _activeRig.animator.enabled = false;
+            SetHandSwordVisible(true);
+
+            // 1. Poll PC Keyboard / Mouse Input (including F hotkey for Sword Riding toggle!)
+            Vector2 kbMove = PollKeyboardMove(out bool kbSlash, out bool kbDash, out bool kbRideToggle);
+            if (kbRideToggle && engine != null && engine.IsSwordRidingFeatureUnlocked())
+                engine.ToggleSwordRiding();
+            bool miniMode = BootOverlayController.Instance != null && BootOverlayController.Instance.IsMiniModeActive;
+            if (!miniMode && (kbMove.sqrMagnitude > 0.01f || kbSlash || kbDash))
+                _manualIdleTimer = AutoResumeDelaySec;
+
+            if (_manualIdleTimer > 0f && _hudMoveInput.sqrMagnitude <= 0.01f && kbMove.sqrMagnitude <= 0.01f)
+                _manualIdleTimer = Mathf.Max(0f, _manualIdleTimer - dt);
+
+            Vector2 rawMove = _hudMoveInput.sqrMagnitude > kbMove.sqrMagnitude ? _hudMoveInput : kbMove;
+            bool wantSlash = _hudSlashQueued || kbSlash;
+            bool wantDash = _hudDashQueued || kbDash;
+            _hudSlashQueued = false;
+            _hudDashQueued = false;
+
+            // Convert 2D input into Camera-relative ground movement
+            Vector3 desiredMoveWorld = Vector3.zero;
+            if (rawMove.sqrMagnitude > 0.01f)
+            {
+                Camera cam = Camera.main;
+                Vector3 camFwd = cam != null ? Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up).normalized : Vector3.forward;
+                Vector3 camRight = cam != null ? Vector3.ProjectOnPlane(cam.transform.right, Vector3.up).normalized : Vector3.right;
+                if (camFwd.sqrMagnitude < 0.001f) camFwd = Vector3.forward;
+                desiredMoveWorld = Vector3.ClampMagnitude(camRight * rawMove.x + camFwd * rawMove.y, 1f);
+            }
+
+            // 2. Smart Auto-Combat AI when idle >= 2.0s (or Mini-Mode), paused cleanly during 2.0s stage intro/outro!
+            var arena = RemakeArenaController.Instance;
+            bool pacingPaused = arena != null && arena.IsCombatPausedByPacing;
+            if (pacingPaused)
+            {
+                wantSlash = false;
+            }
+            else if (!IsManualControlActive && arena != null)
+            {
+                if (arena.TryGetActiveBossHazardEvadeDir(transform.position, out Vector3 evadeDir))
+                {
+                    desiredMoveWorld = evadeDir;
+                    if (_dashCooldownTimer <= 0.01f)
+                        wantDash = true;
+                }
+                else if (arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 targetPos))
+                {
+                    Vector3 toMonster = targetPos - transform.position;
+                    toMonster.y = 0f;
+                    float dist = toMonster.magnitude;
+                    if (dist > MeleeEngageRange)
+                    {
+                        desiredMoveWorld = toMonster / Mathf.Max(0.01f, dist);
+                    }
+                    else
+                    {
+                        if (toMonster.sqrMagnitude > 0.001f)
+                            SmoothFaceDirection(toMonster.normalized, dt);
+                        wantSlash = true;
+                    }
+                }
+            }
+
+            // 3. Khinh Cong Dash execution
+            if (wantDash && _dashCooldownTimer <= 0.01f && _dashTimer <= 0f)
+            {
+                BeginDash(desiredMoveWorld.sqrMagnitude > 0.05f ? desiredMoveWorld.normalized : transform.forward);
+            }
+
+            if (_dashTimer > 0f)
+            {
+                _dashTimer -= dt;
+                float dashSpeed = DashDistance / DashDurationSec;
+                MoveWithinArena(_dashDir * (dashSpeed * dt));
+                SmoothFaceDirection(_dashDir, dt * 24f);
+                return;
+            }
+
+            // 4. Melee 3-Hit Combo execution
+            if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f)
+            {
+                BeginNextComboSlash(arena);
+            }
+
+            if (_attackTimer > 0f)
+            {
+                _attackTimer -= dt;
+                float prog = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.05f, _attackDuration));
+
+                // Subtle forward lunge during early slash swing
+                if (prog < 0.35f)
+                {
+                    float lungeSpd = _comboStep == 3 ? 2.6f : 1.6f;
+                    MoveWithinArena(_attackForward * (lungeSpd * dt));
+                }
+                else if (desiredMoveWorld.sqrMagnitude > 0.05f)
+                {
+                    MoveWithinArena(desiredMoveWorld * (MoveSpeed * 0.45f * dt));
+                }
+
+                if (!_attackHitApplied && prog >= 0.36f)
+                {
+                    _attackHitApplied = true;
+                    ExecuteComboHitDamage(arena);
+                }
+                return;
+            }
+
+            // 5. Standard Responsive GAM202 Ground Movement + Khinh Cong Sprint (>3.0s) + V5 Ngự Kiếm Speed Bonus
+            if (desiredMoveWorld.sqrMagnitude > 0.01f)
+            {
+                _moveContinuousTimer += dt;
+                float rideSpeedMult = engine != null ? engine.GetMoveSpeedMultiplier() : 1f;
+                float activeSpeed = (_moveContinuousTimer >= 3.0f ? SprintSpeed : MoveSpeed) * rideSpeedMult;
+                _velocity = Vector3.Lerp(_velocity, desiredMoveWorld * activeSpeed, 1f - Mathf.Exp(-16f * dt));
+                MoveWithinArena(_velocity * dt);
+                SmoothFaceDirection(desiredMoveWorld.normalized, dt);
+
+                _runCyclePhase += dt * 10.5f * _velocity.magnitude / MoveSpeed;
+                _footstepTimer -= dt;
+                if (_footstepTimer <= 0f)
+                {
+                    _footstepTimer = ridingActive ? 0.14f : (_moveContinuousTimer >= 3.0f ? 0.17f : 0.26f);
+                    RemakeVfxPool.Instance?.SpawnFootstepMote(transform.position);
+                }
+            }
+            else
+            {
+                _moveContinuousTimer = 0f;
+                _velocity = Vector3.Lerp(_velocity, Vector3.zero, 1f - Mathf.Exp(-18f * dt));
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (IsMeditating || _activeRig == null) return;
+            var engine = GameplayEngine.Instance;
+            if (engine != null && engine.IsRespawning) return;
+
+            ApplyStandingActionRigPose(_activeRig);
+        }
+
+        // =========================================================
+        // COMBO & KHINH CONG LOGIC
+        // =========================================================
+        private void BeginDash(Vector3 dir)
+        {
+            _dashDir = dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.forward;
+            _dashTimer = DashDurationSec;
+            _dashInvulnTimer = DashInvulnDurationSec;
+            _dashCooldownTimer = DashCooldownSec;
+            _attackTimer = 0f;
+
+            RemakeVfxPool.Instance?.SpawnDashAfterimage(transform.position, Quaternion.LookRotation(_dashDir, Vector3.up));
+            RemakeAudioService.Instance?.PlaySwordHit();
+            SetHandSwordTrailEmitting(true);
+        }
+
+        private void BeginNextComboSlash(RemakeArenaController arena)
+        {
+            _comboStep = (_comboStep % 3) + 1;
+            _comboResetTimer = 1.35f;
+            _attackDuration = _comboStep == 3 ? 0.46f : 0.32f;
+            _attackTimer = _attackDuration;
+            _attackCooldown = _comboStep == 3 ? 0.22f : 0.06f;
+            _attackHitApplied = false;
+
+            // Gentle aim-assist toward nearest monster (Boss or Horde) within 4.5m!
+            if (arena != null && arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 nearPos))
+            {
+                Vector3 toM = nearPos - transform.position;
+                toM.y = 0f;
+                if (toM.sqrMagnitude > 0.01f && toM.sqrMagnitude <= 4.5f * 4.5f)
+                {
+                    Quaternion aimRot = Quaternion.LookRotation(toM.normalized, Vector3.up);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, aimRot, 85f);
+                }
+            }
+
+            _attackForward = transform.forward;
+            int swordLv = Mathf.Max(1, _boundSwordLevel);
+            RemakeVfxPool.Instance?.SpawnMeleeSlashArc(transform.position, transform.rotation, _comboStep, swordLv);
+            SetHandSwordTrailEmitting(true);
+            RemakeAudioService.Instance?.PlaySwordHit();
+        }
+
+        private void ExecuteComboHitDamage(RemakeArenaController arena)
+        {
+            SetHandSwordTrailEmitting(false);
+            if (arena == null) return;
+            var engine = GameplayEngine.Instance;
+            if (engine == null) return;
+
+            int swordLv = Mathf.Max(1, _boundSwordLevel);
+            double dmg = engine.ComputePlayerMeleeHitDamage(_comboStep, IsManualControlActive, out bool isCrit);
+
+            if (_comboStep == 3)
+            {
+                Vector3 impactCenter = transform.position + _attackForward * 1.45f;
+                RemakeVfxPool.Instance?.SpawnComboFinisherExplosion(impactCenter, swordLv);
+                arena.ApplyPlayerMeleeAoE(impactCenter, 3.35f, dmg, isCrit, 2.35f);
+                if (isCrit) RemakeAudioService.Instance?.PlayCritPing();
+            }
+            else
+            {
+                int hitCount = arena.ApplyPlayerMeleeCone(transform.position, _attackForward, 2.90f, 145f, dmg, isCrit, 0.55f);
+                if (hitCount > 0 && isCrit)
+                    RemakeAudioService.Instance?.PlayCritPing();
+            }
+        }
+
+        private void MoveWithinArena(Vector3 delta)
+        {
+            Vector3 next = transform.position + delta;
+            next.y = 0f;
+            // Hard terrain obstacles: blocks Northern River, Mountains & Jade Lantern Pillars!
+            transform.position = RemakeArenaBounds.ClampAndSlide(next, 0.45f);
+        }
+
+        private void SmoothFaceDirection(Vector3 flatDir, float dtOrFactor)
+        {
+            if (flatDir.sqrMagnitude < 0.0001f) return;
+            Quaternion targetRot = Quaternion.LookRotation(flatDir, Vector3.up);
+            // GAM202-style crisp 360 deg/s turning (no dizzy instant snap!)
+            float maxDeg = Mathf.Clamp(360f * Mathf.Clamp(dtOrFactor, 0.008f, 0.05f), 4f, 18f);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, maxDeg);
+        }
+
+        private Vector2 PollKeyboardMove(out bool slashPressed, out bool dashPressed, out bool rideTogglePressed)
+        {
+            slashPressed = false;
+            dashPressed = false;
+            rideTogglePressed = false;
+            Vector2 move = Vector2.zero;
+
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1f;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
+
+                if (kb.jKey.isPressed)
+                    slashPressed = true;
+                if (kb.fKey.wasPressedThisFrame)
+                    rideTogglePressed = true;
+                if (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)
+                    dashPressed = true;
+            }
+
+            return Vector2.ClampMagnitude(move, 1f);
+        }
+
+        private void EnsureMountSwordVisual()
+        {
+            if (_mountSwordGo != null) return;
+            _mountSwordGo = new GameObject("MountSword_3D");
+            _mountSwordGo.transform.SetParent(transform, false);
+            _mountSwordGo.transform.localPosition = new Vector3(0f, 0.38f, 0f);
+            _mountSwordGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            _mountSwordMf = _mountSwordGo.AddComponent<MeshFilter>();
+            _mountSwordMr = _mountSwordGo.AddComponent<MeshRenderer>();
+            _mountSwordMr.shadowCastingMode = ShadowCastingMode.Off;
+            _mountSwordMr.receiveShadows = false;
+
+            var hiltGo = new GameObject("MountHiltTrail");
+            hiltGo.transform.SetParent(_mountSwordGo.transform, false);
+            hiltGo.transform.localPosition = new Vector3(0f, 0f, 0.65f);
+            _mountHiltParticles = hiltGo.AddComponent<ParticleSystem>();
+            _mountHiltParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = _mountHiltParticles.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.32f, 0.48f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.2f, 0.45f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.10f, 0.16f);
+            main.maxParticles = 32;
+            var em = _mountHiltParticles.emission;
+            em.rateOverTime = 20f;
+            var tr = _mountHiltParticles.trails;
+            tr.enabled = true;
+            tr.ratio = 1f;
+            tr.lifetime = new ParticleSystem.MinMaxCurve(0.36f);
+            tr.minVertexDistance = 0.06f;
+            tr.worldSpace = true;
+            tr.dieWithParticles = true;
+            tr.inheritParticleColor = true;
+            var psr = _mountHiltParticles.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                var bank = RemakeStylizedVfxBankSO.Load();
+                if (bank != null && bank.matSoftOrb != null) psr.sharedMaterial = bank.matSoftOrb;
+                if (bank != null && bank.matSoftStreak != null) psr.trailMaterial = bank.matSoftStreak;
+                psr.shadowCastingMode = ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+            }
+            _mountSwordGo.SetActive(false);
+        }
+
+        private void SetMountSwordVisible(bool visible)
+        {
+            if (_mountSwordGo == null) EnsureMountSwordVisual();
+            if (_mountSwordGo == null) return;
+            if (visible)
+            {
+                int lv = SaveService.Current != null ? SaveService.Current.swordRidingLevel : 1;
+                int tier = CultivationTable.GetSwordRidingTier(lv);
+                if (tier != _boundRidingTier)
+                {
+                    _boundRidingTier = tier;
+                    int meshIdx = Mathf.Clamp(tier * 2 + 1, 0, _swordTierMeshes != null ? _swordTierMeshes.Length - 1 : 0);
+                    Mesh m = (_swordTierMeshes != null && meshIdx < _swordTierMeshes.Length) ? _swordTierMeshes[meshIdx] : null;
+                    if (m != null)
+                    {
+                        _mountSwordMf.sharedMesh = m;
+                        float meshLen = Mathf.Max(0.1f, Mathf.Max(m.bounds.size.x, Mathf.Max(m.bounds.size.y, m.bounds.size.z)));
+                        float targetLen = 2.35f + tier * 0.14f;
+                        float u = targetLen / meshLen;
+                        _mountSwordGo.transform.localScale = new Vector3(u * 1.65f, u * 0.72f, u);
+                        if (_mountHiltParticles != null)
+                            _mountHiltParticles.transform.localPosition = new Vector3(0f, 0f, m.bounds.max.z);
+                    }
+                    if (_swordTierMaterials != null && meshIdx < _swordTierMaterials.Length && _swordTierMaterials[meshIdx] != null)
+                        _mountSwordMr.sharedMaterial = _swordTierMaterials[meshIdx];
+
+                    if (_mountHiltParticles != null)
+                    {
+                        RemakeVfxPool.GetSwordTierPalette(Mathf.Clamp(tier * 2 + 2, 1, 10), out Color coreHdr, out Color edgeHdr, out _);
+                        Color c = new Color(Mathf.Clamp01(edgeHdr.r * 0.75f), Mathf.Clamp01(edgeHdr.g * 0.75f), Mathf.Clamp01(edgeHdr.b * 0.75f), 0.95f);
+                        var main = _mountHiltParticles.main;
+                        main.startColor = c;
+                    }
+                }
+            }
+            if (_mountSwordGo.activeSelf != visible)
+            {
+                _mountSwordGo.SetActive(visible);
+                if (visible && _mountHiltParticles != null) _mountHiltParticles.Play();
+            }
+        }
+
+        // =========================================================
+        // BINDPOSE RESTORATION & ACTION POSE SYNTHESIZER
+        // =========================================================
+        private RigBoneCache BuildRigCache(Transform visualRoot)
+        {
+            var cache = new RigBoneCache
+            {
+                visualRoot = visualRoot,
+                animator = visualRoot.GetComponentInChildren<Animator>(true)
+            };
+
+            // Reconstruct exact artist standing T-pose local rotations from SkinnedMeshRenderer.bindposes!
+            var smr = visualRoot.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (smr != null && smr.sharedMesh != null && smr.bones != null)
+            {
+                Matrix4x4[] bindposes = smr.sharedMesh.bindposes;
+                Transform[] bones = smr.bones;
+                var modelMatrices = new Dictionary<Transform, Matrix4x4>(bones.Length);
+                for (int i = 0; i < bones.Length && i < bindposes.Length; i++)
+                {
+                    if (bones[i] != null)
+                        modelMatrices[bones[i]] = bindposes[i].inverse;
+                }
+
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    Transform b = bones[i];
+                    if (b == null || !modelMatrices.TryGetValue(b, out Matrix4x4 childModel)) continue;
+                    if (b.parent != null && modelMatrices.TryGetValue(b.parent, out Matrix4x4 parentModel))
+                    {
+                        Matrix4x4 rel = parentModel.inverse * childModel;
+                        cache.bindLocalRot[b] = rel.rotation;
+                    }
+                    else
+                    {
+                        cache.bindLocalRot[b] = b.localRotation;
+                    }
+                }
+            }
+
+            foreach (var t in visualRoot.GetComponentsInChildren<Transform>(true))
+            {
+                switch (t.name)
+                {
+                    case "Armature": cache.armature = t; break;
+                    case "Hips": cache.hips = t; cache.hipsBindLocalPos = t.localPosition; break;
+                    case "Spine": cache.spine = t; break;
+                    case "Spine1": cache.spine1 = t; break;
+                    case "Spine2": cache.spine2 = t; break;
+                    case "Neck": cache.neck = t; break;
+                    case "Head": cache.head = t; break;
+                    case "LeftShoulder": cache.leftShoulder = t; break;
+                    case "LeftArm": cache.leftArm = t; break;
+                    case "LeftForeArm": cache.leftForeArm = t; break;
+                    case "LeftHand": cache.leftHand = t; break;
+                    case "RightShoulder": cache.rightShoulder = t; break;
+                    case "RightArm": cache.rightArm = t; break;
+                    case "RightForeArm": cache.rightForeArm = t; break;
+                    case "RightHand": cache.rightHand = t; break;
+                    case "LeftUpLeg": cache.leftUpLeg = t; break;
+                    case "LeftLeg": cache.leftLeg = t; break;
+                    case "LeftFoot": cache.leftFoot = t; break;
+                    case "RightUpLeg": cache.rightUpLeg = t; break;
+                    case "RightLeg": cache.rightLeg = t; break;
+                    case "RightFoot": cache.rightFoot = t; break;
+                }
+            }
+
+            if (cache.rightHand != null)
+            {
+                float parentScale = Mathf.Max(0.001f, cache.rightHand.lossyScale.x);
+                var sock = new GameObject("RightHandSword_3D");
+                sock.transform.SetParent(cache.rightHand, false);
+                sock.transform.localPosition = new Vector3(0f, 0.06f / parentScale, 0.02f / parentScale);
+                sock.transform.localRotation = Quaternion.Euler(85f, 0f, 0f);
+                sock.transform.localScale = Vector3.one * (0.72f / parentScale);
+
+                cache.handSwordMf = sock.AddComponent<MeshFilter>();
+                cache.handSwordMr = sock.AddComponent<MeshRenderer>();
+                cache.handSwordMr.shadowCastingMode = ShadowCastingMode.Off;
+                cache.handSwordMr.receiveShadows = false;
+
+                var tipGo = new GameObject("HandBladeTrailTip");
+                tipGo.transform.SetParent(sock.transform, false);
+                tipGo.transform.localPosition = new Vector3(0f, 0f, -0.58f);
+                var tr = tipGo.AddComponent<TrailRenderer>();
+                var bank = RemakeStylizedVfxBankSO.Load();
+                tr.sharedMaterial = bank != null && bank.matSoftStreak != null
+                    ? bank.matSoftStreak
+                    : new Material(Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default"));
+                tr.time = 0.16f;
+                tr.minVertexDistance = 0.04f;
+                tr.startWidth = 0.26f;
+                tr.endWidth = 0.02f;
+                tr.shadowCastingMode = ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+                tr.emitting = false;
+
+                cache.handSwordGo = sock;
+                cache.handSwordTrail = tr;
+            }
+
+            return cache;
+        }
+
+        private void BindSwordToRig(RigBoneCache rig, int swordLv)
+        {
+            if (rig == null || rig.handSwordMf == null) return;
+            int idx = Mathf.Clamp(swordLv - 1, 0, 9);
+            Mesh chosenMesh = null;
+            if (_swordTierMeshes != null && idx < _swordTierMeshes.Length && _swordTierMeshes[idx] != null)
+            {
+                chosenMesh = _swordTierMeshes[idx];
+                rig.handSwordMf.sharedMesh = chosenMesh;
+            }
+            if (_swordTierMaterials != null && idx < _swordTierMaterials.Length && _swordTierMaterials[idx] != null)
+                rig.handSwordMr.sharedMaterial = _swordTierMaterials[idx];
+
+            // Enlarge Heroic Hand Sword to exact 1.72m world length (no longer a thin needle!), auto-compensating Mixamo 100x bone scale!
+            if (rig.handSwordGo != null && rig.rightHand != null)
+            {
+                float parentScale = Mathf.Max(0.001f, rig.rightHand.lossyScale.x);
+                float meshLen = (chosenMesh != null && chosenMesh.bounds.size.magnitude > 0.01f)
+                    ? Mathf.Max(chosenMesh.bounds.size.x, chosenMesh.bounds.size.y, chosenMesh.bounds.size.z)
+                    : 1.5f;
+                float localUniform = 1.72f / (meshLen * parentScale);
+                rig.handSwordGo.transform.localPosition = new Vector3(0f, 0.06f / parentScale, 0.02f / parentScale);
+                rig.handSwordGo.transform.localScale = new Vector3(localUniform * 1.25f, localUniform * 1.25f, localUniform);
+            }
+
+            if (rig.handSwordTrail != null)
+            {
+                RemakeVfxPool.GetSwordTierPalette(swordLv, out Color coreHdr, out Color edgeHdr, out float wScale);
+                Color cStart = new Color(Mathf.Clamp01(coreHdr.r * 0.5f), Mathf.Clamp01(coreHdr.g * 0.5f), Mathf.Clamp01(coreHdr.b * 0.5f), 0.92f);
+                Color cEnd = new Color(Mathf.Clamp01(edgeHdr.r * 0.6f), Mathf.Clamp01(edgeHdr.g * 0.6f), Mathf.Clamp01(edgeHdr.b * 0.6f), 0f);
+                rig.handSwordTrail.startColor = cStart;
+                rig.handSwordTrail.endColor = cEnd;
+                rig.handSwordTrail.startWidth = 0.34f * wScale;
+            }
+        }
+
+        private void SetHandSwordVisible(bool visible)
+        {
+            if (_femaleRig?.handSwordGo != null && _femaleRig.handSwordGo.activeSelf != visible)
+                _femaleRig.handSwordGo.SetActive(visible);
+            if (_maleRig?.handSwordGo != null && _maleRig.handSwordGo.activeSelf != visible)
+                _maleRig.handSwordGo.SetActive(visible);
+        }
+
+        private void SetHandSwordTrailEmitting(bool emitting)
+        {
+            if (_activeRig?.handSwordTrail != null)
+                _activeRig.handSwordTrail.emitting = emitting;
+        }
+
+        private void ApplyStandingActionRigPose(RigBoneCache rig)
+        {
+            // 1. Reset tracked bones to clean standing T-Pose bind rotations
+            foreach (var kv in rig.bindLocalRot)
+            {
+                if (kv.Key != null) kv.Key.localRotation = kv.Value;
+            }
+
+            Vector3 fwd = transform.forward;
+            Vector3 right = transform.right;
+            float speed01 = Mathf.Clamp01(_velocity.magnitude / MoveSpeed);
+            float tIdle = Time.time * 2.4f;
+
+            // Stand hips at upright natural height (~0.92m in local avatar space; Armature is scaled 0.01 in Blender FBX -> 0.0092 local)
+            if (rig.hips != null)
+            {
+                float bob = _dashTimer > 0f ? -0.0008f : (speed01 > 0.05f ? Mathf.Abs(Mathf.Sin(_runCyclePhase * 2f)) * 0.00045f : Mathf.Sin(tIdle) * 0.00018f);
+                rig.hips.localPosition = new Vector3(0f, rig.hipsBindLocalPos.y, 0.0088f + bob);
+                // Keep Hips upright facing player forward
+                rig.hips.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(speed01 * 8f + (_dashTimer > 0f ? 22f : 0f), 0f, 0f);
+            }
+
+            // 2. Legs: upright standing, brisk run stride, or dynamic dash lunge!
+            float lHipPitch = 0f, rHipPitch = 0f;
+            float lKneeBend = 4f, rKneeBend = 4f;
+            float spreadDeg = 5f;
+
+            if (_dashTimer > 0f)
+            {
+                lHipPitch = -38f; lKneeBend = 46f;
+                rHipPitch = 32f;  rKneeBend = 18f;
+            }
+            else if (_attackTimer > 0f)
+            {
+                spreadDeg = 12f;
+                lHipPitch = -16f; lKneeBend = 24f;
+                rHipPitch = 18f;  rKneeBend = 16f;
+            }
+            else if (speed01 > 0.05f)
+            {
+                float s = Mathf.Sin(_runCyclePhase);
+                lHipPitch = -s * 36f * speed01;
+                rHipPitch = s * 36f * speed01;
+                lKneeBend = Mathf.Max(6f, s * 48f * speed01 + 14f);
+                rKneeBend = Mathf.Max(6f, -s * 48f * speed01 + 14f);
+            }
+
+            PoseLimbWorld(rig.leftUpLeg, rig.leftLeg, fwd, right, lHipPitch, -spreadDeg, lKneeBend);
+            PoseLimbWorld(rig.rightUpLeg, rig.rightLeg, fwd, right, rHipPitch, spreadDeg, rKneeBend);
+
+            // 3. Spine & Sword Arm Choreography
+            float torsoYaw = 0f;
+            float torsoPitch = speed01 * 7f;
+            Vector3 rArmDir = (fwd * 0.42f + right * 0.42f + Vector3.down * 0.80f).normalized;
+            Vector3 rForeDir = (fwd * 0.85f + right * 0.12f + Vector3.down * 0.25f).normalized;
+            Vector3 lArmDir = (-right * 0.36f - fwd * (0.18f * speed01) + Vector3.down * 0.88f).normalized;
+
+            if (_dashTimer > 0f)
+            {
+                torsoPitch = 20f;
+                rArmDir = (-fwd * 0.65f + right * 0.45f + Vector3.down * 0.45f).normalized;
+                rForeDir = (-fwd * 0.80f + right * 0.30f + Vector3.down * 0.20f).normalized;
+                lArmDir = (-fwd * 0.55f - right * 0.38f + Vector3.down * 0.55f).normalized;
+            }
+            else if (_attackTimer > 0f)
+            {
+                float u = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.05f, _attackDuration));
+                float swing = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u * 1.45f));
+
+                if (_comboStep == 1)
+                {
+                    // Right-to-Left Horizontal Jade Slash
+                    torsoYaw = Mathf.Lerp(34f, -42f, swing);
+                    float yawAng = Mathf.Lerp(68f, -72f, swing);
+                    Vector3 arcDir = Quaternion.AngleAxis(yawAng, Vector3.up) * fwd;
+                    rArmDir = (arcDir * 0.88f + Vector3.down * 0.18f).normalized;
+                    rForeDir = (arcDir * 0.96f + Vector3.up * 0.08f).normalized;
+                }
+                else if (_comboStep == 2)
+                {
+                    // Left-to-Right Upward Diagonal Slash
+                    torsoYaw = Mathf.Lerp(-38f, 38f, swing);
+                    float yawAng = Mathf.Lerp(-65f, 68f, swing);
+                    float lift = Mathf.Lerp(-0.42f, 0.45f, swing);
+                    Vector3 arcDir = Quaternion.AngleAxis(yawAng, Vector3.up) * fwd;
+                    rArmDir = (arcDir * 0.85f + Vector3.up * lift).normalized;
+                    rForeDir = (arcDir * 0.92f + Vector3.up * (lift + 0.18f)).normalized;
+                }
+                else
+                {
+                    // Combo 3 Overhead Heavy Cleave -> Ground Explosion
+                    torsoPitch = Mathf.Lerp(-16f, 26f, swing);
+                    torsoYaw = Mathf.Lerp(24f, -18f, swing);
+                    Vector3 cleaveDir = Vector3.Slerp((Vector3.up * 0.92f - fwd * 0.25f).normalized, (fwd * 0.86f + Vector3.down * 0.52f).normalized, swing);
+                    rArmDir = cleaveDir;
+                    rForeDir = Vector3.Slerp(Vector3.up, (fwd * 0.72f + Vector3.down * 0.68f).normalized, swing);
+                }
+            }
+            else if (speed01 > 0.05f)
+            {
+                float armSwing = Mathf.Sin(_runCyclePhase) * 0.42f * speed01;
+                lArmDir = (fwd * armSwing - right * 0.32f + Vector3.down * 0.86f).normalized;
+                rArmDir = (-fwd * (armSwing * 0.5f) + right * 0.38f + Vector3.down * 0.78f).normalized;
+                rForeDir = (fwd * 0.78f + right * 0.22f + Vector3.down * 0.32f).normalized;
+            }
+            else
+            {
+                float breath = Mathf.Sin(tIdle) * 0.04f;
+                rArmDir = (fwd * 0.32f + right * 0.40f + Vector3.down * (0.82f - breath)).normalized;
+                rForeDir = (fwd * 0.82f + right * 0.18f + Vector3.down * (0.28f - breath)).normalized;
+            }
+
+            if (rig.spine1 != null)
+                rig.spine1.rotation = Quaternion.AngleAxis(torsoYaw, Vector3.up) * Quaternion.AngleAxis(torsoPitch, right) * rig.spine1.rotation;
+
+            AimBonePlusY(rig.leftArm, lArmDir, -fwd);
+            if (rig.leftForeArm != null)
+                AimBonePlusY(rig.leftForeArm, (lArmDir * 0.65f + fwd * 0.45f).normalized, right);
+
+            AimBonePlusY(rig.rightArm, rArmDir, -fwd);
+            AimBonePlusY(rig.rightForeArm, rForeDir, Vector3.up);
+            if (rig.rightHand != null)
+                AimBonePlusY(rig.rightHand, rForeDir, Vector3.up);
+        }
+
+        private static void PoseLimbWorld(Transform upperLeg, Transform lowerLeg, Vector3 fwd, Vector3 right, float hipPitchDeg, float spreadDeg, float kneeBendDeg)
+        {
+            if (upperLeg == null) return;
+            Vector3 thighDir = Quaternion.AngleAxis(hipPitchDeg, right) * Quaternion.AngleAxis(spreadDeg, fwd) * Vector3.down;
+            AimBonePlusY(upperLeg, thighDir, fwd);
+
+            if (lowerLeg != null)
+            {
+                Vector3 shinDir = Quaternion.AngleAxis(kneeBendDeg, right) * thighDir;
+                AimBonePlusY(lowerLeg, shinDir, fwd);
+            }
+        }
+
+        private static void AimBonePlusY(Transform bone, Vector3 targetWorldDir, Vector3 poleWorldHint)
+        {
+            if (bone == null || targetWorldDir.sqrMagnitude < 0.0001f) return;
+            Vector3 yAxis = targetWorldDir.normalized;
+            Vector3 zAxis = Vector3.ProjectOnPlane(poleWorldHint, yAxis);
+            if (zAxis.sqrMagnitude < 0.0001f)
+                zAxis = Vector3.ProjectOnPlane(Vector3.forward, yAxis);
+            zAxis.Normalize();
+            //Quaternion.LookRotation(forward=zAxis, upwards=yAxis) aligns local +Y with targetWorldDir!
+            bone.rotation = Quaternion.LookRotation(zAxis, yAxis);
+        }
+    }
+}

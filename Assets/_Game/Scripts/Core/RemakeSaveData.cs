@@ -61,6 +61,15 @@ namespace KhiVanChiTu.Remake
     }
 
     [Serializable]
+    public sealed class RemakeOverflowItem
+    {
+        public string itemKind; // "sword", "herb", "token", "egg", "talisman", "stone", "scroll"
+        public string title;
+        public int intArg;
+        public int qty = 1;
+    }
+
+    [Serializable]
     public sealed class RemakeSaveData
     {
         public int schemaVersion = 1;
@@ -185,6 +194,22 @@ namespace KhiVanChiTu.Remake
         public int equippedAvatarFrame = 0; // 0=Default, 1=SwordSaint, 2=HeavenlyDao
         public int unlockedFramesMask = 1;
 
+        // V4/V5 Hardcore Horde, 10-Page Inventory (200 slots max) & Truyen Thua Legacy Event
+        public int inventoryUnlockedSlots = 8; // Page 1 starts 8/20; unlocks up to 10 pages = 200 slots max
+        public bool inventoryPage2Unlocked = false;
+        public List<RemakeOverflowItem> overflowItemInbox = new List<RemakeOverflowItem>();
+        public int legacyTokens = 0; // Tan Hon Yeu Vuong / Truyen Thua Lenh (rare Boss/Elite drop)
+        public int companionEggCount = 0; // Trung Linh Thu Huyen Thoai (0.05% Boss drop or Truyen Thua)
+        public List<string> ownedLegacyRelicIds = new List<string>();
+        public List<string> legacyExchangeIds = new List<string>();
+        public List<int> legacyExchangeCounts = new List<int>();
+
+        // V5 Sword Riding (Ngu Kiem - unlocks at Truc Co / realmIndex >= 1, Lv.1..50, 5 Tiers)
+        public bool swordRidingUnlocked = false;
+        public bool swordRidingActive = false;
+        public int swordRidingLevel = 0; // 1..50 when unlocked
+        public int lockedSwordLevelsMask = 0; // Bitmask (1 << (lv-1)) to protect sword embryos from batch dismantle
+
         // Graphics & Audio Settings
         public RemakeGraphicsSettingsData graphics = new RemakeGraphicsSettingsData();
 
@@ -267,7 +292,14 @@ namespace KhiVanChiTu.Remake
             save.equippedSwordLevels.AddRange(new[] { 8, 7, 7, 6, 6, 5, 5, 4 });
             save.swordInventoryLevels.Clear();
             save.swordInventoryLevels.AddRange(new[] { 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6 });
-            save.swordPityByLevel[5] = 0.25f;
+            Array.Clear(save.swordPityByLevel, 0, save.swordPityByLevel.Length);
+            save.inventoryUnlockedSlots = 20;
+            save.inventoryPage2Unlocked = false;
+            save.legacyTokens = 16;
+            save.companionEggCount = 1;
+            save.swordRidingUnlocked = true;
+            save.swordRidingLevel = 12;
+            save.swordRidingActive = true;
 
             save.daoVanNodes.Clear();
             save.daoVanNodes.Add(new RemakeDaoVanSaveEntry { nodeId = "core_daotam", level = 3 });

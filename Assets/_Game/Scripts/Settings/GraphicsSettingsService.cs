@@ -50,9 +50,9 @@ namespace KhiVanChiTu.Remake
             if (g.preset == RemakeGraphicsPreset.Medium && g.shadowMode == RemakeShadowMode.Low)
             {
                 g.preset = RemakeGraphicsPreset.Low;
-                g.renderScaleIndex = 1; // 85% * 1.5 DPR = crisp & cool battery
+                g.renderScaleIndex = 0; // 70% renderScale on iPhone Safari cuts URP VRAM & prevents WebKit Jetsam
                 g.shadowMode = RemakeShadowMode.Off;
-                g.vfxDensity = RemakeVfxDensity.Full;
+                g.vfxDensity = RemakeVfxDensity.Minimal;
                 g.targetFps = 60;
             }
         }
@@ -277,18 +277,21 @@ namespace KhiVanChiTu.Remake
                 }
 #if UNITY_WEBGL && !UNITY_EDITOR
                 // Avoid expensive WebGL 2 multisample renderbuffer resolve blits on ANGLE D3D11 desktop browsers
+                // and disable 64-bit RGBA16F HDR color targets on mobile/non-High WebGL to cut iOS Safari GPU VRAM in half!
                 urp.msaaSampleCount = 1;
+                urp.supportsHDR = !PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.High;
 #else
                 urp.msaaSampleCount = (g.preset == RemakeGraphicsPreset.High && !PlatformWebBridge.IsTouchPlatform()) ? 2 : 1;
 #endif
             }
 
-            // Enable Post-Processing (Bloom) only on High preset for WebGL/Mobile so Low & Medium stay zero-blit fast
+            // Enable lightweight URP Bloom on High & Medium (when not in AFK dim or ReduceFlash)
 #if UNITY_WEBGL && !UNITY_EDITOR
-            bool enablePostFx = g.preset == RemakeGraphicsPreset.High;
+            bool enablePostFx = (g.preset == RemakeGraphicsPreset.High || (!PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.Medium))
+                                && !g.afkDimMode && !g.reduceFlash;
 #else
-            bool enablePostFx = g.preset == RemakeGraphicsPreset.High ||
-                                (g.preset == RemakeGraphicsPreset.Medium && !PlatformWebBridge.IsTouchPlatform());
+            bool enablePostFx = (g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium)
+                                && !g.afkDimMode && !g.reduceFlash;
 #endif
             var cams = FindObjectsByType<UniversalAdditionalCameraData>(FindObjectsInactive.Exclude);
             for (int i = 0; i < cams.Length; i++)

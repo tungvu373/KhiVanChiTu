@@ -53,7 +53,7 @@ Write-Host '[3/3] Dang mo Cloudflare Public HTTPS Tunnel -> http://127.0.0.1:808
 Write-Host 'Nhan Ctrl+C trong cua so nay de tat ca may chu va duong ham.' -ForegroundColor Yellow
 
 try {
-    & $cfExe tunnel --url http://127.0.0.1:8080 --no-autoupdate
+    & $cfExe tunnel --url http://127.0.0.1:8080 --protocol http2 --edge-ip-version 4 --no-autoupdate
 }
 finally {
     if ($serverProc -and -not $serverProc.HasExited) {

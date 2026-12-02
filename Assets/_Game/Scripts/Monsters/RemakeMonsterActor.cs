@@ -51,8 +51,33 @@ namespace KhiVanChiTu.Remake
         private Vector3 _baseScale = Vector3.one;
         private float _definitionHover;
         private Action<RemakeMonsterActor> _onDeathCallback;
+        private Vector3 _knockbackVel;
+
+        // Boss Entrance & 3-Pattern Ground Telegraph Skill State
+        public enum BossHazardKind { None = -1, CircleSlam = 0, LineWaveSlash = 1, ArenaShockwave = 2 }
+        private float _bossEntranceTimer;
+        private Vector3 _bossLandingPos;
+        private BossHazardKind _activeHazard = BossHazardKind.None;
+        private int _nextHazardCycle;
+        private float _bossSkillCooldown = 5.5f;
+        private float _hazardElapsed;
+        private float _hazardDuration;
+        private Vector3 _hazardOrigin;
+        private Vector3 _hazardForward = Vector3.back;
+        private float _hazardRadius;
+        private Transform _telegraphMeshTr;
+        private MeshRenderer _telegraphRenderer;
+
+        public bool HasActiveBossHazard => IsAlive && Definition != null && Definition.isBoss && _activeHazard != BossHazardKind.None;
+        public BossHazardKind ActiveHazardKind => _activeHazard;
+        public Vector3 ActiveHazardOrigin => _hazardOrigin;
+        public float ActiveHazardRadius => _hazardRadius;
 
         private static readonly int ColorPropId = Shader.PropertyToID("_BaseColor");
+        private static readonly int TeleBorderPropId = Shader.PropertyToID("_BorderColor");
+        private static readonly int TeleFillPropId = Shader.PropertyToID("_FillColor");
+        private static readonly int TeleProgPropId = Shader.PropertyToID("_FillProgress");
+        private static readonly int TeleShapePropId = Shader.PropertyToID("_ShapeMode");
         private static Camera _cachedMainCamera;
 
         private static Camera GetMainCamera()
@@ -139,8 +164,40 @@ namespace KhiVanChiTu.Remake
             }
             if (Definition != null && Definition.isBoss && engine != null && engine.IsBossStunned)
             {
+                CancelActiveBossHazard();
                 SetMovingParam(false);
                 return;
+            }
+
+            // Boss Sky-Drop Entrance Animation (0.38s descent -> ground-shattering slam!)
+            if (_bossEntranceTimer > 0f)
+            {
+                _bossEntranceTimer -= dt;
+                float u = 1f - Mathf.Clamp01(_bossEntranceTimer / 0.38f);
+                float fallY = Mathf.Lerp(8.5f, _definitionHover, u * u);
+                transform.position = new Vector3(_bossLandingPos.x, fallY, _bossLandingPos.z);
+                if (_bossEntranceTimer <= 0f)
+                {
+                    transform.position = new Vector3(_bossLandingPos.x, _definitionHover, _bossLandingPos.z);
+                    RemakeVfxPool.Instance?.SpawnBossSlamExplosion(_bossLandingPos, 3.8f, true);
+                }
+                return;
+            }
+
+            // Decay knockback impulse smoothly & respect hard terrain obstacles (river, mountains, pillars)
+            if (_knockbackVel.sqrMagnitude > 0.01f)
+            {
+                Vector3 kbStep = _knockbackVel * dt;
+                _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-10f * dt));
+                Vector3 pushed = RemakeArenaBounds.ClampAndSlide(transform.position + kbStep, 0.58f);
+                transform.position = new Vector3(pushed.x, _definitionHover, pushed.z);
+            }
+
+            // Boss 3-Pattern Ground Telegraph Skill Update
+            if (Definition != null && Definition.isBoss)
+            {
+                if (UpdateBossTelegraphSkill(dt, engine))
+                    return;
             }
 
             Vector3 targetGround = new Vector3(_playerTarget.position.x, _definitionHover, _playerTarget.position.z);
@@ -165,8 +222,9 @@ namespace KhiVanChiTu.Remake
 
             if (dist > range)
             {
-                float speed = (Definition != null ? Definition.moveSpeed : 2.2f) * 0.62f;
+                float speed = (Definition != null ? Definition.moveSpeed : 2.2f) * 0.72f;
                 Vector3 next = Vector3.MoveTowards(currentPos, targetGround, speed * dt);
+                next = RemakeArenaBounds.ClampAndSlide(next, 0.58f);
                 next.y = _definitionHover + (Definition != null && Definition.hoverHeight > 0.05f ? Mathf.Sin(Time.time * 2.4f) * 0.16f : 0f);
                 transform.position = next;
                 SetMovingParam(true);
@@ -188,6 +246,239 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public void ApplyKnockback(Vector3 flatDir, float impulseSpeed)
+        {
+            if (!IsAlive || (Definition != null && Definition.isBoss)) return;
+            flatDir.y = 0f;
+            if (flatDir.sqrMagnitude > 0.001f)
+                _knockbackVel += flatDir.normalized * impulseSpeed;
+        }
+
+        public void TriggerBossHazardForTest(BossHazardKind kind, Vector3 targetPos)
+        {
+            BeginBossHazard(kind, targetPos);
+        }
+
+        public void AdvanceBossHazardForTest(float dt)
+        {
+            UpdateBossTelegraphSkill(dt, GameplayEngine.Instance);
+        }
+
+        public bool TryGetEvadeDirection(Vector3 playerPos, out Vector3 evadeDir)
+        {
+            evadeDir = Vector3.zero;
+            if (!HasActiveBossHazard) return false;
+
+            if (_activeHazard == BossHazardKind.CircleSlam)
+            {
+                Vector3 diff = playerPos - _hazardOrigin;
+                diff.y = 0f;
+                if (diff.magnitude < _hazardRadius + 0.65f)
+                {
+                    evadeDir = diff.sqrMagnitude > 0.01f ? diff.normalized : Vector3.right;
+                    return true;
+                }
+            }
+            else if (_activeHazard == BossHazardKind.LineWaveSlash)
+            {
+                Vector3 rel = playerPos - _hazardOrigin;
+                rel.y = 0f;
+                float along = Vector3.Dot(rel, _hazardForward);
+                Vector3 right = Vector3.Cross(Vector3.up, _hazardForward);
+                float side = Vector3.Dot(rel, right);
+                if (along >= -0.8f && along <= _hazardRadius + 0.6f && Mathf.Abs(side) < 1.85f)
+                {
+                    evadeDir = side >= 0f ? right : -right;
+                    return true;
+                }
+            }
+            else if (_activeHazard == BossHazardKind.ArenaShockwave)
+            {
+                float prog = Mathf.Clamp01(_hazardElapsed / Mathf.Max(0.1f, _hazardDuration));
+                if (prog >= 0.76f)
+                {
+                    evadeDir = (playerPos - _hazardOrigin).sqrMagnitude > 0.01f ? (playerPos - _hazardOrigin).normalized : Vector3.back;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool UpdateBossTelegraphSkill(float dt, GameplayEngine engine)
+        {
+            if (_activeHazard == BossHazardKind.None)
+            {
+                _bossSkillCooldown -= dt;
+                if (_bossSkillCooldown <= 0f && _playerTarget != null)
+                {
+                    // Cycle cleanly across all 3 signature Boss skills!
+                    BossHazardKind nextKind = (BossHazardKind)(_nextHazardCycle % 3);
+                    _nextHazardCycle++;
+                    BeginBossHazard(nextKind, _playerTarget.position);
+                    return true;
+                }
+                return false;
+            }
+
+            SetMovingParam(false);
+            _hazardElapsed += dt;
+            float prog = Mathf.Clamp01(_hazardElapsed / Mathf.Max(0.1f, _hazardDuration));
+            UpdateTelegraphVisual(prog);
+
+            if (prog >= 1f)
+            {
+                ResolveBossHazardImpact(engine);
+                CancelActiveBossHazard();
+                _bossSkillCooldown = UnityEngine.Random.Range(7.8f, 9.6f);
+            }
+            return true;
+        }
+
+        private void BeginBossHazard(BossHazardKind kind, Vector3 targetPos)
+        {
+            _activeHazard = kind;
+            _hazardElapsed = 0f;
+            EnsureTelegraphVisualExists();
+
+            Vector3 flatToPlayer = targetPos - transform.position;
+            flatToPlayer.y = 0f;
+            _hazardForward = flatToPlayer.sqrMagnitude > 0.001f ? flatToPlayer.normalized : Vector3.back;
+            transform.rotation = Quaternion.LookRotation(_hazardForward, Vector3.up);
+
+            switch (kind)
+            {
+                case BossHazardKind.CircleSlam:
+                    _hazardDuration = 1.20f;
+                    _hazardOrigin = new Vector3(targetPos.x, 0.05f, targetPos.z);
+                    _hazardRadius = 3.4f;
+                    break;
+                case BossHazardKind.LineWaveSlash:
+                    _hazardDuration = 1.15f;
+                    _hazardOrigin = new Vector3(transform.position.x, 0.05f, transform.position.z);
+                    _hazardRadius = 9.5f; // Line length
+                    break;
+                default: // ArenaShockwave
+                    _hazardDuration = 1.45f;
+                    _hazardOrigin = new Vector3(transform.position.x, 0.05f, transform.position.z);
+                    _hazardRadius = 9.8f;
+                    break;
+            }
+
+            if (_telegraphMeshTr != null)
+            {
+                _telegraphMeshTr.gameObject.SetActive(true);
+                UpdateTelegraphVisual(0.02f);
+            }
+        }
+
+        private void UpdateTelegraphVisual(float prog01)
+        {
+            if (_telegraphMeshTr == null || _telegraphRenderer == null) return;
+
+            if (_activeHazard == BossHazardKind.CircleSlam)
+            {
+                _telegraphMeshTr.SetPositionAndRotation(_hazardOrigin, Quaternion.identity);
+                _telegraphMeshTr.localScale = new Vector3(_hazardRadius, 1f, _hazardRadius);
+            }
+            else if (_activeHazard == BossHazardKind.LineWaveSlash)
+            {
+                Vector3 mid = _hazardOrigin + _hazardForward * (_hazardRadius * 0.5f);
+                _telegraphMeshTr.SetPositionAndRotation(mid, Quaternion.LookRotation(_hazardForward, Vector3.up));
+                _telegraphMeshTr.localScale = new Vector3(1.45f, 1f, _hazardRadius * 0.5f);
+            }
+            else
+            {
+                _telegraphMeshTr.SetPositionAndRotation(_hazardOrigin, Quaternion.identity);
+                _telegraphMeshTr.localScale = new Vector3(_hazardRadius, 1f, _hazardRadius);
+            }
+
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            _telegraphRenderer.GetPropertyBlock(_mpb);
+            _mpb.SetFloat(TeleShapePropId, (float)_activeHazard);
+            _mpb.SetFloat(TeleProgPropId, prog01);
+            _mpb.SetColor(TeleBorderPropId, new Color(2.25f, 0.32f, 0.18f, 0.96f));
+            _mpb.SetColor(TeleFillPropId, new Color(1.35f, 0.20f, 0.12f, 0.45f));
+            _telegraphRenderer.SetPropertyBlock(_mpb);
+        }
+
+        private void ResolveBossHazardImpact(GameplayEngine engine)
+        {
+            if (_hasAttackParam && _animator != null) _animator.SetTrigger(_hashAttack);
+            if (Definition != null)
+                RemakeAudioService.Instance?.PlayMonsterAttack(Definition.ResolveAudioFamily());
+
+            Vector3 pPos = _playerTarget != null ? _playerTarget.position : Vector3.zero;
+            bool hitPlayer = false;
+            double mult = 2.0;
+
+            if (_activeHazard == BossHazardKind.CircleSlam)
+            {
+                RemakeVfxPool.Instance?.SpawnBossSlamExplosion(_hazardOrigin, _hazardRadius, false);
+                Vector2 diff = new Vector2(pPos.x - _hazardOrigin.x, pPos.z - _hazardOrigin.z);
+                hitPlayer = diff.sqrMagnitude <= (_hazardRadius * _hazardRadius);
+                mult = 2.15;
+            }
+            else if (_activeHazard == BossHazardKind.LineWaveSlash)
+            {
+                RemakeVfxPool.Instance?.SpawnBossWaveSlashVisual(_hazardOrigin, _hazardForward, _hazardRadius);
+                Vector3 rel = pPos - _hazardOrigin; rel.y = 0f;
+                float along = Vector3.Dot(rel, _hazardForward);
+                Vector3 right = Vector3.Cross(Vector3.up, _hazardForward);
+                float side = Mathf.Abs(Vector3.Dot(rel, right));
+                hitPlayer = along >= -0.35f && along <= _hazardRadius && side <= 1.48f;
+                mult = 1.90;
+            }
+            else
+            {
+                RemakeVfxPool.Instance?.SpawnBossSlamExplosion(_hazardOrigin, 5.2f, false);
+                Vector2 diff = new Vector2(pPos.x - _hazardOrigin.x, pPos.z - _hazardOrigin.z);
+                hitPlayer = diff.sqrMagnitude <= (_hazardRadius * _hazardRadius);
+                mult = 1.75;
+            }
+
+            if (hitPlayer)
+                engine?.OnPlayerDamaged(_attackDamage * mult);
+        }
+
+        private void CancelActiveBossHazard()
+        {
+            _activeHazard = BossHazardKind.None;
+            if (_telegraphMeshTr != null)
+                _telegraphMeshTr.gameObject.SetActive(false);
+        }
+
+        private void EnsureTelegraphVisualExists()
+        {
+            if (_telegraphMeshTr != null) return;
+            var bank = RemakeStylizedVfxBankSO.Load();
+            Shader sh = Shader.Find("KhiVanChiTu/VFX/XianxiaGroundTelegraph") ?? Shader.Find("Sprites/Default");
+            Material mat = bank != null && bank.matGroundTelegraph != null ? bank.matGroundTelegraph : new Material(sh);
+
+            var go = new GameObject($"BossGroundTelegraph_{name}");
+            // Parent to arena or root so rotating/scaling monster never distorts ground decal!
+            if (transform.parent != null) go.transform.SetParent(transform.parent, false);
+            var mf = go.AddComponent<MeshFilter>();
+            if (bank != null && bank.flatDiscMesh != null)
+            {
+                mf.sharedMesh = bank.flatDiscMesh;
+            }
+            else
+            {
+                var m = new Mesh { name = "TelegraphQuad" };
+                m.vertices = new[] { new Vector3(-1f, 0f, -1f), new Vector3(-1f, 0f, 1f), new Vector3(1f, 0f, 1f), new Vector3(1f, 0f, -1f) };
+                m.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
+                m.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+                m.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+                mf.sharedMesh = m;
+            }
+            _telegraphRenderer = go.AddComponent<MeshRenderer>();
+            _telegraphRenderer.sharedMaterial = mat;
+            _telegraphRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _telegraphRenderer.receiveShadows = false;
+            go.SetActive(false);
+            _telegraphMeshTr = go.transform;
+        }
+
         public void Spawn(
             MonsterDefinitionSO def,
             double maxHp,
@@ -207,7 +498,14 @@ namespace KhiVanChiTu.Remake
             float sc = def != null ? def.visualScale : 1f;
             _baseScale = Vector3.one * sc;
             transform.localScale = _baseScale;
-            transform.position = new Vector3(spawnPos.x, _definitionHover, spawnPos.z);
+            _bossLandingPos = new Vector3(spawnPos.x, _definitionHover, spawnPos.z);
+            _bossEntranceTimer = (def != null && def.isBoss) ? 0.38f : 0f;
+            transform.position = _bossEntranceTimer > 0f
+                ? new Vector3(spawnPos.x, 8.5f, spawnPos.z)
+                : _bossLandingPos;
+            _knockbackVel = Vector3.zero;
+            _bossSkillCooldown = 4.5f;
+            CancelActiveBossHazard();
 
             Vector3 faceDir = (playerTarget != null ? playerTarget.position - transform.position : Vector3.back);
             faceDir.y = 0f;
@@ -351,6 +649,7 @@ namespace KhiVanChiTu.Remake
         {
             if (_bossShieldMat != null) Destroy(_bossShieldMat);
             if (_bossShieldTex != null) Destroy(_bossShieldTex);
+            if (_telegraphMeshTr != null) Destroy(_telegraphMeshTr.gameObject);
         }
 
         public void DespawnImmediate()
@@ -359,6 +658,7 @@ namespace KhiVanChiTu.Remake
             _isDying = false;
             IsHerbGuardInvader = false;
             _bossShieldBurstTimer = 0f;
+            CancelActiveBossHazard();
             if (_bossShieldRoot != null) _bossShieldRoot.gameObject.SetActive(false);
             if (_herbInvaderMark != null) _herbInvaderMark.SetActive(false);
             gameObject.SetActive(false);
@@ -421,12 +721,13 @@ namespace KhiVanChiTu.Remake
             _isDying = true;
             _deathTimer = 0.58f;
             _deathStartPos = transform.position;
+            CancelActiveBossHazard();
             if (_hpBarRoot != null) _hpBarRoot.gameObject.SetActive(false);
             if (_bossAuraRing != null) _bossAuraRing.SetActive(false);
             SetMovingParam(false);
             if (_hasDieParam && _animator != null) _animator.SetTrigger(_hashDie);
-            RemakeVfxPool.Instance?.SpawnDeathDissolve(transform.position + Vector3.up * 0.8f);
             bool wasBoss = Definition != null && Definition.isBoss;
+            RemakeVfxPool.Instance?.SpawnDeathDissolve(transform.position + Vector3.up * 0.8f, wasBoss);
             if (Definition != null)
                 RemakeAudioService.Instance?.PlayMonsterDeath(Definition.ResolveAudioFamily());
             if (wasBoss) RemakeVfxPool.Instance?.TriggerBossHitStop(0.045f);

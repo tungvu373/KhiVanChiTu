@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6f97d53bd0f1e234fbc129820e0a5b2c, type: 3}
+  m_Name: RemakeStylizedVfxBank
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RemakeStylizedVfxBankSO
+  crescentSlashMesh: {fileID: 4300000, guid: afda9d5b260886d40a2ead0d5255723d, type: 2}
+  shockwaveDomeMesh: {fileID: 4300000, guid: 64e4a8ea853cc514380c7297084e6a0d, type: 2}
+  levelUpCylinderMesh: {fileID: 4300000, guid: e41b8b8f06d31ae4b9355279e877b71a, type: 2}
+  flatDiscMesh: {fileID: 4300000, guid: 826db02054de4c5499862e8c365c04b5, type: 2}
+  celestialPalmMesh: {fileID: 4300000, guid: 02acfa2481cae024cbe24b6d4a9fedca, type: 2}
+  sword3DMesh: {fileID: 4300000, guid: 0186dca947befc54ab77080dd79f123d, type: 2}
+  taijiDiscTex: {fileID: 2800000, guid: 17dc19ff23ac6324da13126de103782a, type: 3}
+  runeCircleTex: {fileID: 2800000, guid: 0b0987d1d12fdf64b9b6d257a2678302, type: 3}
+  noiseStreakTex: {fileID: 2800000, guid: 0b5811011879a0a4ea936879c9b5ba11, type: 3}
+  matSlashArc: {fileID: 2100000, guid: 417d44130d9098145b40d78f07a397e3, type: 2}
+  matEnergyStream: {fileID: 2100000, guid: 88032f37c7e33a3499d683d403fba318, type: 2}
+  matTaijiDomain: {fileID: 2100000, guid: 63e0a98989d73af4280eda9e66d3ebec, type: 2}
+  matRuneCircle: {fileID: 2100000, guid: f4af849d245a33543b89186b82566cdd, type: 2}
+  matCelestialPalm: {fileID: 2100000, guid: e86ca2f26cfcd594ab6cf5002cacdab6, type: 2}
+  matGoldenSwordPhantom: {fileID: 2100000, guid: 694faf1a0e0eaca4da020aa908dc0e2a, type: 2}
+  matSoftOrb: {fileID: 2100000, guid: 6531c88e03f3943408d2219cf416fb46, type: 2}
+  matSoftStreak: {fileID: 2100000, guid: 99db92fdd8ff2b942894caee64e643a9, type: 2}
+  matSoftStar4: {fileID: 2100000, guid: 3fcb900e77dc9fa4785ff9e75c80b5dc, type: 2}
+  matSoftRing: {fileID: 2100000, guid: e0595591d10d141448b45d71eb600b7d, type: 2}
+  matGroundTelegraph: {fileID: 2100000, guid: bbb6df7cbb8fabc45852eb51b41b34b3, type: 2}
+  matWindFoliage: {fileID: 2100000, guid: d1a3ab9a5b2db544ba0735785567fc03, type: 2}
+  matStreamWater: {fileID: 2100000, guid: 1d942553090b38446a3984d251bbcc0f, type: 2}

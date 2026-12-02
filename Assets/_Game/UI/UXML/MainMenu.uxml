@@ -1,7 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <Style src="../USS/LightXianxiaTheme.uss" />
 
-    <ui:VisualElement name="menu-root" class="full-screen" style="background-color: #DDF2FF; align-items: center; justify-content: center; padding: 18px;">
+    <ui:VisualElement name="menu-root" class="full-screen" style="background-color: #DDF2FF; align-items: center; justify-content: center; padding: 16px;">
         <!-- Codex Daylight Menu Wallpaper Slot (A11) -->
         <ui:VisualElement name="menu-bg-slot" class="full-screen art-slot art-slot-cover" style="opacity: 0.92;" />
 
@@ -13,48 +13,82 @@
             <ui:Button name="btn-menu-preset" text="Đồ Họa: Trung" class="btn-compact" style="padding: 5px 10px; font-size: 11px;" />
         </ui:VisualElement>
 
-        <!-- Center Light Xianxia Card (Portrait 1-col / PC Landscape 2-col) -->
+        <!-- Center Light Xianxia Login Portal Card (Portrait 1-col / PC Landscape 2-col) -->
         <ui:VisualElement name="menu-card" class="panel-light menu-card">
             <ui:VisualElement class="menu-card-body">
+                <!-- BRAND COLUMN -->
                 <ui:VisualElement class="menu-brand-col">
-                    <ui:VisualElement style="width: 96px; height: 96px; align-items: center; justify-content: center;">
-                        <ui:VisualElement name="menu-portrait-slot" class="art-slot" style="width: 76px; height: 76px; border-radius: 38px; background-color: #FFFDF8;" />
+                    <ui:VisualElement style="width: 92px; height: 92px; align-items: center; justify-content: center;">
+                        <ui:VisualElement name="menu-portrait-slot" class="art-slot" style="width: 72px; height: 72px; border-radius: 36px; background-color: #FFFDF8;" />
                         <ui:VisualElement name="menu-avatar-frame" picking-mode="Ignore" class="full-screen art-slot" />
                     </ui:VisualElement>
-                    <ui:Label text="KHÍ VẬN CHI TỬ" class="text-title" style="font-size: 34px; letter-spacing: 1px; margin-top: 6px; -unity-text-align: middle-center;" />
-                    <ui:Label text="Vạn Giới Đồng Cỏ · Tu Tiên Vấn Đạo" class="font-ornament" style="font-size: 26px; color: #9A6814; margin-top: -1px; margin-bottom: 2px; -unity-text-align: middle-center;" />
-                    <ui:Label text="Bản Thương Mại · Khí Vận Trường Lưu" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 10px; -unity-text-align: middle-center;" />
+                    <ui:Label text="KHÍ VẬN CHI TỬ" class="text-title" style="font-size: 32px; letter-spacing: 1px; margin-top: 6px; -unity-text-align: middle-center;" />
+                    <ui:Label text="Cổng Đăng Nhập Tiên Giới" class="font-ornament" style="font-size: 24px; color: #9A6814; margin-top: -1px; margin-bottom: 2px; -unity-text-align: middle-center;" />
+                    <ui:Label name="auth-server-status" text="Lưu Trữ Đám Mây · Đồng Bộ 3 Ô Nhân Vật" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 10px; -unity-text-align: middle-center; white-space: normal;" />
                 </ui:VisualElement>
 
+                <!-- AUTH & SESSION FORM COLUMN -->
                 <ui:VisualElement class="menu-form-col">
-                    <!-- Account Switcher (Hidden in Release Builds; Editor/Dev Only) -->
-                    <ui:VisualElement name="dev-account-switcher" style="width: 100%; margin-bottom: 10px;">
-                        <ui:Label text="Chế Độ Phát Triển (Editor/Dev):" class="text-muted" style="font-size: 11.5px; margin-bottom: 4px;" />
-                        <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
-                            <ui:Button name="btn-account-main" text="Tài Khoản Chính" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11.5px; padding-left: 8px; padding-right: 8px;" />
-                            <ui:Button name="btn-account-test" text="Tài Khoản Test Full" class="btn-secondary" style="flex-grow: 1; font-size: 11.5px; padding-left: 8px; padding-right: 8px;" />
+                    <!-- Already Signed-In Quick Resume Card -->
+                    <ui:VisualElement name="auth-signedin-box" class="card-light" style="width: 100%; display: none; margin-bottom: 10px; padding: 10px;">
+                        <ui:Label name="auth-signedin-title" text="Đã Đăng Nhập: Đạo Hữu" class="text-section" style="font-size: 15.5px;" />
+                        <ui:Label name="auth-signedin-sub" text="Dữ liệu 3 ô nhân vật đồng bộ tự động." class="text-muted" style="font-size: 11.5px; margin-top: 2px; white-space: normal;" />
+                        <ui:VisualElement style="flex-direction: row; margin-top: 8px;">
+                            <ui:Button name="btn-open-charselect" text="VÀO CHỌN NHÂN VẬT" class="btn-primary" style="flex-grow: 1; height: 42px; font-size: 13px; margin-right: 6px;" />
+                            <ui:Button name="btn-auth-logout" text="Đổi TK" class="btn-secondary" style="height: 42px; font-size: 11.5px; padding-left: 10px; padding-right: 10px;" />
                         </ui:VisualElement>
+                        <ui:Button name="btn-play-continue" text="TIẾP TỤC NHANH" class="btn-secondary" style="width: 100%; height: 36px; font-size: 12px; display: none; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
                     </ui:VisualElement>
 
-                    <!-- Active Slot Preview Card -->
-                    <ui:VisualElement name="existing-save-box" class="card-light" style="width: 100%; display: none; margin-bottom: 12px;">
-                        <ui:Label name="save-dao-name" text="Đạo Hữu: Thanh Vân Tử" class="text-section" style="font-size: 17px;" />
-                        <ui:Label name="save-realm-info" text="Luyện Khí Tầng 1 · Ải 1-1" class="font-heading" style="font-size: 14.5px; color: #9A650B; margin-top: 3px;" />
+                    <!-- Login / Register Form Panel -->
+                    <ui:VisualElement name="auth-portal-box" class="card-light" style="width: 100%; margin-bottom: 10px; padding: 10px;">
+                        <!-- Mode Tabs -->
+                        <ui:VisualElement style="flex-direction: row; margin-bottom: 8px;">
+                            <ui:Button name="btn-tab-login" text="Đăng Nhập" class="btn-secondary selected" style="flex-grow: 1; height: 34px; margin-right: 4px; font-size: 12.5px;" />
+                            <ui:Button name="btn-tab-register" text="Đăng Ký Mới" class="btn-secondary" style="flex-grow: 1; height: 34px; font-size: 12.5px;" />
+                        </ui:VisualElement>
+
+                        <!-- Username -->
+                        <ui:Label text="Tên Tài Khoản (4–20 ký tự · chữ, số, _):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                        <ui:TextField name="input-auth-username" value="" max-length="20" style="width: 100%; height: 34px; margin-bottom: 6px; background-color: #FFFFFF; font-size: 13px;" />
+
+                        <!-- Password -->
+                        <ui:Label text="Mật Khẩu (tối thiểu 6 ký tự):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                        <ui:TextField name="input-auth-password" value="" max-length="32" password="true" style="width: 100%; height: 34px; margin-bottom: 6px; background-color: #FFFFFF; font-size: 13px;" />
+
+                        <!-- Confirm Password (Register Only) -->
+                        <ui:VisualElement name="wrap-auth-confirm" style="display: none; margin-bottom: 6px;">
+                            <ui:Label text="Nhập Lại Mật Khẩu:" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:TextField name="input-auth-confirm" value="" max-length="32" password="true" style="width: 100%; height: 34px; background-color: #FFFFFF; font-size: 13px;" />
+                        </ui:VisualElement>
+
+                        <!-- Inline Feedback Label -->
+                        <ui:Label name="auth-feedback-label" text="" class="text-muted" style="font-size: 11.5px; min-height: 16px; margin-bottom: 6px; white-space: normal; color: #B8291E;" />
+
+                        <!-- Submit & Guest Buttons -->
+                        <ui:Button name="btn-auth-submit" text="ĐĂNG NHẬP &amp; ĐỒNG BỘ" class="btn-primary" style="width: 100%; height: 42px; font-size: 13.5px; margin-bottom: 6px;" />
+                        <ui:Button name="btn-auth-guest" text="CHƠI NHANH (KHÁCH · KHÔNG CẦN MẬT KHẨU)" class="btn-secondary" style="width: 100%; height: 38px; font-size: 12px;" />
+                    </ui:VisualElement>
+
+                    <!-- Dev Account Switcher (Editor / Development Builds Only) -->
+                    <ui:VisualElement name="dev-account-switcher" style="width: 100%; margin-bottom: 8px;">
+                        <ui:Label text="Chế Độ Phát Triển (Editor/Dev):" class="text-muted" style="font-size: 11px; margin-bottom: 4px;" />
+                        <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
+                            <ui:Button name="btn-account-main" text="Hồ Sơ Chính" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; padding-left: 6px; padding-right: 6px;" />
+                            <ui:Button name="btn-account-test" text="Test Full" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; padding-left: 6px; padding-right: 6px;" />
+                            <ui:Button name="btn-reset-remake-save" text="Reset Test" class="btn-danger" style="font-size: 11px; padding-left: 8px; padding-right: 8px; display: none;" />
+                        </ui:VisualElement>
                     </ui:VisualElement>
 
                     <!-- Graphics Preset Selector -->
-                    <ui:VisualElement style="width: 100%; margin-bottom: 14px;">
-                        <ui:Label text="Cấu Hình 3D Khởi Đầu:" class="text-muted" style="font-size: 11.5px; margin-bottom: 6px;" />
+                    <ui:VisualElement style="width: 100%;">
+                        <ui:Label text="Cấu Hình 3D Khởi Đầu:" class="text-muted" style="font-size: 11px; margin-bottom: 4px;" />
                         <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
-                            <ui:Button name="btn-gfx-low" text="Thấp (iPhone)" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; min-width: 76px; padding-left: 6px; padding-right: 6px;" />
-                            <ui:Button name="btn-gfx-med" text="Trung (Web)" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; min-width: 76px; padding-left: 6px; padding-right: 6px;" />
-                            <ui:Button name="btn-gfx-high" text="Cao (PC)" class="btn-secondary" style="flex-grow: 1; font-size: 11px; min-width: 76px; padding-left: 6px; padding-right: 6px;" />
+                            <ui:Button name="btn-gfx-low" text="Thấp (iPhone)" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
+                            <ui:Button name="btn-gfx-med" text="Trung (Web)" class="btn-secondary" style="flex-grow: 1; margin-right: 4px; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
+                            <ui:Button name="btn-gfx-high" text="Cao (PC)" class="btn-secondary" style="flex-grow: 1; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
                         </ui:VisualElement>
                     </ui:VisualElement>
-
-                    <ui:Button name="btn-open-charselect" text="CHỌN / TẠO NHÂN VẬT (3 Ô)" class="btn-primary" style="width: 100%; height: 46px; font-size: 14px; margin-bottom: 8px;" />
-                    <ui:Button name="btn-play-continue" text="TIẾP TỤC NHANH" class="btn-secondary" style="width: 100%; height: 40px; font-size: 13px; display: none; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
-                    <ui:Button name="btn-reset-remake-save" text="Đặt Lại Tài Khoản Test" class="btn-danger" style="width: 100%; margin-top: 4px; display: none;" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

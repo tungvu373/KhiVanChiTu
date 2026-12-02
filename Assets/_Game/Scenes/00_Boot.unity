@@ -119,7 +119,7 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &896030640
+--- !u!1 &449636688
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,17 +127,17 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 896030651}
-  - component: {fileID: 896030650}
-  - component: {fileID: 896030649}
-  - component: {fileID: 896030648}
-  - component: {fileID: 896030647}
-  - component: {fileID: 896030646}
-  - component: {fileID: 896030645}
-  - component: {fileID: 896030644}
-  - component: {fileID: 896030643}
-  - component: {fileID: 896030642}
-  - component: {fileID: 896030641}
+  - component: {fileID: 449636699}
+  - component: {fileID: 449636698}
+  - component: {fileID: 449636697}
+  - component: {fileID: 449636696}
+  - component: {fileID: 449636695}
+  - component: {fileID: 449636694}
+  - component: {fileID: 449636693}
+  - component: {fileID: 449636692}
+  - component: {fileID: 449636691}
+  - component: {fileID: 449636690}
+  - component: {fileID: 449636689}
   m_Layer: 0
   m_Name: RemakeBootCore
   m_TagString: Untagged
@@ -145,132 +145,132 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &896030641
+--- !u!114 &449636689
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: df5090459a007804b9549d647290ce3c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.GameplayEngine
   stageDatabase: {fileID: 11400000, guid: f9752096a65d4f14ba9a332e6e01ff69, type: 2}
---- !u!114 &896030642
+--- !u!114 &449636690
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8cadd7a027b4b634297b5ccd85ab0f25, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RemakeOnlineService
---- !u!114 &896030643
+--- !u!114 &449636691
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8f3b7ff93bdca504b9ed97175d40285b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SceneFlowController
---- !u!114 &896030644
+--- !u!114 &449636692
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: d4325d672f326c445abb996f52f04757, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RemakeAudioService
   audioBank: {fileID: 11400000, guid: 75a5884ba94d1f040bea0de19742ee53, type: 2}
---- !u!114 &896030645
+--- !u!114 &449636693
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 597515f60029d24428e0339066d71663, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.BackgroundCatchupService
---- !u!114 &896030646
+--- !u!114 &449636694
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fdfc50b771d695f478d849e4bcc52300, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.FpsMonitorService
---- !u!114 &896030647
+--- !u!114 &449636695
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 16b0f436953422a48ae8d2823bf63186, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.GraphicsSettingsService
---- !u!114 &896030648
+--- !u!114 &449636696
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 46f2cb2f90d0e8943a14240190990abf, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.PlatformWebBridge
---- !u!114 &896030649
+--- !u!114 &449636697
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f86164bee1ddd2f42866865074fa3474, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.GameBootstrap
   autoStartMainMenu: 1
---- !u!81 &896030650
+--- !u!81 &449636698
 AudioListener:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   m_Enabled: 1
---- !u!4 &896030651
+--- !u!4 &449636699
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 896030640}
+  m_GameObject: {fileID: 449636688}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -279,7 +279,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1358803330
+--- !u!1 &911371688
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -287,9 +287,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1358803333}
-  - component: {fileID: 1358803332}
-  - component: {fileID: 1358803331}
+  - component: {fileID: 911371691}
+  - component: {fileID: 911371690}
+  - component: {fileID: 911371689}
   m_Layer: 0
   m_Name: BootOverlayUI
   m_TagString: Untagged
@@ -297,26 +297,26 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1358803331
+--- !u!114 &911371689
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1358803330}
+  m_GameObject: {fileID: 911371688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ffad72d12cdfd124ba26f3e781e2882c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.BootOverlayController
-  uiDocument: {fileID: 1358803332}
---- !u!114 &1358803332
+  uiDocument: {fileID: 911371690}
+--- !u!114 &911371690
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1358803330}
+  m_GameObject: {fileID: 911371688}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 19102, guid: 0000000000000000e000000000000000, type: 0}
@@ -333,13 +333,13 @@ MonoBehaviour:
   m_PivotReferenceSize: 0
   m_Pivot: 0
   m_WorldSpaceCollider: {fileID: 0}
---- !u!4 &1358803333
+--- !u!4 &911371691
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1358803330}
+  m_GameObject: {fileID: 911371688}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -352,5 +352,5 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
-  - {fileID: 896030651}
-  - {fileID: 1358803333}
+  - {fileID: 449636699}
+  - {fileID: 911371691}
