@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.mjs",
     "start:public": "powershell -ExecutionPolicy Bypass -File ./Start-PublicHost.ps1",
-    "console": "node control-console.mjs"
+    "console": "node control-console.mjs",
+    "test": "node --test localserver.test.mjs"
   },
   "dependencies": {
     "@heroiclabs/nakama-js": "2.8.0",

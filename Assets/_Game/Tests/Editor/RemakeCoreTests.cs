@@ -172,5 +172,127 @@ namespace KhiVanChiTu.Remake.Tests
                 Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void EscapeJsonHandlesTabsNewlinesAndControlChars()
+        {
+            string raw = "Hello\t\"World\"\\\nLine2\r\u0007End";
+            string escaped = RemakeOnlineService.EscapeJson(raw);
+            Assert.IsFalse(escaped.Contains("\t"), "Tab must be escaped");
+            Assert.IsFalse(escaped.Contains("\n"), "Newline must be escaped");
+            Assert.IsFalse(escaped.Contains("\r"), "CR must be escaped");
+            Assert.IsFalse(escaped.Contains("\u0007"), "Control char must be escaped");
+            Assert.IsTrue(escaped.Contains("\\t"));
+            Assert.IsTrue(escaped.Contains("\\\"World\\\""));
+            Assert.IsTrue(escaped.Contains("\\u0007"));
+        }
+
+        [Test]
+        public void MaleChibiPlayerPrefabAndAnimatorStatesWork()
+        {
+            var malePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Prefabs/Player/RemakePlayer_Male.prefab");
+            Assert.IsNotNull(malePrefab, "RemakePlayer_Male.prefab must exist");
+            Assert.That(Vector3.Distance(malePrefab.transform.localScale, Vector3.one), Is.LessThan(0.01f), "Prefab root must stay 1x scale (not 100x)");
+            Assert.That(Quaternion.Angle(malePrefab.transform.localRotation, Quaternion.identity), Is.LessThan(0.1f), "Prefab root must stay upright (not lying down)");
+
+            var smr = malePrefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            Assert.IsNotNull(smr, "Male player must have SkinnedMeshRenderer");
+            Assert.IsNotNull(smr.sharedMaterial, "Male player must have Mat_MalePlayer_PBR");
+            Assert.That(smr.sharedMaterial.name, Is.EqualTo("Mat_MalePlayer_PBR"));
+            var diffTex = smr.sharedMaterial.GetTexture("_BaseMap") as Texture2D;
+            Assert.IsNotNull(diffTex, "Mat_MalePlayer_PBR must bind _BaseMap diffuse texture");
+            int expectedMinTex = EditorUserBuildSettings.activeBuildTarget == BuildTarget.WebGL ? 1024 : 2048;
+            Assert.That(diffTex.width, Is.GreaterThanOrEqualTo(expectedMinTex), $"Diffuse texture must preserve >={expectedMinTex}px quality");
+
+            var anim = malePrefab.GetComponentInChildren<Animator>(true);
+            Assert.IsNotNull(anim);
+            Assert.IsNotNull(anim.runtimeAnimatorController);
+            var clipNames = anim.runtimeAnimatorController.animationClips.Select(c => c.name).ToHashSet();
+            foreach (string req in new[] { "Idle", "Idle2", "Idle3", "Walk", "Attack1", "Attack2", "Attack3", "Skill1", "Skill2", "Sitting", "Die" })
+                Assert.IsTrue(clipNames.Contains(req), $"Missing Animator clip {req}");
+            Assert.IsFalse(clipNames.Contains("Fly"), "Fly clip must be removed");
+            Assert.IsFalse(clipNames.Contains("CloseSword"), "CloseSword clip must be removed");
+
+            // Verify Female Chibi prefab also uses lossless 2K PBR & shared 11-clip Animator
+            var femalePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Prefabs/Player/RemakePlayer.prefab");
+            Assert.IsNotNull(femalePrefab, "RemakePlayer.prefab must exist");
+            Assert.That(Vector3.Distance(femalePrefab.transform.localScale, Vector3.one), Is.LessThan(0.01f), "Female prefab root must stay 1x scale");
+            var fSmr = femalePrefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            Assert.IsNotNull(fSmr);
+            Assert.That(fSmr.sharedMaterial.name, Is.EqualTo("Mat_FemalePlayer_PBR"));
+            var fAnim = femalePrefab.GetComponentInChildren<Animator>(true);
+            Assert.IsNotNull(fAnim);
+            Assert.That(fAnim.runtimeAnimatorController, Is.EqualTo(anim.runtimeAnimatorController), "Female must share the 11-clip AnimatorController");
+
+            // Verify holstered socket was removed
+            var allTransforms = malePrefab.GetComponentsInChildren<Transform>(true);
+            var socket = allTransforms.FirstOrDefault(t => t.name == "HolsteredSwordSocket");
+            Assert.IsNull(socket, "HolsteredSwordSocket must be removed");
+
+            // Verify runtime RemakePlayerActionController state machine for Male
+            var rootGo = new GameObject("TestMaleActionRoot");
+            var maleInst = Object.Instantiate(malePrefab, rootGo.transform);
+            try
+            {
+                // Verify Idle clip animates Armature/Hips without corrupting root scale or rotation
+                var idleClip = anim.runtimeAnimatorController.animationClips.First(c => c.name == "Idle");
+                var hipsTr = maleInst.transform.Find("Armature/Hips");
+                Assert.IsNotNull(hipsTr, "Armature/Hips must exist under RemakePlayer_Male");
+                Quaternion hipsBefore = hipsTr.localRotation;
+                idleClip.SampleAnimation(maleInst, 0.5f);
+                Assert.That(Vector3.Distance(maleInst.transform.localScale, Vector3.one), Is.LessThan(0.01f), "Idle clip must not scale root");
+                Assert.That(Quaternion.Angle(maleInst.transform.localRotation, Quaternion.identity), Is.LessThan(0.1f), "Idle clip must not rotate root");
+                Assert.That(Quaternion.Angle(hipsBefore, hipsTr.localRotation), Is.GreaterThan(1f), "Idle clip must actually animate Armature/Hips");
+
+                SaveService.Current.gender = RemakeCharacterGender.Male;
+                var ctrl = rootGo.AddComponent<RemakePlayerActionController>();
+                ctrl.Initialize(null, maleInst.transform, null, null, null);
+
+                var handSword = maleInst.GetComponentsInChildren<Transform>(true).First(t => t.name == "RightHandSword_3D").gameObject;
+                Assert.IsTrue(handSword.activeSelf, "RightHandSword_3D must stay held in hand");
+                Assert.IsNull(maleInst.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "HolsteredSword_3D"), "HolsteredSword_3D must not be created");
+
+                // Combo 1 -> Attack1 (~0.90s), Combo 2 -> Attack2 (~0.98s), Combo 3 -> Attack3 (~1.01s) at Option-1 speeds
+                ctrl.ForceSimulateManualInputForTest(Vector2.zero, slash: true, dash: false);
+                Assert.IsTrue(handSword.activeSelf);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Attack1"));
+
+                ctrl.TickActionForTest(1.10f);
+                ctrl.ForceSimulateManualInputForTest(Vector2.zero, slash: true, dash: false);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Attack2"));
+
+                ctrl.TickActionForTest(1.20f);
+                ctrl.ForceSimulateManualInputForTest(Vector2.zero, slash: true, dash: false);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Attack3"));
+
+                // Wait out attack3 -> returns to default Idle (not Idle2/Idle3)
+                ctrl.TickActionForTest(1.25f);
+                ctrl.TickActionForTest(0.30f);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Idle"));
+                Assert.IsFalse(ctrl.IsSheathingSword);
+                Assert.IsTrue(handSword.activeSelf);
+
+                // Skill 1 (slot 0) & Skill 2 (slot 1)
+                ctrl.SimulateSkillCastForTest(0);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Skill1"));
+                ctrl.SimulateSkillCastForTest(1);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Skill2"));
+
+                // Dash -> Walk (never Fly)
+                ctrl.ForceSimulateManualInputForTest(Vector2.up, slash: false, dash: true);
+                Assert.That(ctrl.ActiveAnimatorState, Is.Not.EqualTo("Fly"));
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Walk"));
+
+                // AFK Meditation -> Sitting
+                SaveService.Current.graphics.afkDimMode = true;
+                ctrl.TickActionForTest(0.10f);
+                Assert.That(ctrl.ActiveAnimatorState, Is.EqualTo("Sitting"));
+                SaveService.Current.graphics.afkDimMode = false;
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

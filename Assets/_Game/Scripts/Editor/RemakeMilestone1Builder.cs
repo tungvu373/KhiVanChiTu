@@ -169,6 +169,9 @@ namespace KhiVanChiTu.Remake.Editor
                 OptimizeTexFolder("Assets/_Game/Resources/BakedMaps", 512);
                 OptimizeTexFolder("Assets/_Game/Prefabs/Optimized", 512);
                 OptimizeTexFolder("Assets/_Game/Data/MeadowDefaultArt", 512);
+                OptimizeTexFolder("Assets/Free Slash VFX", 512);
+                OptimizeTexFolder("Assets/Eric VFX Studio", 512);
+                OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 512);
                 OptimizeAudioFolder("Assets/Sounds", 0.35f, 22050, false);
                 OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.35f, 22050, true);
             }
@@ -204,10 +207,10 @@ namespace KhiVanChiTu.Remake.Editor
                 }
                 PlayerSettings.WebGL.template = "PROJECT:KhiVanDaylight";
                 PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
-                PlayerSettings.WebGL.decompressionFallback = false;
+                PlayerSettings.WebGL.decompressionFallback = true; // Runs cleanly on any web host / CDN / mobile browser!
                 PlayerSettings.WebGL.dataCaching = true; // IndexedDB cache for 1-2s reload on Chrome & Safari!
                 PlayerSettings.WebGL.initialMemorySize = 32;
-                PlayerSettings.WebGL.maximumMemorySize = 256;
+                PlayerSettings.WebGL.maximumMemorySize = 512; // Prevents iPhone Safari OOM with URP + Chibi PBR + VFX
                 PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
                 PlayerSettings.runInBackground = true;
 
@@ -1569,6 +1572,11 @@ namespace KhiVanChiTu.Remake.Editor
         {
             Scene sc = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             MeadowEnvironmentController.ApplyDaylightLighting(MeadowEnvironmentController.WorldThemePreset.Act1Meadow);
+            // Neutral warm studio ambient so green meadow ground bounce never tints Chibi skin tones!
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.95f, 0.96f, 0.98f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.99f, 0.94f, 0.90f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.88f, 0.81f, 0.76f, 1f);
 
             // Sunlit 3D stage camera framing the ENTIRE meditating Male/Female cultivator (head-to-lotus-pedestal) in upper-center above the 3 vertical slots
             var camGo = new GameObject("CharacterSelectCamera");
@@ -1585,10 +1593,18 @@ namespace KhiVanChiTu.Remake.Editor
             var lightGo = new GameObject("SunLight");
             var dirLight = lightGo.AddComponent<Light>();
             dirLight.type = LightType.Directional;
-            dirLight.color = new Color(1f, 0.97f, 0.90f, 1f);
-            dirLight.intensity = 1.38f;
+            dirLight.color = new Color(1f, 0.96f, 0.91f, 1f);
+            dirLight.intensity = 1.28f;
             dirLight.shadows = LightShadows.Soft;
-            lightGo.transform.rotation = Quaternion.Euler(36f, -22f, 0f);
+            lightGo.transform.rotation = Quaternion.Euler(32f, -24f, 0f);
+
+            var fillLightGo = new GameObject("CharSelectWarmFillLight");
+            var fillLight = fillLightGo.AddComponent<Light>();
+            fillLight.type = LightType.Directional;
+            fillLight.color = new Color(1f, 0.94f, 0.89f, 1f);
+            fillLight.intensity = 0.45f;
+            fillLight.shadows = LightShadows.None;
+            fillLightGo.transform.rotation = Quaternion.Euler(-12f, 155f, 0f);
 
             var volGo = new GameObject("DaylightVolume");
             var vol = volGo.AddComponent<Volume>();
@@ -1643,16 +1659,16 @@ namespace KhiVanChiTu.Remake.Editor
             GameObject femaleInst = (GameObject)PrefabUtility.InstantiatePrefab(femalePrefab);
             femaleInst.name = "Preview_Female";
             femaleInst.transform.SetParent(turntable.transform, false);
-            femaleInst.transform.localPosition = Vector3.zero;
+            femaleInst.transform.localPosition = new Vector3(0f, 0.24f, 0f);
             femaleInst.transform.localRotation = Quaternion.identity;
-            femaleInst.transform.localScale = Vector3.one * 0.92f;
+            femaleInst.transform.localScale = Vector3.one * 0.82f;
 
             GameObject maleInst = (GameObject)PrefabUtility.InstantiatePrefab(malePrefab);
             maleInst.name = "Preview_Male";
             maleInst.transform.SetParent(turntable.transform, false);
-            maleInst.transform.localPosition = Vector3.zero;
+            maleInst.transform.localPosition = new Vector3(0f, 0.05f, 0f);
             maleInst.transform.localRotation = Quaternion.identity;
-            maleInst.transform.localScale = Vector3.one * 0.92f;
+            maleInst.transform.localScale = Vector3.one * 0.82f;
             maleInst.SetActive(false);
 
             // White-Jade Lotus Pedestal Ring beneath cultivator

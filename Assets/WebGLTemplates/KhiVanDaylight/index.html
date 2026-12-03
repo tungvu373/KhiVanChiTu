@@ -460,23 +460,23 @@
     var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
     var config = {
       arguments: [],
-      #if PROGRESSIVE_ASSET_LOADING
+#if PROGRESSIVE_ASSET_LOADING
         primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
-    secondaryDataUrls: { { { JSON.stringify(SECONDARY_DATA_FILES) } } },
-    #else
-    dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
-      #endif
-    frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
-      #if USE_WASM
-    codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
-      #endif
-    #if SYMBOLS_FILENAME
-    symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
-      #endif
-    streamingAssetsUrl: "StreamingAssets",
-      companyName: { { { JSON.stringify(COMPANY_NAME) } } },
-    productName: { { { JSON.stringify(PRODUCT_NAME) } } },
-    productVersion: { { { JSON.stringify(PRODUCT_VERSION) } } },
+        secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
+#else
+        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+#endif
+        frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_WASM
+        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+#endif
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
     showBanner: unityShowBanner,
       devicePixelRatio: computeOptimalDpr(),
         webglContextAttributes: {

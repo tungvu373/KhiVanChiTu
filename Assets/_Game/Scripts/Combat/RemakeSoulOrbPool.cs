@@ -30,6 +30,8 @@ namespace KhiVanChiTu.Remake
         private Material _orbMat;
         private Material _trailMat;
         private MaterialPropertyBlock _mpb;
+        private Camera _cachedMainCam;
+        private int _activeCount;
         private static readonly int TintPropId = Shader.PropertyToID("_TintColor");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -115,6 +117,7 @@ namespace KhiVanChiTu.Remake
                 }
                 if (_pool[i].root != null) _pool[i].root.gameObject.SetActive(false);
             }
+            _activeCount = 0;
         }
 
         public void SpawnSoulAbsorption(Vector3 deathWorldPos, bool isBoss)
@@ -143,6 +146,7 @@ namespace KhiVanChiTu.Remake
                 slot.duration = Random.Range(0.48f, 0.68f) + (isBoss ? 0.14f : 0f);
                 slot.color = baseCol;
                 slot.active = true;
+                _activeCount++;
 
                 slot.root.position = origin;
                 slot.root.localScale = Vector3.one * (isBoss ? 0.42f : 0.30f);
@@ -168,10 +172,13 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
+            if (_activeCount <= 0) return;
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            Camera cam = Camera.main;
+            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+                _cachedMainCam = Camera.main;
+            Camera cam = _cachedMainCam;
             Quaternion billRot = cam != null ? cam.transform.rotation * Quaternion.Euler(90f, 0f, 0f) : Quaternion.identity;
             Vector3 playerChest = (RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerWorldPosition : Vector3.zero) + Vector3.up * 1.05f;
 
@@ -203,6 +210,7 @@ namespace KhiVanChiTu.Remake
                 if (t >= 1f)
                 {
                     s.active = false;
+                    if (_activeCount > 0) _activeCount--;
                     s.trail.emitting = false;
                     s.root.gameObject.SetActive(false);
                     RemakeVfxPool.Instance?.SpawnSoulAbsorbPulse(playerChest - Vector3.up * 0.95f);

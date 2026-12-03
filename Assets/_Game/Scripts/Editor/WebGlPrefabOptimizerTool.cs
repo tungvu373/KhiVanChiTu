@@ -55,6 +55,9 @@ namespace KhiVanChiTu.Remake.Editor
 
         public static GameObject BuildXianxiaPlayerPrefab(string destPrefabPath)
         {
+            if (MalePlayerImporterTool.HasNewFemaleModel)
+                return MalePlayerImporterTool.BuildFemalePlayerPrefab(destPrefabPath);
+
             return BuildXianxiaPlayerVariant(
                 destPrefabPath,
                 $"{ModelDir}/RemakePlayer_Xianxia.fbx",
@@ -66,6 +69,9 @@ namespace KhiVanChiTu.Remake.Editor
 
         public static GameObject BuildXianxiaMalePlayerPrefab(string destPrefabPath)
         {
+            if (MalePlayerImporterTool.HasNewMaleModel)
+                return MalePlayerImporterTool.BuildMalePlayerPrefab(destPrefabPath);
+
             return BuildXianxiaPlayerVariant(
                 destPrefabPath,
                 $"{ModelDir}/RemakePlayer_Male.fbx",

@@ -642,18 +642,25 @@
 .damage-popup-label {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     position: absolute;
-    font-size: 16px;
-    -unity-font-style: normal;
-    color: #1F2B29;
-    background-color: rgba(255, 253, 246, 0.80);
-    border-radius: 8px;
-    padding: 1px 6px;
+    font-size: 18px;
+    -unity-font-style: bold;
+    color: #FFFDF6;
+    background-color: rgba(0, 0, 0, 0);
+    border-width: 0;
+    border-radius: 0;
+    padding: 0;
+    -unity-text-outline-width: 1.5px;
+    -unity-text-outline-color: rgba(20, 14, 12, 0.94);
+    text-shadow: 0 2px 3px rgba(0, 0, 0, 0.62);
 }
 
 .damage-popup-crit {
-    font-size: 21px;
-    color: #C73E1D;
-    background-color: rgba(255, 245, 214, 0.94);
+    font-size: 24px;
+    color: #FF4D2E;
+    background-color: rgba(0, 0, 0, 0);
+    -unity-text-outline-width: 1.8px;
+    -unity-text-outline-color: rgba(45, 10, 6, 0.96);
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.72);
 }
 
 /* =========================================================

@@ -4,7 +4,6 @@
     "references": [
         "KhiVanChiTu.Remake.Runtime",
         "KhiVanChiTu.Remake.Editor",
-        "KhiVanChiTu.Collaboration.Runtime",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

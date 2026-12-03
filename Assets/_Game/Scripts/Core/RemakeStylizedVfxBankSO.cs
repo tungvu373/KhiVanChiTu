@@ -31,6 +31,25 @@ namespace KhiVanChiTu.Remake
         public Material matGroundTelegraph;
         public Material matWindFoliage;
         public Material matStreamWater;
+        public Material matGoldenBolt;
+
+        [Header("Commercial URP VFX Prefabs (Asset Store Packs)")]
+        public GameObject prefabSlashCombo1;
+        public GameObject prefabSlashCombo2;
+        public GameObject prefabSlashCombo3;
+        public GameObject prefabHitImpact;
+        public GameObject prefabCritImpact;
+        public GameObject prefabBloodSplash;
+        public GameObject prefabGroundExplosion;
+        public GameObject prefabLightningStrike;
+        public GameObject prefabMagicCircle;
+        public GameObject prefabSwordRainImpact;
+        public GameObject prefabDeathPoof;
+        public GameObject prefabBossExplosion;
+        public GameObject prefabLevelUpAura;
+        public GameObject prefabCartoonBoom;
+        public GameObject prefabCartoonCloudExplosion;
+        public GameObject prefabCartoonStars;
 
         private static RemakeStylizedVfxBankSO _cached;
 

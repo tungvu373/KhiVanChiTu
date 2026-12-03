@@ -160,6 +160,14 @@ namespace KhiVanChiTu.Remake.Editor
                 m.SetFloat("_FlowSpeed", 0.85f);
             });
 
+            Shader shUrpUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            Material matGoldenBolt = CreateOrUpdateMat($"{MatDir}/Mat_VFX_GoldenBolt.mat", shUrpUnlit, m =>
+            {
+                Color gold = new Color(1.0f, 0.84f, 0.12f, 1f);
+                m.color = gold;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", gold);
+            });
+
             var bank = AssetDatabase.LoadAssetAtPath<RemakeStylizedVfxBankSO>(BankPath);
             if (bank == null)
             {
@@ -191,11 +199,125 @@ namespace KhiVanChiTu.Remake.Editor
             bank.matGroundTelegraph = matTele;
             bank.matWindFoliage = matWind;
             bank.matStreamWater = matWater;
+            bank.matGoldenBolt = matGoldenBolt;
+
+            // Re-serialize legacy Unity 5/2019 CFXR v9 mesh assets to Unity 6000.6 v10 so zero warnings ever occur
+            UpgradeLegacyCfxrMeshes();
+
+            // Bind verified native URP prefabs + Cartoon FX Remaster (upgraded to native KhiVanChiTu/VFX/CFXR_URP_Particle shader!)
+            bank.prefabSlashCombo1     = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Free Slash VFX/Prefabs/Slash Water VFX.prefab");
+            bank.prefabSlashCombo2     = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Free Slash VFX/Prefabs/Slash VFX.prefab");
+            bank.prefabSlashCombo3     = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Free Slash VFX/Prefabs/Slash Fire VFX.prefab");
+            bank.prefabHitImpact       = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Free Slash VFX/Prefabs/Impact.prefab");
+            bank.prefabCritImpact      = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Impacts/CFXR Impact Glowing HDR (Blue).prefab");
+            bank.prefabBloodSplash     = null; // Uses RemakeVfxPool's native URP _bloodSplash crimson droplets (zero purple!)
+            bank.prefabGroundExplosion = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Impacts/CFXR2 Ground Hit.prefab");
+            bank.prefabLightningStrike = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Electric/CFXR3 Hit Electric C (Air).prefab");
+            bank.prefabMagicCircle     = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Eric VFX Studio/Game VFX - Magic Circle(Free)/Prefabs/FX_MagicCircle_Icearrow01.prefab");
+            bank.prefabSwordRainImpact = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Free Slash VFX/Prefabs/Multiple Impact.prefab");
+            bank.prefabDeathPoof               = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Misc/CFXR Magic Poof.prefab");
+            bank.prefabBossExplosion           = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Explosions/CFXR3 Fire Explosion B.prefab");
+            bank.prefabLevelUpAura             = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Magic Misc/CFXR3 Magic Aura A (Runic).prefab");
+            bank.prefabCartoonBoom             = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Texts/CFXR _BOOM_.prefab");
+            bank.prefabCartoonCloudExplosion   = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Explosions/CFXR Explosion 1.prefab");
+            bank.prefabCartoonStars            = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Magic Misc/CFXR4 Falling Stars.prefab");
+
+            UpgradeCommercialVfxMaterialsToUrp(bank, matOrb, matRing);
 
             EditorUtility.SetDirty(bank);
             AssetDatabase.SaveAssets();
             Debug.Log("[StylizedVfxMeshBuilder] Rebuilt WebGL-safe 3D Stylized VFX Bank -> " + BankPath);
             return bank;
+        }
+
+        private static void UpgradeLegacyCfxrMeshes()
+        {
+            string[] legacyMeshes =
+            {
+                "Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics/cfxr spikes impact mesh.asset",
+                "Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics/cfxr magic star mesh.asset",
+                "Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Meshes/cfxr ring mesh.asset",
+                "Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Meshes/cfxr ring mesh local space smoother.asset"
+            };
+            var existing = new List<string>();
+            foreach (var p in legacyMeshes)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Mesh>(p);
+                if (m != null)
+                {
+                    EditorUtility.SetDirty(m);
+                    existing.Add(p);
+                }
+            }
+            if (existing.Count > 0)
+                AssetDatabase.ForceReserializeAssets(existing, ForceReserializeAssetsOptions.ReserializeAssets);
+        }
+
+        private static void UpgradeCommercialVfxMaterialsToUrp(RemakeStylizedVfxBankSO bank, Material fallbackOrbMat, Material fallbackRingMat)
+        {
+            Shader cfxrUrp = Shader.Find("KhiVanChiTu/VFX/CFXR_URP_Particle") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (cfxrUrp == null) return;
+
+            var prefabs = new[]
+            {
+                bank.prefabSlashCombo1, bank.prefabSlashCombo2, bank.prefabSlashCombo3,
+                bank.prefabHitImpact, bank.prefabCritImpact, bank.prefabBloodSplash,
+                bank.prefabGroundExplosion, bank.prefabLightningStrike, bank.prefabMagicCircle,
+                bank.prefabSwordRainImpact, bank.prefabDeathPoof, bank.prefabBossExplosion, bank.prefabLevelUpAura,
+                bank.prefabCartoonBoom, bank.prefabCartoonCloudExplosion, bank.prefabCartoonStars
+            };
+
+            int upgraded = 0;
+            var visited = new HashSet<Material>();
+            foreach (var prefab in prefabs)
+            {
+                if (prefab == null) continue;
+                foreach (var rend in prefab.GetComponentsInChildren<Renderer>(true))
+                {
+                    var mat = rend.sharedMaterial;
+                    if (mat == null || visited.Contains(mat)) continue;
+                    visited.Add(mat);
+
+                    string lowerName = mat.name.ToLowerInvariant();
+                    string shName = mat.shader != null ? mat.shader.name : "";
+                    bool isCfxrMat = lowerName.StartsWith("cfxr", System.StringComparison.Ordinal) || shName.Contains("Cartoon FX");
+                    if (!isCfxrMat) continue;
+
+                    Texture mainTex = mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : null;
+                    if (mainTex == null && mat.HasProperty("_MainTex")) mainTex = mat.GetTexture("_MainTex");
+                    Color tint = Color.white;
+                    if (mat.HasProperty("_BaseColor")) tint = mat.GetColor("_BaseColor");
+                    else if (mat.HasProperty("_Color")) tint = mat.GetColor("_Color");
+                    else if (mat.HasProperty("_TintColor")) tint = mat.GetColor("_TintColor");
+
+                    if (mainTex == null)
+                    {
+                        if (lowerName.Contains("ring") && fallbackRingMat != null && fallbackRingMat.HasProperty("_MainTex"))
+                            mainTex = fallbackRingMat.GetTexture("_MainTex");
+                        else if (fallbackOrbMat != null && fallbackOrbMat.HasProperty("_MainTex"))
+                            mainTex = fallbackOrbMat.GetTexture("_MainTex");
+                        else
+                            mainTex = bank.runeCircleTex;
+                    }
+
+                    mat.shader = cfxrUrp;
+                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", mainTex);
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+                    if (mat.HasProperty("_Intensity")) mat.SetFloat("_Intensity", 1.35f);
+                    if (mat.HasProperty("_ProcMode"))
+                    {
+                        float procMode = 0f;
+                        if (lowerName.Contains("proc ring")) procMode = 2f;
+                        else if (lowerName.Contains("proc glow") || mainTex == null) procMode = 1f;
+                        mat.SetFloat("_ProcMode", procMode);
+                    }
+                    mat.renderQueue = 3000;
+                    EditorUtility.SetDirty(mat);
+                    upgraded++;
+                }
+            }
+            if (upgraded > 0)
+                Debug.Log($"[StylizedVfxMeshBuilder] Upgraded {upgraded} CFXR material(s) to native URP CFXR_URP_Particle (zero black/purple quads).");
         }
 
         public static Mesh BuildCrescentSlashMesh(int segments, float arcDegrees, float innerRadius, float outerRadius)

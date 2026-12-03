@@ -8,7 +8,7 @@ local COLLECTION_PROFILE = "khivan_profiles"
 local COLLECTION_AUTH    = "khivan_accounts"
 
 local CHAT_RATE_LIMIT_MS = 2500
-local last_chat_ms_by_user = {}
+local DM_RATE_LIMIT_MS = 1500
 
 -- =========================================================
 -- 1. LEADERBOARDS (4 OFFICIAL BOARDS + LEGACY COMPAT)
@@ -41,15 +41,49 @@ local function read_storage(collection, key, user_id)
     return val
 end
 
-local function write_storage(collection, key, value, user_id, perm_read)
+local function write_storage(collection, key, value, user_id, perm_read, version)
     nk.storage_write({{
         collection = collection,
         key = key,
         user_id = user_id or SYSTEM_USER_ID,
         value = value,
-        permission_read = perm_read or 2,
+        version = version,
+        permission_read = perm_read ~= nil and perm_read or 2,
         permission_write = 0
     }})
+end
+
+-- Atomic optimistic-concurrency read-modify-write helper for shared lists/counters.
+local function update_storage_atomic(collection, key, user_id, perm_read, mutator, max_retries)
+    local retries = max_retries or 4
+    for _ = 1, retries do
+        local current, ver = read_storage_full(collection, key, user_id)
+        local next_val, ok_flag, err_or_meta = mutator(current)
+        if ok_flag == false then
+            return false, err_or_meta, next_val
+        end
+        local write_ok = pcall(function()
+            write_storage(collection, key, next_val, user_id, perm_read, ver or "*")
+        end)
+        if write_ok then
+            return true, err_or_meta, next_val
+        end
+    end
+    return false, "concurrent_conflict", nil
+end
+
+local function check_and_mark_chat_cooldown(user_id, cooldown_ms)
+    if not user_id or user_id == "" then return false, 0 end
+    local now_ms = nk.time()
+    local cd, ver = read_storage_full(COLLECTION_SOCIAL, "chat_cooldown", user_id)
+    local prev_ms = (cd and tonumber(cd.ts)) or 0
+    if (now_ms - prev_ms) < cooldown_ms then
+        return false, now_ms
+    end
+    pcall(function()
+        write_storage(COLLECTION_SOCIAL, "chat_cooldown", { ts = now_ms }, user_id, 0, ver or "*")
+    end)
+    return true, now_ms
 end
 
 -- =========================================================
@@ -257,6 +291,9 @@ local function rpc_register_account_meta(context, payload)
     if existing and existing.ownerId and existing.ownerId ~= context.user_id then
         return nk.json_encode({ ok = false, error = "Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập." })
     end
+    if req.checkOnly == true then
+        return nk.json_encode({ ok = true, available = true, username = uname })
+    end
 
     local write_ok = pcall(function()
         if not existing then
@@ -297,20 +334,7 @@ local function rpc_claim_dao_name(context, payload)
         return nk.json_encode({ ok = false, error = "Đạo hiệu '" .. clean_name .. "' đã có đạo hữu khác sử dụng!" })
     end
 
-    -- Release previous name owned by this (user_id, slot_idx) if provided
-    if req.previousDaoName and req.previousDaoName ~= "" then
-        local _, prev_key, _ = validate_dao_name(req.previousDaoName)
-        if prev_key and prev_key ~= name_key then
-            local prev_val, _ = read_storage_full(COLLECTION_NAMES, prev_key, SYSTEM_USER_ID)
-            if prev_val and prev_val.ownerId == context.user_id and tonumber(prev_val.slotIndex) == slot_idx then
-                pcall(function()
-                    nk.storage_delete({{ collection = COLLECTION_NAMES, key = prev_key, user_id = SYSTEM_USER_ID }})
-                end)
-            end
-        end
-    end
-
-    -- Atomic conditional claim (version = "*" fails if another user claimed it in the same millisecond)
+    -- Atomic conditional claim FIRST (version = "*" fails if another user claimed it in the same millisecond)
     local claim_ok = pcall(function()
         nk.storage_write({{
             collection = COLLECTION_NAMES,
@@ -330,6 +354,19 @@ local function rpc_claim_dao_name(context, payload)
 
     if not claim_ok then
         return nk.json_encode({ ok = false, error = "Đạo hiệu '" .. clean_name .. "' vừa có đạo hữu khác đăng ký!" })
+    end
+
+    -- Release previous name ONLY AFTER the new claim succeeded so a failed race never drops the player's old name
+    if req.previousDaoName and req.previousDaoName ~= "" then
+        local _, prev_key, _ = validate_dao_name(req.previousDaoName)
+        if prev_key and prev_key ~= name_key then
+            local prev_val, _ = read_storage_full(COLLECTION_NAMES, prev_key, SYSTEM_USER_ID)
+            if prev_val and prev_val.ownerId == context.user_id and tonumber(prev_val.slotIndex) == slot_idx then
+                pcall(function()
+                    nk.storage_delete({{ collection = COLLECTION_NAMES, key = prev_key, user_id = SYSTEM_USER_ID }})
+                end)
+            end
+        end
     end
 
     return nk.json_encode({ ok = true, daoName = clean_name })
@@ -417,6 +454,15 @@ end
 -- =========================================================
 -- 5. WORLD CHAT, DIRECT MESSAGES (WITH FILTER) & HO PHAP
 -- =========================================================
+local function sanitize_sender_name(raw_name, fallback)
+    local sender = trim_collapse_spaces(tostring(raw_name or fallback or "Đạo Hữu"))
+    if sender == "" or contains_bad_word(sender) then
+        return "Đạo Hữu"
+    end
+    if #sender > 48 then sender = string.sub(sender, 1, 48) end
+    return sender
+end
+
 local function rpc_post_world_chat(context, payload)
     local req = {}
     if payload and payload ~= "" then
@@ -426,9 +472,13 @@ local function rpc_post_world_chat(context, payload)
 
     local kind = tostring(req.kind or "chat")
     local now_ms = nk.time()
-    if kind ~= "announce" and context.user_id then
-        local prev_ms = last_chat_ms_by_user[context.user_id] or 0
-        if (now_ms - prev_ms) < CHAT_RATE_LIMIT_MS then
+    if kind ~= "announce" then
+        if not context.user_id or context.user_id == "" then
+            return nk.json_encode({ ok = false, error = "unauthorized" })
+        end
+        local allowed, checked_ts = check_and_mark_chat_cooldown(context.user_id, CHAT_RATE_LIMIT_MS)
+        now_ms = checked_ts
+        if not allowed then
             return nk.json_encode({ ok = false, error = "rate_limited", message = "Xin chờ 2.5 giây giữa mỗi tin nhắn!" })
         end
     end
@@ -441,33 +491,33 @@ local function rpc_post_world_chat(context, payload)
             return nk.json_encode({ ok = false, error = reason or "profanity_blocked", message = "Tin nhắn chứa ngôn từ không phù hợp hoặc lặp ký tự!" })
         end
         msg = cleaned
-        if context.user_id then
-            last_chat_ms_by_user[context.user_id] = now_ms
-        end
     else
         if #msg > 220 then msg = string.sub(msg, 1, 220) end
     end
 
-    local sender = trim_collapse_spaces(tostring(req.daoName or context.username or "Đạo Hữu"))
-    if kind ~= "announce" and contains_bad_word(sender) then
-        sender = "Đạo Hữu"
-    end
+    local sender = kind == "announce"
+        and trim_collapse_spaces(tostring(req.daoName or context.username or "Thiên Đạo"))
+        or sanitize_sender_name(req.daoName, context.username)
 
-    local data = read_storage(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID) or { items = {} }
-    local items = data.items or {}
-    table.insert(items, {
-        id = nk.uuid_v4(),
-        userId = context.user_id,
-        daoName = sender,
-        kind = kind,
-        message = msg,
-        ts = now_ms
-    })
-    while #items > 60 do
-        table.remove(items, 1)
+    local write_ok, _, saved = update_storage_atomic(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID, 2, function(data)
+        local items = (data and data.items) or {}
+        table.insert(items, {
+            id = nk.uuid_v4(),
+            userId = context.user_id,
+            daoName = sender,
+            kind = kind,
+            message = msg,
+            ts = now_ms
+        })
+        while #items > 60 do
+            table.remove(items, 1)
+        end
+        return { items = items }, true, nil
+    end)
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "chat_write_conflict", message = "Kênh chat đang bận, vui lòng thử lại!" })
     end
-    write_storage(COLLECTION_SOCIAL, "world_chat", { items = items }, SYSTEM_USER_ID, 2)
-    return nk.json_encode({ ok = true, count = #items, cleanedMessage = msg })
+    return nk.json_encode({ ok = true, count = #(saved.items or {}), cleanedMessage = msg })
 end
 
 local function rpc_get_world_chat(context, payload)
@@ -484,42 +534,50 @@ local function dm_key(uid1, uid2)
 end
 
 local function rpc_post_dm(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
     local ok, req = pcall(nk.json_decode, payload or "{}")
-    if not ok or type(req) ~= "table" or not req.targetUserId or not req.message then
+    if not ok or type(req) ~= "table" or not req.targetUserId or req.targetUserId == "" or not req.message then
         return nk.json_encode({ ok = false, error = "invalid_dm" })
     end
 
-    local now_ms = nk.time()
-    if context.user_id then
-        local prev_ms = last_chat_ms_by_user[context.user_id] or 0
-        if (now_ms - prev_ms) < 1500 then
-            return nk.json_encode({ ok = false, error = "rate_limited" })
-        end
+    local allowed, now_ms = check_and_mark_chat_cooldown(context.user_id, DM_RATE_LIMIT_MS)
+    if not allowed then
+        return nk.json_encode({ ok = false, error = "rate_limited" })
     end
 
     local cleaned, blocked, reason = sanitize_chat_message(req.message)
     if blocked then
         return nk.json_encode({ ok = false, error = reason or "profanity_blocked" })
     end
-    if context.user_id then last_chat_ms_by_user[context.user_id] = now_ms end
 
+    local sender = sanitize_sender_name(req.daoName, context.username)
     local key = dm_key(context.user_id, req.targetUserId)
-    local data = read_storage(COLLECTION_SOCIAL, key, SYSTEM_USER_ID) or { items = {} }
-    local items = data.items or {}
-    table.insert(items, {
-        fromId = context.user_id,
-        fromName = tostring(req.daoName or context.username or "Đạo Hữu"),
-        message = cleaned,
-        ts = now_ms
-    })
-    while #items > 40 do table.remove(items, 1) end
-    write_storage(COLLECTION_SOCIAL, key, { items = items }, SYSTEM_USER_ID, 2)
-    return nk.json_encode({ ok = true, items = items })
+    -- Private DM records use permission_read = 0 so only rpc_get_dm (participant-scoped) can read them
+    local write_ok, _, saved = update_storage_atomic(COLLECTION_SOCIAL, key, SYSTEM_USER_ID, 0, function(data)
+        local items = (data and data.items) or {}
+        table.insert(items, {
+            fromId = context.user_id,
+            fromName = sender,
+            message = cleaned,
+            ts = now_ms
+        })
+        while #items > 40 do table.remove(items, 1) end
+        return { items = items }, true, nil
+    end)
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "dm_write_conflict" })
+    end
+    return nk.json_encode({ ok = true, items = saved.items or {} })
 end
 
 local function rpc_get_dm(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized", items = {} })
+    end
     local ok, req = pcall(nk.json_decode, payload or "{}")
-    if not ok or type(req) ~= "table" or not req.targetUserId then
+    if not ok or type(req) ~= "table" or not req.targetUserId or req.targetUserId == "" then
         return nk.json_encode({ ok = false, items = {} })
     end
     local key = dm_key(context.user_id, req.targetUserId)
@@ -528,8 +586,11 @@ local function rpc_get_dm(context, payload)
 end
 
 local function rpc_assist_hophap(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
     local ok, req = pcall(nk.json_decode, payload or "{}")
-    if not ok or type(req) ~= "table" or not req.targetUserId then
+    if not ok or type(req) ~= "table" or not req.targetUserId or req.targetUserId == "" then
         return nk.json_encode({ ok = false, error = "missing_target" })
     end
     local target = tostring(req.targetUserId)
@@ -537,19 +598,26 @@ local function rpc_assist_hophap(context, payload)
         return nk.json_encode({ ok = false, error = "cannot_self_assist" })
     end
     local key = "hophap_" .. target
-    local data = read_storage(COLLECTION_SOCIAL, key, SYSTEM_USER_ID) or { helpers = {}, count = 0 }
-    local helpers = data.helpers or {}
-    if #helpers >= 3 then
-        return nk.json_encode({ ok = false, error = "max_assist_reached", count = #helpers })
-    end
-    for _, h in ipairs(helpers) do
-        if h == context.user_id then
-            return nk.json_encode({ ok = false, error = "already_assisted", count = #helpers })
+    local write_ok, err_or_cnt, saved = update_storage_atomic(COLLECTION_SOCIAL, key, SYSTEM_USER_ID, 0, function(data)
+        local helpers = (data and data.helpers) or {}
+        if #helpers >= 3 then
+            return { helpers = helpers, count = #helpers }, false, { err = "max_assist_reached", count = #helpers }
         end
+        for _, h in ipairs(helpers) do
+            if h == context.user_id then
+                return { helpers = helpers, count = #helpers }, false, { err = "already_assisted", count = #helpers }
+            end
+        end
+        table.insert(helpers, context.user_id)
+        return { helpers = helpers, count = #helpers }, true, #helpers
+    end)
+    if not write_ok then
+        if type(err_or_cnt) == "table" then
+            return nk.json_encode({ ok = false, error = err_or_cnt.err, count = err_or_cnt.count })
+        end
+        return nk.json_encode({ ok = false, error = tostring(err_or_cnt or "assist_conflict") })
     end
-    table.insert(helpers, context.user_id)
-    write_storage(COLLECTION_SOCIAL, key, { helpers = helpers, count = #helpers }, SYSTEM_USER_ID, 2)
-    return nk.json_encode({ ok = true, count = #helpers })
+    return nk.json_encode({ ok = true, count = (saved and saved.count) or tonumber(err_or_cnt) or 1 })
 end
 
 local function rpc_get_my_hophap(context, payload)
@@ -560,7 +628,7 @@ end
 
 local function rpc_consume_hophap(context, payload)
     local key = "hophap_" .. tostring(context.user_id)
-    write_storage(COLLECTION_SOCIAL, key, { helpers = {}, count = 0 }, SYSTEM_USER_ID, 2)
+    write_storage(COLLECTION_SOCIAL, key, { helpers = {}, count = 0 }, SYSTEM_USER_ID, 0)
     return nk.json_encode({ ok = true })
 end
 

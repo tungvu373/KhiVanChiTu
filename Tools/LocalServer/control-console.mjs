@@ -66,7 +66,7 @@ function readPublicUrlFile() {
   try {
     const txt = fs.readFileSync(PUBLIC_URL_FILE, 'utf8').trim();
     if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(txt)) return txt;
-  } catch {}
+  } catch { }
   try {
     if (fs.existsSync(LOG_TUNNEL)) {
       const log = fs.readFileSync(LOG_TUNNEL, 'utf8');
@@ -77,7 +77,7 @@ function readPublicUrlFile() {
         return latest;
       }
     }
-  } catch {}
+  } catch { }
   return '';
 }
 
@@ -85,7 +85,7 @@ function writePublicUrlFile(url) {
   try {
     if (url) fs.writeFileSync(PUBLIC_URL_FILE, url.trim() + '\n', 'utf8');
     else if (fs.existsSync(PUBLIC_URL_FILE)) fs.unlinkSync(PUBLIC_URL_FILE);
-  } catch {}
+  } catch { }
 }
 
 function tailFile(filePath, maxLines = 60) {
@@ -317,11 +317,11 @@ $result | ConvertTo-Json -Depth 4 -Compress
 
 async function stopAllGameServerProcesses() {
   if (managedTunnel && !managedTunnel.killed) {
-    try { managedTunnel.kill(); } catch {}
+    try { managedTunnel.kill(); } catch { }
   }
   managedTunnel = null;
   if (managedServer && !managedServer.killed) {
-    try { managedServer.kill(); } catch {}
+    try { managedServer.kill(); } catch { }
   }
   managedServer = null;
 
@@ -393,8 +393,8 @@ async function startNodeServer(publicTunnel) {
       windowsHide: true
     });
   } finally {
-    try { fs.closeSync(outFd); } catch {}
-    try { fs.closeSync(errFd); } catch {}
+    try { fs.closeSync(outFd); } catch { }
+    try { fs.closeSync(errFd); } catch { }
   }
   child.unref();
   managedServer = child;
@@ -434,7 +434,7 @@ async function startCloudflareTunnel() {
       }
     );
   } finally {
-    try { fs.closeSync(logFd); } catch {}
+    try { fs.closeSync(logFd); } catch { }
   }
   child.unref();
   managedTunnel = child;
@@ -462,7 +462,7 @@ async function startCloudflareTunnel() {
         registered = true;
       }
       if (foundUrl && registered) break;
-    } catch {}
+    } catch { }
     await new Promise((r) => setTimeout(r, 400));
   }
 
@@ -493,9 +493,9 @@ async function startCloudflareTunnel() {
       }
       if (authRes.code && authRes.code !== 'ENOTFOUND' && authRes.code !== 'ENODATA') {
         udp53Blocked = true;
-        await new Promise((r) => setTimeout(r, 4000));
       }
-    } else {
+    }
+    if (udp53Blocked) {
       const cfDns = await resolveDoH(hostname, 'cloudflare', 2500);
       if (cfDns.ok && cfDns.ips.length > 0) {
         edgeIp = cfDns.ips[0];
@@ -1143,7 +1143,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 500, { error: e.message || String(e) });
     } finally {
       setTimeout(() => {
-        try { server.close(); } catch {}
+        try { server.close(); } catch { }
         process.exit(0);
       }, 250);
     }
@@ -1238,8 +1238,8 @@ const server = http.createServer(async (req, res) => {
           publicUrl: pubUrl ? `${pubUrl}/game/` : '',
           message: pubUrl
             ? (reachable
-                ? `Đã bật Public & xác minh mạng ngoài OK! Link: ${pubUrl}/game/`
-                : `Đã cấp link ${pubUrl}/game/ (DNS đang lan truyền, chờ thêm 5-10s rồi bấm Test Ngoài)`)
+              ? `Đã bật Public & xác minh mạng ngoài OK! Link: ${pubUrl}/game/`
+              : `Đã cấp link ${pubUrl}/game/ (DNS đang lan truyền, chờ thêm 5-10s rồi bấm Test Ngoài)`)
             : 'Đã bật Public, đang chờ đường hầm cấp link...'
         });
       }
