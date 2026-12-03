@@ -33,7 +33,7 @@ namespace KhiVanChiTu.Remake
         private static readonly string[] CompactBadPhrases =
         {
             "ditme", "djtme", "duma", "dume", "concho", "occho", "vailon", "vaicac", "caiconcac",
-            "conmemay", "motherfucker", "fuckyou"
+            "conmemay", "chchet", "motherfucker", "fuckyou"
         };
 
         private static readonly string[] ReservedSystemPrefixes =

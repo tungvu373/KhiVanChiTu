@@ -1469,6 +1469,8 @@ namespace KhiVanChiTu.Remake
         {
             RemakeAudioService.Instance?.PlayClick();
             _activeDrawer = kind;
+            if (kind != DrawerKind.Equipment)
+                EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             // Auto-complete progressive feature unlock tutorial when player visits the newly unlocked feature!
             CompleteFeatureTutorialForDrawer(kind);
             bool isDesktop = uiDocument != null && uiDocument.rootVisualElement != null && uiDocument.rootVisualElement.ClassListContains("desktop-wide");
@@ -1539,6 +1541,7 @@ namespace KhiVanChiTu.Remake
         {
             RemakeAudioService.Instance?.PlayClick();
             _activeDrawer = DrawerKind.None;
+            EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             HideDrawerInlineToast();
             _modalSheet?.EnableInClassList("drawer-sheet-wide", false);
             if (_modalBackdrop != null) _modalBackdrop.style.display = DisplayStyle.None;
@@ -2596,7 +2599,7 @@ namespace KhiVanChiTu.Remake
             chosen.worldPos = worldPos + new Vector3(Random.Range(-0.35f, 0.35f), 0f, 0f);
             chosen.timer = 0.68f;
             if (wasInactive) _activePopupCount++;
-            chosen.label.text = isCrit ? $"{CultivationTable.FormatNumber(amount)}!" : CultivationTable.FormatNumber(amount);
+            chosen.label.text = isCrit ? $"-{CultivationTable.FormatNumber(amount)}!" : $"-{CultivationTable.FormatNumber(amount)}";
             chosen.label.EnableInClassList("damage-popup-crit", isCrit);
             chosen.label.style.display = DisplayStyle.Flex;
         }

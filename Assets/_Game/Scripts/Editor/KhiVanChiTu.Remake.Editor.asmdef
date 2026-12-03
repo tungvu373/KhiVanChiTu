@@ -4,8 +4,7 @@
     "references": [
         "KhiVanChiTu.Remake.Runtime",
         "Unity.RenderPipelines.Universal.Runtime",
-        "Unity.RenderPipelines.Core.Runtime",
-        "KhiVanChiTu.Collaboration.Runtime"
+        "Unity.RenderPipelines.Core.Runtime"
     ],
     "includePlatforms": [
         "Editor"

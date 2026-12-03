@@ -360,9 +360,9 @@ namespace KhiVanChiTu.Remake
 
             float bobAmp = Mathf.Lerp(0.044f, 0.068f, _tribBlend);
             float bobOffset = Mathf.Sin(_bobPhase) * bobAmp;
-            // During Tribulation, character clip lifts hips +0.45m; lift cloud +0.40m so the thick cloud stays snugly beneath the cultivator's hips!
+            // During Tribulation, cloud lifts +0.40m and expands 1.15x; lift seat +0.44m in lockstep so seated cultivator stays cleanly on top of the cloud!
             float tribCloudLift = _tribBlend * 0.40f;
-            float seatExtraLift = _tribBlend * 0.14f;
+            float seatExtraLift = _tribBlend * 0.44f;
 
             // Gentle squash & stretch breathing on cloud puffs so it feels soft & buoyant!
             float puffBreathe = 1f + Mathf.Sin(_bobPhase * 1.35f) * 0.045f;

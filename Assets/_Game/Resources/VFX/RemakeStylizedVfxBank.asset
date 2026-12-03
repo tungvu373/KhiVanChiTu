@@ -34,3 +34,20 @@ MonoBehaviour:
   matGroundTelegraph: {fileID: 2100000, guid: bbb6df7cbb8fabc45852eb51b41b34b3, type: 2}
   matWindFoliage: {fileID: 2100000, guid: d1a3ab9a5b2db544ba0735785567fc03, type: 2}
   matStreamWater: {fileID: 2100000, guid: 1d942553090b38446a3984d251bbcc0f, type: 2}
+  matGoldenBolt: {fileID: 2100000, guid: 4b19f92a5aef51a499541820bccad9c0, type: 2}
+  prefabSlashCombo1: {fileID: 856368647163548680, guid: 724d151229932ba47931fcc83c083470, type: 3}
+  prefabSlashCombo2: {fileID: 5545173171955001552, guid: 7ac879c2caac1ca41b6c438e77d8b25d, type: 3}
+  prefabSlashCombo3: {fileID: 5313456068782518071, guid: 50f1354827c77ef4b99c4dca0ee3411d, type: 3}
+  prefabHitImpact: {fileID: 1035977224672214417, guid: 057aa477789506a44bd206e9c5acad19, type: 3}
+  prefabCritImpact: {fileID: 2708598583397607911, guid: 6398d43fe79ea0140913dc5530c646af, type: 3}
+  prefabBloodSplash: {fileID: 0}
+  prefabGroundExplosion: {fileID: 3432958286849152088, guid: 87ee7299dd44ed747af24dbb91bcd33b, type: 3}
+  prefabLightningStrike: {fileID: 1141330259687333427, guid: 6718dc24203da53468af9ada8fef7d6d, type: 3}
+  prefabMagicCircle: {fileID: 1902839626373450777, guid: 377bd8e4df08cc444b8742609e5ebd73, type: 3}
+  prefabSwordRainImpact: {fileID: 2183146480622160771, guid: 131ad0e894ecda14eac32155d82d6c3d, type: 3}
+  prefabDeathPoof: {fileID: 9157105887711914197, guid: c4f829cb7dd4b864caf8832ec5b1ee55, type: 3}
+  prefabBossExplosion: {fileID: 8194992990867289339, guid: 99bc28c0d45f51c4fbac01080b73edc7, type: 3}
+  prefabLevelUpAura: {fileID: 3280519133390621005, guid: a71be3e7990efb040a07565c43cbb198, type: 3}
+  prefabCartoonBoom: {fileID: 5339739117810204693, guid: 26e1cb216e3635e4a820f58a1118d6b9, type: 3}
+  prefabCartoonCloudExplosion: {fileID: 2433282508537954060, guid: 3ef3ae421f71c5c4e97fe12dc2fc6312, type: 3}
+  prefabCartoonStars: {fileID: 7305185502956871417, guid: 85b062a5517cf8345bb6784ffbed4877, type: 3}

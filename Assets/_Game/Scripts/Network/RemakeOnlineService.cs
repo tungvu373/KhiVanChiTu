@@ -106,6 +106,23 @@ namespace KhiVanChiTu.Remake
         private float _cloudPushTimer;
         private bool _cloudDirty;
         private float _nextAllowedChatTime;
+        private Coroutine _authRoutine;
+
+        private void StopAuthRoutine()
+        {
+            if (_authRoutine != null)
+            {
+                StopCoroutine(_authRoutine);
+                _authRoutine = null;
+            }
+        }
+
+        private Coroutine StartAuthRoutine(IEnumerator routine)
+        {
+            StopAuthRoutine();
+            _authRoutine = StartCoroutine(routine);
+            return _authRoutine;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState() => Instance = null;
@@ -214,7 +231,7 @@ namespace KhiVanChiTu.Remake
         // =========================================================
         public void PlayAsGuest(Action<bool, string> onDone = null)
         {
-            StopAllCoroutines();
+            StopAuthRoutine();
             IsConnecting = false;
             IsConnected = false;
             _bearerToken = "";
@@ -227,7 +244,7 @@ namespace KhiVanChiTu.Remake
             PlayerPrefs.Save();
 
             SaveService.SetProfileOverride(null);
-            StartCoroutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, onDone));
+            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, onDone));
         }
 
         public void LoginWithAccount(string rawUsername, string rawPassword, Action<bool, string> onDone)
@@ -243,7 +260,7 @@ namespace KhiVanChiTu.Remake
                 return;
             }
 
-            StopAllCoroutines();
+            StopAuthRoutine();
             IsConnecting = false;
             IsConnected = false;
             _bearerToken = "";
@@ -252,7 +269,7 @@ namespace KhiVanChiTu.Remake
             _customAuthId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
             SaveService.SetProfileOverride("acc_" + normUser);
 
-            StartCoroutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, (ok, msg) =>
+            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, (ok, msg) =>
             {
                 if (ok)
                 {
@@ -285,7 +302,7 @@ namespace KhiVanChiTu.Remake
                 return;
             }
 
-            StopAllCoroutines();
+            StopAuthRoutine();
             IsConnecting = false;
             IsConnected = false;
             _bearerToken = "";
@@ -294,7 +311,7 @@ namespace KhiVanChiTu.Remake
             _customAuthId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
             SaveService.SetProfileOverride("acc_" + normUser);
 
-            StartCoroutine(AuthenticateFlowRoutine(isRegister: true, isLinkGuest: false, (ok, msg) =>
+            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: true, isLinkGuest: false, (ok, msg) =>
             {
                 if (ok)
                 {
@@ -327,12 +344,12 @@ namespace KhiVanChiTu.Remake
                 return;
             }
             string targetCustomId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
-            StartCoroutine(LinkGuestFlowRoutine(normUser, targetCustomId, onDone));
+            StartAuthRoutine(LinkGuestFlowRoutine(normUser, targetCustomId, onDone));
         }
 
         public void LogoutToLoginScreen()
         {
-            StopAllCoroutines();
+            StopAuthRoutine();
             IsConnected = false;
             IsConnecting = false;
             _bearerToken = "";
@@ -358,7 +375,7 @@ namespace KhiVanChiTu.Remake
         public void ConnectIfNeeded()
         {
             if (IsConnecting || IsConnected || !HasSelectedSessionMode) return;
-            StartCoroutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, null));
+            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, null));
         }
 
         public void SwitchAccountProfile()
@@ -741,14 +758,14 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // First check account username availability via RPC
+            // First check account username availability read-only via RPC (does not reserve before link succeeds)
             bool metaOk = true;
             string metaErr = null;
-            yield return PostRpcRoutine("rpc_register_account_meta", $"{{\"username\":\"{EscapeJson(normUser)}\"}}", json =>
+            yield return PostRpcRoutine("rpc_register_account_meta", $"{{\"username\":\"{EscapeJson(normUser)}\",\"checkOnly\":true}}", json =>
             {
                 var r = JsonUtility.FromJson<BasicRpcResponse>(json);
                 if (r != null && !r.ok) { metaOk = false; metaErr = r.error; }
-            });
+            }, () => { metaOk = false; metaErr = "Không kiểm tra được tên tài khoản trên máy chủ."; });
             if (!metaOk)
             {
                 onDone?.Invoke(false, metaErr ?? "Tên tài khoản này đã tồn tại!");
@@ -769,6 +786,18 @@ namespace KhiVanChiTu.Remake
                     onDone?.Invoke(false, "Tài khoản này đã được liên kết với nhân vật khác!");
                     yield break;
                 }
+            }
+
+            // Commit account username reservation ONLY AFTER Nakama custom auth link succeeded
+            yield return PostRpcRoutine("rpc_register_account_meta", $"{{\"username\":\"{EscapeJson(normUser)}\"}}", json =>
+            {
+                var r = JsonUtility.FromJson<BasicRpcResponse>(json);
+                if (r != null && !r.ok) { metaOk = false; metaErr = r.error; }
+            });
+            if (!metaOk)
+            {
+                onDone?.Invoke(false, metaErr ?? "Không thể giữ tên tài khoản sau khi liên kết!");
+                yield break;
             }
 
             // Copy current Guest 3 slots into the new Account local profile & push to PostgreSQL Cloud!
@@ -1256,10 +1285,31 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private static string EscapeJson(string s)
+        public static string EscapeJson(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ").Replace("\r", "");
+            var sb = new StringBuilder(s.Length + 8);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    default:
+                        if (c < ' ')
+                            sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else
+                            sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
 
         [Serializable] private sealed class ConfigResponse { public string key; }

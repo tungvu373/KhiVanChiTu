@@ -91,6 +91,17 @@ namespace KhiVanChiTu.Remake
         private float _ridingTrailPulseTimer;
         private float _ridingDomainTimer = 4.0f;
         private RemakeMonsterActor _manualPriorityTarget;
+        private Camera _cachedMainCam;
+
+        private struct PendingSkillVfx
+        {
+            public bool active;
+            public float remaining;
+            public int slot;
+            public Vector3 targetPos;
+            public double damage;
+        }
+        private readonly PendingSkillVfx[] _pendingSkillVfx = new PendingSkillVfx[6];
 
         public void SetManualPriorityTarget(RemakeMonsterActor target)
         {
@@ -99,7 +110,9 @@ namespace KhiVanChiTu.Remake
 
         public bool TrySelectMonsterAtScreenPoint(Vector2 screenPos)
         {
-            Camera cam = Camera.main;
+            if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+                _cachedMainCam = Camera.main;
+            Camera cam = _cachedMainCam;
             if (cam == null || _activeMonsters.Count == 0) return false;
             RemakeMonsterActor best = null;
             float bestDistSq = 68f * 68f;
@@ -292,7 +305,9 @@ namespace KhiVanChiTu.Remake
 
         private void ApplyPlayerSeatHeight(float localY)
         {
-            Vector3 seatPos = new Vector3(0f, localY, 0f);
+            if (RemakePlayerActionController.Instance != null && !RemakePlayerActionController.Instance.IsMeditating)
+                return;
+            Vector3 seatPos = new Vector3(0f, localY + 0.30f, 0f);
             if (femalePlayerVisual != null) femalePlayerVisual.transform.localPosition = seatPos;
             if (malePlayerVisual != null) malePlayerVisual.transform.localPosition = seatPos;
         }
@@ -349,6 +364,20 @@ namespace KhiVanChiTu.Remake
         private void Update()
         {
             if (SceneFlowController.Instance != null && !SceneFlowController.Instance.IsInGame) return;
+
+            // Zero-GC delayed skill VFX & impact dispatch (replaces WaitForSeconds coroutine allocation)
+            float skillDt = Time.deltaTime;
+            for (int i = 0; i < _pendingSkillVfx.Length; i++)
+            {
+                if (!_pendingSkillVfx[i].active) continue;
+                _pendingSkillVfx[i].remaining -= skillDt;
+                if (_pendingSkillVfx[i].remaining <= 0f)
+                {
+                    var req = _pendingSkillVfx[i];
+                    _pendingSkillVfx[i].active = false;
+                    ExecuteSkillVfxAndImpact(req.slot, req.targetPos, req.damage);
+                }
+            }
 
             var engine = GameplayEngine.Instance;
             bool respawning = engine != null && engine.IsRespawning;
@@ -896,14 +925,10 @@ namespace KhiVanChiTu.Remake
         {
             TriggerPlayerCastAnim();
             _swordCommandAnimCooldown = 6.5f;
-            // Sustained 3.5s wide AoE Loi Phat Storm (r = 6.5m, 7 staggered pulses every 0.5s!)
-            RemakeVfxPool.Instance?.SpawnLoiPhatLightning(targetPos);
-            MeadowEnvironmentController.Instance?.AddCameraTrauma(0.40f);
-            TriggerFormationResonance(3.5f);
-            _sustainedLoiPhatCenter = targetPos;
-            _sustainedLoiPhatPulseDmg = Math.Max(4.0, Math.Round(damage * 0.34));
-            _sustainedLoiPhatRemaining = 3.5f;
-            _sustainedLoiPhatPulseTimer = 0.01f; // First strike lands immediately!
+            if (Application.isPlaying && isActiveAndEnabled)
+                EnqueuePendingSkillVfx(0, targetPos, damage, 0.34f);
+            else
+                ExecuteSkillVfxAndImpact(0, targetPos, damage);
         }
 
         private void TickSustainedSkills(float dt)
@@ -1138,6 +1163,46 @@ namespace KhiVanChiTu.Remake
             if (slot == 0) return; // Already handled by OnLoiPhatCast
             TriggerPlayerCastAnim();
             _swordCommandAnimCooldown = 6.5f;
+            float delaySec = (slot == 2) ? 0.34f : 0.50f; // Matches 1.6x Skill1 (0.34s) / Skill2 (0.50s) peak release frame
+
+            if (Application.isPlaying && isActiveAndEnabled && delaySec > 0f)
+                EnqueuePendingSkillVfx(slot, targetPos, damage, delaySec);
+            else
+                ExecuteSkillVfxAndImpact(slot, targetPos, damage);
+        }
+
+        private void EnqueuePendingSkillVfx(int slot, Vector3 targetPos, double damage, float delaySec)
+        {
+            int pick = 0;
+            for (int i = 0; i < _pendingSkillVfx.Length; i++)
+            {
+                if (!_pendingSkillVfx[i].active) { pick = i; break; }
+            }
+            _pendingSkillVfx[pick] = new PendingSkillVfx
+            {
+                active = true,
+                remaining = delaySec,
+                slot = slot,
+                targetPos = targetPos,
+                damage = damage
+            };
+        }
+
+        private void ExecuteSkillVfxAndImpact(int slot, Vector3 targetPos, double damage)
+        {
+            if (slot == 0)
+            {
+                // Sustained 3.5s wide AoE Loi Phat Storm (r = 6.5m, 7 staggered pulses every 0.5s!)
+                RemakeVfxPool.Instance?.SpawnLoiPhatLightning(targetPos);
+                MeadowEnvironmentController.Instance?.AddCameraTrauma(0.40f);
+                TriggerFormationResonance(3.5f);
+                _sustainedLoiPhatCenter = targetPos;
+                _sustainedLoiPhatPulseDmg = Math.Max(4.0, Math.Round(damage * 0.34));
+                _sustainedLoiPhatRemaining = 3.5f;
+                _sustainedLoiPhatPulseTimer = 0.01f;
+                return;
+            }
+
             MeadowEnvironmentController.Instance?.AddCameraTrauma(slot == 3 ? 0.50f : 0.30f);
             TriggerFormationResonance(slot == 1 ? 5.0f : 3.0f);
 

@@ -573,39 +573,33 @@ namespace KhiVanChiTu.Remake
 
         private void Set2DPreview(RemakeCharacterGender gender, int equippedFrameId, string caption)
         {
-            // Use crisp 2D showcase illustration on Character Select instead of close-up low-poly 3D models
-            if (femalePreviewModel != null) femalePreviewModel.SetActive(false);
-            if (malePreviewModel != null) malePreviewModel.SetActive(false);
-
-            if (_showcaseArt != null)
+            // Display live 3D Chibi Male/Female model on the lotus pedestal with random Idle/Idle2/Idle3 cycling
+            bool isMale = gender == RemakeCharacterGender.Male;
+            if (femalePreviewModel != null)
             {
-                string showcaseKey = gender == RemakeCharacterGender.Male ? "HUD/showcase_male_cultivator" : "HUD/showcase_female_cultivator";
-                Texture2D tex = CodexArtLoader.LoadCodexTexture(showcaseKey)
-                    ?? CodexArtLoader.LoadCodexTexture(CultivationTable.GetPortraitCodexKey(gender));
-                if (tex != null)
-                    _showcaseArt.style.backgroundImage = new StyleBackground(tex);
-                else
-                    CodexArtLoader.ApplyIconOrPlaceholder(_showcaseArt, CultivationTable.GetPortraitCodexKey(gender), "", "CharacterPortrait");
-            }
-
-            if (_showcaseFrame != null)
-            {
-                string fKey = CultivationTable.GetAvatarFrameCodexKey(equippedFrameId);
-                Texture2D fTex = !string.IsNullOrEmpty(fKey) ? CodexArtLoader.LoadCodexTexture(fKey) : null;
-                if (fTex != null)
+                femalePreviewModel.SetActive(!isMale);
+                if (!isMale)
                 {
-                    _showcaseFrame.style.backgroundImage = new StyleBackground(fTex);
-                    _showcaseFrame.style.display = DisplayStyle.Flex;
-                }
-                else
-                {
-                    _showcaseFrame.style.display = DisplayStyle.None;
+                    var cycler = femalePreviewModel.GetComponent<ChibiIdleCycler>() ?? femalePreviewModel.AddComponent<ChibiIdleCycler>();
+                    cycler.PickAndPlayNext(immediate: true);
                 }
             }
+            if (malePreviewModel != null)
+            {
+                malePreviewModel.SetActive(isMale);
+                if (isMale)
+                {
+                    var cycler = malePreviewModel.GetComponent<ChibiIdleCycler>() ?? malePreviewModel.AddComponent<ChibiIdleCycler>();
+                    cycler.PickAndPlayNext(immediate: true);
+                }
+            }
+
+            if (_showcaseRing != null)
+                _showcaseRing.style.display = DisplayStyle.None;
 
             if (_previewStageLabel != null) _previewStageLabel.text = caption;
             if (_previewGenderIcon != null)
-                CodexArtLoader.ApplyIconOrPlaceholder(_previewGenderIcon, CultivationTable.GetGenderIconCodexKey(gender), "", gender == RemakeCharacterGender.Male ? "RouteMerge" : "CharacterPortrait");
+                CodexArtLoader.ApplyIconOrPlaceholder(_previewGenderIcon, CultivationTable.GetGenderIconCodexKey(gender), "", isMale ? "RouteMerge" : "CharacterPortrait");
         }
 
         private void OpenDeleteConfirm(int slotIdx, RemakeSaveData data)
