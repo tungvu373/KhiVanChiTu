@@ -1454,7 +1454,12 @@ namespace KhiVanChiTu.Remake
             string codexIconKey,
             string reusedIconKey)
         {
-            if (_drawerToastRoot == null || _activeDrawer == DrawerKind.None) return;
+            if (_drawerToastRoot == null || _activeDrawer == DrawerKind.None)
+            {
+                bool isErr = string.Equals(cssClass, "toast-danger", System.StringComparison.Ordinal);
+                BootOverlayController.Instance?.ShowNotification(category, message, RemakeNotifyZone.GrandTop, isErr);
+                return;
+            }
 
             _drawerToastRoot.RemoveFromClassList("toast-gold");
             _drawerToastRoot.RemoveFromClassList("toast-jade");
@@ -1465,7 +1470,11 @@ namespace KhiVanChiTu.Remake
 
             BootOverlayController.ApplyToastIcon(_drawerToastIcon, codexIconKey, reusedIconKey);
             if (_drawerToastTag != null) _drawerToastTag.text = string.IsNullOrEmpty(badgeLabel) ? "THÔNG BÁO" : badgeLabel;
-            if (_drawerToastMsg != null) _drawerToastMsg.text = message ?? "";
+            if (_drawerToastMsg != null)
+            {
+                _drawerToastMsg.text = message ?? "";
+                _drawerToastMsg.style.flexGrow = 1f;
+            }
 
             RemakeDrawerViews.RemakeResourceLinkKind detectedKind = RemakeDrawerViews.RemakeResourceLinkKind.LinhThach;
             bool isMissingToast = string.Equals(cssClass, "toast-danger", System.StringComparison.Ordinal)
@@ -1507,6 +1516,7 @@ namespace KhiVanChiTu.Remake
             _drawerToastRemaining = isMissingToast ? 4.4f : 2.8f;
             _drawerToastRoot.style.opacity = 1f;
             _drawerToastRoot.style.display = DisplayStyle.Flex;
+            _drawerToastRoot.BringToFront();
         }
 
         private void HideDrawerInlineToast()

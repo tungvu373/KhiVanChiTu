@@ -23,7 +23,10 @@ namespace KhiVanChiTu.Remake
             RemakeNotifyZone zone = RemakeNotifyZone.Auto)
         {
             if (string.IsNullOrEmpty(message)) return;
-            OnCategoryNotification?.Invoke(category, message, zone, isError);
+            if (OnCategoryNotification != null)
+                OnCategoryNotification.Invoke(category, message, zone, isError);
+            else if (BootOverlayController.Instance != null)
+                BootOverlayController.Instance.ShowNotification(category, message, zone, isError);
             OnToastMessage?.Invoke(message);
         }
         public event Action<bool, string> OnBreakthroughResolved;
