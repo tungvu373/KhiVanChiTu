@@ -15,6 +15,291 @@ namespace KhiVanChiTu.Remake
         public const int MaxPoolCapacity = 96;
         public const int DefaultMaxConcurrentAlive = 68;
         public const int LowPresetMaxConcurrentAlive = 48;
+        public const float MaxHordeAttacksPerSecond = 3.0f;
+
+        public struct HordePacingProfile
+        {
+            public int initialConcurrent;
+            public int maxConcurrent;
+            public float streamIntervalSec;
+            public int maxSpawnPerTick;
+            public bool allowElites;
+            public bool allowStoneArmorAffix;
+            public int initialEliteCount;
+            public double eliteHpMult;
+            public double eliteDmgMult;
+            public float eliteIntervalSec;
+            public bool allowHordeSurge;
+            public float surgeSpeedMult;
+            public double surgeDmgMult;
+
+            public static HordePacingProfile DefaultLateGame(bool includeElite = true) => new HordePacingProfile
+            {
+                initialConcurrent = 40,
+                maxConcurrent = DefaultMaxConcurrentAlive,
+                streamIntervalSec = 0.16f,
+                maxSpawnPerTick = 6,
+                allowElites = true,
+                allowStoneArmorAffix = true,
+                initialEliteCount = includeElite ? 2 : 1,
+                eliteHpMult = 3.6,
+                eliteDmgMult = 1.55,
+                eliteIntervalSec = 30f,
+                allowHordeSurge = true,
+                surgeSpeedMult = 1.32f,
+                surgeDmgMult = 1.20
+            };
+        }
+
+        public static HordePacingProfile ResolveCampaignPacing(ActStageDatabaseSO.StageSpec stage, bool includeElite)
+        {
+            int lin = stage != null ? Mathf.Clamp(stage.LinearIndex, 0, 119) : 0;
+            bool isBossStage = stage != null && stage.isBossStage;
+
+            // Boss stage vanguard wave (X-10 Wave 1 before Boss)
+            if (isBossStage)
+            {
+                if (lin < 10) // Act 1 Boss 1-10
+                {
+                    return new HordePacingProfile
+                    {
+                        initialConcurrent = 14,
+                        maxConcurrent = 28,
+                        streamIntervalSec = 0.45f,
+                        maxSpawnPerTick = 2,
+                        allowElites = true,
+                        allowStoneArmorAffix = false,
+                        initialEliteCount = 1,
+                        eliteHpMult = 2.4,
+                        eliteDmgMult = 1.30,
+                        eliteIntervalSec = 45f,
+                        allowHordeSurge = true,
+                        surgeSpeedMult = 1.18f,
+                        surgeDmgMult = 1.10
+                    };
+                }
+                float bt = Mathf.Clamp01((lin - 19) / 10f);
+                return new HordePacingProfile
+                {
+                    initialConcurrent = Mathf.RoundToInt(Mathf.Lerp(28f, 44f, bt)),
+                    maxConcurrent = Mathf.RoundToInt(Mathf.Lerp(48f, DefaultMaxConcurrentAlive, bt)),
+                    streamIntervalSec = Mathf.Lerp(0.24f, 0.16f, bt),
+                    maxSpawnPerTick = bt >= 0.5f ? 6 : 4,
+                    allowElites = true,
+                    allowStoneArmorAffix = true,
+                    initialEliteCount = 2,
+                    eliteHpMult = 3.6,
+                    eliteDmgMult = 1.55,
+                    eliteIntervalSec = 30f,
+                    allowHordeSurge = true,
+                    surgeSpeedMult = 1.32f,
+                    surgeDmgMult = 1.20
+                };
+            }
+
+            // Act 1 Onboarding: 1-1..1-3 (no Elites, no Horde Surge, gentle ramp-up)
+            if (lin == 0) // 1-1
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 6,
+                    maxConcurrent = 16,
+                    streamIntervalSec = 0.90f,
+                    maxSpawnPerTick = 2,
+                    allowElites = false,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = 0,
+                    eliteHpMult = 2.0,
+                    eliteDmgMult = 1.20,
+                    eliteIntervalSec = 60f,
+                    allowHordeSurge = false,
+                    surgeSpeedMult = 1.0f,
+                    surgeDmgMult = 1.0
+                };
+            }
+            if (lin == 1) // 1-2
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 8,
+                    maxConcurrent = 22,
+                    streamIntervalSec = 0.78f,
+                    maxSpawnPerTick = 2,
+                    allowElites = false,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = 0,
+                    eliteHpMult = 2.0,
+                    eliteDmgMult = 1.20,
+                    eliteIntervalSec = 60f,
+                    allowHordeSurge = false,
+                    surgeSpeedMult = 1.0f,
+                    surgeDmgMult = 1.0
+                };
+            }
+            if (lin == 2) // 1-3
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 10,
+                    maxConcurrent = 28,
+                    streamIntervalSec = 0.68f,
+                    maxSpawnPerTick = 2,
+                    allowElites = false,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = 0,
+                    eliteHpMult = 2.0,
+                    eliteDmgMult = 1.20,
+                    eliteIntervalSec = 60f,
+                    allowHordeSurge = false,
+                    surgeSpeedMult = 1.0f,
+                    surgeDmgMult = 1.0
+                };
+            }
+            if (lin == 3) // 1-4: introduces 1 mild Elite (delayed, no StoneArmor), still no Horde Surge
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 12,
+                    maxConcurrent = 32,
+                    streamIntervalSec = 0.56f,
+                    maxSpawnPerTick = 3,
+                    allowElites = true,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = 0,
+                    eliteHpMult = 2.2,
+                    eliteDmgMult = 1.25,
+                    eliteIntervalSec = 45f,
+                    allowHordeSurge = false,
+                    surgeSpeedMult = 1.0f,
+                    surgeDmgMult = 1.0
+                };
+            }
+            if (lin < 10) // 1-5..1-9: introduces mild Horde Surge + 1 mild Elite (no StoneArmor until Truc Co)
+            {
+                float t = Mathf.Clamp01((lin - 4) / 4f);
+                return new HordePacingProfile
+                {
+                    initialConcurrent = Mathf.RoundToInt(Mathf.Lerp(14f, 24f, t)),
+                    maxConcurrent = Mathf.RoundToInt(Mathf.Lerp(36f, 46f, t)),
+                    streamIntervalSec = Mathf.Lerp(0.46f, 0.30f, t),
+                    maxSpawnPerTick = 3,
+                    allowElites = true,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = 1,
+                    eliteHpMult = 2.4,
+                    eliteDmgMult = 1.30,
+                    eliteIntervalSec = 40f,
+                    allowHordeSurge = true,
+                    surgeSpeedMult = 1.18f,
+                    surgeDmgMult = 1.10
+                };
+            }
+
+            // Act 2+ (Truc Co and above): ramps into full 48-68 dense horde with StoneArmor Elites & full Surge
+            float lateT = Mathf.Clamp01((lin - 10) / 10f);
+            return new HordePacingProfile
+            {
+                initialConcurrent = Mathf.RoundToInt(Mathf.Lerp(26f, 44f, lateT)),
+                maxConcurrent = Mathf.RoundToInt(Mathf.Lerp(48f, DefaultMaxConcurrentAlive, lateT)),
+                streamIntervalSec = Mathf.Lerp(0.24f, 0.16f, lateT),
+                maxSpawnPerTick = lateT >= 0.6f ? 6 : 4,
+                allowElites = true,
+                allowStoneArmorAffix = true,
+                initialEliteCount = includeElite ? 2 : 1,
+                eliteHpMult = 3.6,
+                eliteDmgMult = 1.55,
+                eliteIntervalSec = 30f,
+                allowHordeSurge = true,
+                surgeSpeedMult = 1.32f,
+                surgeDmgMult = 1.20
+            };
+        }
+
+        public static HordePacingProfile ResolveDemonTowerPacing(int towerFloor, bool includeElite)
+        {
+            int f = Mathf.Max(1, towerFloor);
+            if (f <= 5)
+            {
+                float t = (f - 1) / 4f;
+                return new HordePacingProfile
+                {
+                    initialConcurrent = Mathf.RoundToInt(Mathf.Lerp(12f, 18f, t)),
+                    maxConcurrent = Mathf.RoundToInt(Mathf.Lerp(24f, 34f, t)),
+                    streamIntervalSec = Mathf.Lerp(0.55f, 0.38f, t),
+                    maxSpawnPerTick = 2,
+                    allowElites = includeElite,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = includeElite ? 1 : 0,
+                    eliteHpMult = 2.4,
+                    eliteDmgMult = 1.28,
+                    eliteIntervalSec = 45f,
+                    allowHordeSurge = f >= 3,
+                    surgeSpeedMult = 1.18f,
+                    surgeDmgMult = 1.10
+                };
+            }
+            float lateT = Mathf.Clamp01((f - 6) / 14f);
+            return new HordePacingProfile
+            {
+                initialConcurrent = Mathf.RoundToInt(Mathf.Lerp(22f, 42f, lateT)),
+                maxConcurrent = Mathf.RoundToInt(Mathf.Lerp(42f, DefaultMaxConcurrentAlive, lateT)),
+                streamIntervalSec = Mathf.Lerp(0.30f, 0.16f, lateT),
+                maxSpawnPerTick = lateT >= 0.5f ? 6 : 4,
+                allowElites = true,
+                allowStoneArmorAffix = true,
+                initialEliteCount = includeElite ? 2 : 1,
+                eliteHpMult = 3.6,
+                eliteDmgMult = 1.55,
+                eliteIntervalSec = 30f,
+                allowHordeSurge = true,
+                surgeSpeedMult = 1.32f,
+                surgeDmgMult = 1.20
+            };
+        }
+
+        public static HordePacingProfile ResolveSecretRealmPacing(int tier, bool includeElite)
+        {
+            int tr = Mathf.Max(1, tier);
+            if (tr <= 1)
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 14,
+                    maxConcurrent = 28,
+                    streamIntervalSec = 0.50f,
+                    maxSpawnPerTick = 2,
+                    allowElites = includeElite,
+                    allowStoneArmorAffix = false,
+                    initialEliteCount = includeElite ? 1 : 0,
+                    eliteHpMult = 2.4,
+                    eliteDmgMult = 1.28,
+                    eliteIntervalSec = 45f,
+                    allowHordeSurge = true,
+                    surgeSpeedMult = 1.18f,
+                    surgeDmgMult = 1.10
+                };
+            }
+            if (tr == 2)
+            {
+                return new HordePacingProfile
+                {
+                    initialConcurrent = 22,
+                    maxConcurrent = 44,
+                    streamIntervalSec = 0.30f,
+                    maxSpawnPerTick = 4,
+                    allowElites = true,
+                    allowStoneArmorAffix = true,
+                    initialEliteCount = includeElite ? 2 : 1,
+                    eliteHpMult = 3.2,
+                    eliteDmgMult = 1.45,
+                    eliteIntervalSec = 35f,
+                    allowHordeSurge = true,
+                    surgeSpeedMult = 1.25f,
+                    surgeDmgMult = 1.15
+                };
+            }
+            return HordePacingProfile.DefaultLateGame(includeElite);
+        }
 
         public struct HordeUnit
         {
@@ -74,7 +359,11 @@ namespace KhiVanChiTu.Remake
         private bool _spawnIncludeElite;
         private int _initialWaveTotal;
         private int _remainingToSpawn;
+        private int _initialConcurrentAlive = 16;
         private int _maxConcurrentAlive = DefaultMaxConcurrentAlive;
+        private HordePacingProfile _pacing = HordePacingProfile.DefaultLateGame(true);
+        private float _waveElapsedSec;
+        private float _normalAttackCooldown;
         private bool _infiniteTimedMode;
         private float _eliteIntervalTimer = 30f;
         private bool _hordeSurgeActive;
@@ -94,6 +383,15 @@ namespace KhiVanChiTu.Remake
         public int TotalRemainingInWave => AliveCount + _remainingToSpawn;
         public bool HasActiveOrPending => _infiniteTimedMode || AliveCount > 0 || _remainingToSpawn > 0;
         public bool IsHordeSurgeActive => _hordeSurgeActive;
+        public int CurrentConcurrentCap => ComputeCurrentTargetAlive();
+
+        private int ComputeCurrentTargetAlive()
+        {
+            float rampDuration = _infiniteTimedMode ? 90f : 25f;
+            float ramp01 = Mathf.Clamp01(_waveElapsedSec / rampDuration);
+            int target = Mathf.RoundToInt(Mathf.Lerp(_initialConcurrentAlive, _maxConcurrentAlive, ramp01));
+            return Mathf.Clamp(target, 1, _maxConcurrentAlive);
+        }
 
         public static string GetEliteAffixLabel(RemakeEliteAffix affix) => affix switch
         {
@@ -276,7 +574,8 @@ namespace KhiVanChiTu.Remake
             bool includeElite,
             Action onAllCleared,
             int maxConcurrent = DefaultMaxConcurrentAlive,
-            bool infiniteTimedMode = false)
+            bool infiniteTimedMode = false,
+            HordePacingProfile? pacingOverride = null)
         {
             ClearAll();
             if (pool == null || pool.Length == 0 || (totalToKill <= 0 && !infiniteTimedMode)) return;
@@ -289,26 +588,47 @@ namespace KhiVanChiTu.Remake
             _spawnIsCampaign = isCampaign;
             _spawnIncludeElite = includeElite;
             _infiniteTimedMode = infiniteTimedMode;
-            _eliteIntervalTimer = 30f;
+
+            HordePacingProfile prof;
+            if (pacingOverride.HasValue)
+            {
+                prof = pacingOverride.Value;
+            }
+            else if (isCampaign && stageSpec != null)
+            {
+                prof = ResolveCampaignPacing(stageSpec, includeElite);
+            }
+            else
+            {
+                prof = HordePacingProfile.DefaultLateGame(includeElite);
+                prof.maxConcurrent = maxConcurrent;
+                prof.initialConcurrent = Mathf.Min(prof.initialConcurrent, maxConcurrent);
+            }
+            _pacing = prof;
+            _waveElapsedSec = 0f;
+            _normalAttackCooldown = 0f;
+            _eliteIntervalTimer = Mathf.Max(15f, prof.eliteIntervalSec);
             _initialWaveTotal = infiniteTimedMode ? 9999 : totalToKill;
             _remainingToSpawn = infiniteTimedMode ? 9999 : totalToKill;
             _hordeSurgeActive = false;
-            bool isLowPreset = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.preset == RemakeGraphicsPreset.Low;
-            int cap = isLowPreset ? Mathf.Min(maxConcurrent, LowPresetMaxConcurrentAlive) : maxConcurrent;
-            _maxConcurrentAlive = Mathf.Clamp(cap, 12, MaxPoolCapacity);
-            _onAllWaveUnitsCleared = onAllCleared;
-            _streamTimer = 0f;
 
-            // Burst-spawn dense 64-68 pure-species monsters around perimeter immediately (1 GPU draw call!)
-            // Includes 1-2 Elite Monsters with Affixes!
+            bool isLowPreset = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.preset == RemakeGraphicsPreset.Low;
+            int requestedCap = Mathf.Min(maxConcurrent, Mathf.Max(4, prof.maxConcurrent));
+            int cap = isLowPreset ? Mathf.Min(requestedCap, LowPresetMaxConcurrentAlive) : requestedCap;
+            _maxConcurrentAlive = Mathf.Clamp(cap, 4, MaxPoolCapacity);
+            _initialConcurrentAlive = Mathf.Clamp(prof.initialConcurrent, 2, _maxConcurrentAlive);
+            _onAllWaveUnitsCleared = onAllCleared;
+            _streamTimer = Mathf.Max(0.16f, prof.streamIntervalSec);
+
+            // Spawn initial gentle perimeter ring (ramps smoothly to _maxConcurrentAlive over time!)
             Vector3 playerPos = RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerWorldPosition : Vector3.zero;
-            int initialBatch = Mathf.Min(_remainingToSpawn, _maxConcurrentAlive);
-            int eliteCount = includeElite ? 2 : 1;
+            int initialBatch = Mathf.Min(_remainingToSpawn, _initialConcurrentAlive);
+            int eliteCount = prof.allowElites ? Mathf.Clamp(prof.initialEliteCount, 0, Mathf.Max(0, initialBatch - 1)) : 0;
             for (int i = 0; i < initialBatch; i++)
             {
                 float angle = (i / (float)Mathf.Max(1, initialBatch)) * Mathf.PI * 2f + UnityEngine.Random.Range(-0.14f, 0.14f);
-                float dist = UnityEngine.Random.Range(5.6f, 11.8f);
-                bool spawnAsElite = i < eliteCount && totalToKill >= 20;
+                float dist = UnityEngine.Random.Range(6.8f, 11.8f);
+                bool spawnAsElite = i < eliteCount && (infiniteTimedMode || totalToKill >= 20);
                 SpawnOneUnit(playerPos, angle, dist, spawnAsElite);
             }
         }
@@ -325,6 +645,8 @@ namespace KhiVanChiTu.Remake
             AliveCount = 0;
             _initialWaveTotal = 0;
             _remainingToSpawn = 0;
+            _waveElapsedSec = 0f;
+            _normalAttackCooldown = 0f;
             _infiniteTimedMode = false;
             _eliteIntervalTimer = 30f;
             _hordeSurgeActive = false;
@@ -345,12 +667,18 @@ namespace KhiVanChiTu.Remake
             MonsterDefinitionSO def = _batches[speciesIdx].def;
             Vector3 spawnPos = RemakeArenaBounds.GetValidPerimeterSpawnPos(playerPos, angleRad, dist);
 
-            RemakeEliteAffix affix = isElite
-                ? (RemakeEliteAffix)UnityEngine.Random.Range(1, 5)
-                : RemakeEliteAffix.None;
+            RemakeEliteAffix affix = RemakeEliteAffix.None;
+            if (isElite)
+            {
+                // StoneArmor (enum value 1) is locked until Act 2 / Truc Co when Sword Riding Armor Penetration unlocks!
+                int minAffix = _pacing.allowStoneArmorAffix ? 1 : 2;
+                affix = (RemakeEliteAffix)UnityEngine.Random.Range(minAffix, 5);
+            }
 
-            double hpMult = (def != null ? def.hpMultiplier : 1f) * (isElite ? 3.6 : 1.0);
-            double dmgMult = (def != null ? def.damageMultiplier : 1f) * (isElite ? 1.55 : 1.0);
+            double eliteHp = _pacing.eliteHpMult > 1.0 ? _pacing.eliteHpMult : 3.6;
+            double eliteDmg = _pacing.eliteDmgMult > 1.0 ? _pacing.eliteDmgMult : 1.55;
+            double hpMult = (def != null ? def.hpMultiplier : 1f) * (isElite ? eliteHp : 1.0);
+            double dmgMult = (def != null ? def.damageMultiplier : 1f) * (isElite ? eliteDmg : 1.0);
             double hp = Math.Max(10.0, Math.Round(_spawnBaseHp * hpMult));
             double dmg = Math.Max(2.0, Math.Round(_spawnBaseDmg * dmgMult));
 
@@ -392,6 +720,12 @@ namespace KhiVanChiTu.Remake
         {
             if (dt <= 0f) return;
 
+            if (!combatPaused)
+            {
+                _waveElapsedSec += dt;
+                if (_normalAttackCooldown > 0f) _normalAttackCooldown = Mathf.Max(0f, _normalAttackCooldown - dt);
+            }
+
             if (_soundThrottleTimer > 0f) _soundThrottleTimer -= dt;
             if (_popupThrottleTimer > 0f)
             {
@@ -399,11 +733,9 @@ namespace KhiVanChiTu.Remake
                 if (_popupThrottleTimer <= 0f) _popupsThisWindow = 0;
             }
 
-            // V5/V6 Horde Surge (Yêu Triều):
-            // - Timed 2-min survival mode: triggers at 45s remaining (final frantic survival push!)
-            // - Quota wave mode: triggers at 60% wave progress
+            // V5/V6 Horde Surge (Yêu Triều): gated off in 1-1..1-4, mild in 1-5..1-9, full in Act 2+
             bool triggerSurge = false;
-            if (!_hordeSurgeActive && !combatPaused)
+            if (_pacing.allowHordeSurge && !_hordeSurgeActive && !combatPaused)
             {
                 if (_infiniteTimedMode && GameplayEngine.Instance != null)
                     triggerSurge = GameplayEngine.Instance.StageSurvivalRemainingSec <= 45f;
@@ -413,31 +745,35 @@ namespace KhiVanChiTu.Remake
             if (triggerSurge)
             {
                 _hordeSurgeActive = true;
-                GameplayEngine.Instance?.Notify(RemakeNotifyCategory.CombatWave, "YÊU TRIỀU BÙNG PHÁT! Bầy yêu thú nổi cuồng (+32% Tốc, +20% Công)!", false, RemakeNotifyZone.GrandTop);
+                int spdPct = Mathf.RoundToInt((_pacing.surgeSpeedMult - 1f) * 100f);
+                int dmgPct = Mathf.RoundToInt((float)(_pacing.surgeDmgMult - 1.0) * 100f);
+                GameplayEngine.Instance?.Notify(RemakeNotifyCategory.CombatWave, $"YÊU TRIỀU BÙNG PHÁT! Bầy yêu thú nổi cuồng (+{spdPct}% Tốc, +{dmgPct}% Công)!", false, RemakeNotifyZone.GrandTop);
                 MeadowEnvironmentController.Instance?.AddCameraTrauma(0.18f);
             }
 
-            // Periodic Elite Monster every 30s during 2-minute timed survival!
+            // Periodic Elite Monster during timed survival (only when allowElites == true, i.e., 1-4+)
             bool spawnScheduledElite = false;
-            if (_infiniteTimedMode && !combatPaused)
+            if (_infiniteTimedMode && _pacing.allowElites && !combatPaused)
             {
                 _eliteIntervalTimer -= dt;
                 if (_eliteIntervalTimer <= 0f)
                 {
-                    _eliteIntervalTimer = 30f;
+                    _eliteIntervalTimer = Mathf.Max(20f, _pacing.eliteIntervalSec);
                     spawnScheduledElite = true;
                 }
             }
 
-            // Stream replacements continuously from outer portals to sustain 64-68 alive nonstop during 2-minute survival!
-            if (!combatPaused && (_infiniteTimedMode || _remainingToSpawn > 0) && AliveCount < _maxConcurrentAlive)
+            // Stream replacements smoothly following progressive 2-minute ramp-up target!
+            int targetAlive = ComputeCurrentTargetAlive();
+            if (!combatPaused && (_infiniteTimedMode || _remainingToSpawn > 0) && AliveCount < targetAlive)
             {
                 if (_infiniteTimedMode && _remainingToSpawn < 100) _remainingToSpawn = 9999;
                 _streamTimer -= dt;
                 if (_streamTimer <= 0f || spawnScheduledElite)
                 {
-                    _streamTimer = 0.16f;
-                    int toSpawn = Mathf.Min(6, Mathf.Min(_remainingToSpawn, _maxConcurrentAlive - AliveCount));
+                    _streamTimer = Mathf.Max(0.16f, _pacing.streamIntervalSec);
+                    int perTick = Mathf.Max(1, _pacing.maxSpawnPerTick);
+                    int toSpawn = Mathf.Min(perTick, Mathf.Min(_remainingToSpawn, targetAlive - AliveCount));
                     for (int k = 0; k < toSpawn; k++)
                     {
                         float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
@@ -479,7 +815,7 @@ namespace KhiVanChiTu.Remake
                     float distSq = toPlayer.sqrMagnitude;
 
                     // Formation #1 Frost Zone continuous slow check + Horde Surge + Berserk Elite
-                    float speedMult = _hordeSurgeActive ? 1.32f : 1f;
+                    float speedMult = _hordeSurgeActive ? Mathf.Max(1f, _pacing.surgeSpeedMult) : 1f;
                     bool berserkActive = u.isElite && u.affix == RemakeEliteAffix.Berserk && u.curHp <= u.maxHp * 0.40;
                     if (berserkActive) speedMult *= 1.45f;
                     if (frostAuraRadius > 0.1f && distSq <= frostRadSq)
@@ -501,10 +837,12 @@ namespace KhiVanChiTu.Remake
                     {
                         u.animPhase += dt * 3.0f;
                         u.attackTimer -= dt * speedMult;
-                        if (u.attackTimer <= 0f)
+                        if (u.attackTimer <= 0f && _normalAttackCooldown <= 0f)
                         {
                             u.attackTimer = u.attackInterval;
-                            double dealt = u.damage * (_hordeSurgeActive ? 1.20 : 1.0) * (berserkActive ? 1.45 : 1.0);
+                            _normalAttackCooldown = 1f / MaxHordeAttacksPerSecond;
+                            double surgeMult = _hordeSurgeActive ? Math.Max(1.0, _pacing.surgeDmgMult) : 1.0;
+                            double dealt = u.damage * surgeMult * (berserkActive ? 1.45 : 1.0);
                             engine?.OnPlayerDamaged(dealt);
                             if (u.isElite && u.affix == RemakeEliteAffix.LifeLeech)
                                 u.curHp = Math.Min(u.maxHp, u.curHp + u.maxHp * 0.08);

@@ -633,7 +633,7 @@ namespace KhiVanChiTu.Remake
             if (_regenTimer >= 1.0f)
             {
                 _regenTimer = 0f;
-                double regen = PlayerMaxHp * (0.015 + GetDaoVanLevel("branch_body") * 0.015 + GetDaoVanLevel("body_leech") * 0.008);
+                double regen = PlayerMaxHp * (0.025 + GetDaoVanLevel("branch_body") * 0.015 + GetDaoVanLevel("body_leech") * 0.008);
                 PlayerCurrentHp = Math.Min(PlayerMaxHp, PlayerCurrentHp + regen);
             }
 
