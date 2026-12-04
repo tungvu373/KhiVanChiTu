@@ -473,7 +473,16 @@ namespace KhiVanChiTu.Remake
             enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
             // Buffed monster damage (~2.1x..2.7x higher pressure for 64-72 dense horde + Sword Riding evasion/defense value)
-            double normalHit = Math.Max(6.0, Math.Round(expectedEhp * 0.0135 * stageFactor * Math.Min(2.4, v5PowerMult * 0.82)));
+            // Soft onboarding ramp for Act 1 stages 1-1..1-4 (2 -> 3 -> 4 -> 5 dmg) so brand-new Luyen Khi T1 players survive Auto smoothly.
+            double normalHit;
+            if (!isBoss && lin < 4)
+            {
+                normalHit = 2.0 + lin; // 1-1: 2, 1-2: 3, 1-3: 4, 1-4: 5
+            }
+            else
+            {
+                normalHit = Math.Max(6.0, Math.Round(expectedEhp * 0.0135 * stageFactor * Math.Min(2.4, v5PowerMult * 0.82)));
+            }
             enemyDamage = isBoss ? Math.Round(normalHit * 4.2) : normalHit;
 
             // Continuous strictly monotonic Tu Vi & Linh Thach scaling (divided by 100.0 baseline so x100 BaseRealmTotalTuVi is GENUINELY x100 harder!)

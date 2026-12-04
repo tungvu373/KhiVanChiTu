@@ -36,6 +36,7 @@ namespace KhiVanChiTu.Remake.Editor
             var panelSettings = CreateOrUpdatePanelSettings(fontAsset, theme);
 
             var defaultArt = CreateOrUpdateDefaultMeadowArt();
+            LowPolyWorldMapBuilder.UpgradeImportedLowPolyPacksToUrp();
             var vfxBank = StylizedVfxMeshBuilder.BuildOrUpdateVfxBank();
             var volumeProfile = CreateOrUpdateDaylightVolumeProfile();
 
@@ -172,6 +173,10 @@ namespace KhiVanChiTu.Remake.Editor
                 OptimizeTexFolder("Assets/Free Slash VFX", 512);
                 OptimizeTexFolder("Assets/Eric VFX Studio", 512);
                 OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 512);
+                OptimizeTexFolder("Assets/ithappy", 512);
+                OptimizeTexFolder("Assets/SimpleNaturePack", 512);
+                OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 512);
+                OptimizeTexFolder("Assets/BrokenVector", 512);
                 OptimizeAudioFolder("Assets/Sounds", 0.35f, 22050, false);
                 OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.35f, 22050, true);
             }
@@ -2120,104 +2125,30 @@ namespace KhiVanChiTu.Remake.Editor
             MeadowDefaultAssets art,
             List<Renderer> codexPropRenderers)
         {
-            Material codexPropMat = theme switch
+            var bank = AssetDatabase.LoadAssetAtPath<RemakeStylizedVfxBankSO>(ResourcesRoot + "/VFX/RemakeStylizedVfxBank.asset")
+                       ?? StylizedVfxMeshBuilder.BuildOrUpdateVfxBank();
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material plazaMat = CreateOrUpdateMaterial($"{DefaultArtRoot}/Mat_ChallengePlaza_{(int)theme}.mat", urpLit, m =>
             {
-                MeadowEnvironmentController.WorldThemePreset.DemonTower => art.towerPropMat,
-                MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb => art.swordTombPropMat,
-                MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden => art.herbGardenPropMat,
-                _ => art.oreCavernPropMat
-            };
-            bool hasCodexPropTex = codexPropMat != null && codexPropMat.mainTexture != null;
-
-            for (int i = 0; i < 8; i++)
+                Color c = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? new Color(0.84f, 0.88f, 0.80f)
+                        : theme == MeadowEnvironmentController.WorldThemePreset.SecretOreCavern ? new Color(0.62f, 0.66f, 0.72f)
+                        : new Color(0.76f, 0.78f, 0.82f);
+                m.SetColor("_BaseColor", c);
+                m.SetFloat("_Smoothness", 0.16f);
+                m.enableInstancing = true;
+            });
+            Material rimMat = CreateOrUpdateMaterial($"{DefaultArtRoot}/Mat_ChallengeRim_{(int)theme}.mat", urpLit, m =>
             {
-                float deg = i * 45f + 22.5f;
-                if (deg > 235f && deg < 305f) continue;
-                float rad = deg * Mathf.Deg2Rad;
-                Vector3 pos = new Vector3(Mathf.Cos(rad) * 6.4f, 0f, Mathf.Sin(rad) * 7.0f + 0.5f);
+                Color c = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? new Color(0.42f, 0.72f, 0.54f)
+                        : theme == MeadowEnvironmentController.WorldThemePreset.DemonTower ? new Color(0.72f, 0.52f, 0.34f)
+                        : new Color(0.36f, 0.74f, 0.76f);
+                m.SetColor("_BaseColor", c);
+                m.SetFloat("_Smoothness", 0.24f);
+                m.enableInstancing = true;
+            });
 
-                if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.DemonTower)
-                {
-                    var pillar = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    pillar.name = $"TowerPillar_{i}";
-                    UnityEngine.Object.DestroyImmediate(pillar.GetComponent<Collider>());
-                    pillar.transform.SetParent(parent, false);
-                    pillar.transform.position = pos + Vector3.up * 1.6f;
-                    pillar.transform.localScale = new Vector3(0.75f, 1.6f, 0.75f);
-                    pillar.GetComponent<MeshRenderer>().sharedMaterial = art.towerAccentMat;
-                    StripShadowsRecursive(pillar);
-                }
-                else if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb)
-                {
-                    var blade = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    blade.name = $"AncientSword_{i}";
-                    UnityEngine.Object.DestroyImmediate(blade.GetComponent<Collider>());
-                    blade.transform.SetParent(parent, false);
-                    blade.transform.position = pos + Vector3.up * 1.45f;
-                    blade.transform.rotation = Quaternion.Euler(12f - (i % 3) * 8f, i * 45f, -14f + (i % 2) * 28f);
-                    blade.transform.localScale = new Vector3(0.28f, 3.1f, 0.08f);
-                    blade.GetComponent<MeshRenderer>().sharedMaterial = art.swordAccentMat;
-                    StripShadowsRecursive(blade);
-                }
-                else if (!hasCodexPropTex && theme == MeadowEnvironmentController.WorldThemePreset.SecretOreCavern)
-                {
-                    var crystal = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    crystal.name = $"CrystalVein_{i}";
-                    UnityEngine.Object.DestroyImmediate(crystal.GetComponent<Collider>());
-                    crystal.transform.SetParent(parent, false);
-                    crystal.transform.position = pos + Vector3.up * 0.95f;
-                    crystal.transform.rotation = Quaternion.Euler(18f, i * 50f, 15f);
-                    crystal.transform.localScale = new Vector3(0.72f, 2.0f, 0.72f);
-                    crystal.GetComponent<MeshRenderer>().sharedMaterial = art.oreAccentMat;
-                    StripShadowsRecursive(crystal);
-                }
-                else if (!hasCodexPropTex)
-                {
-                    string key = (i % 2 == 0) ? "Env_Act1_Flower" : "Env_Act1_Bush";
-                    var pf = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Optimized/Environment/" + key + ".prefab");
-                    if (pf != null)
-                    {
-                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
-                        inst.name = $"HerbProp_{i}";
-                        inst.transform.SetParent(parent, false);
-                        inst.transform.position = pos;
-                        inst.transform.localScale = Vector3.one * (i % 2 == 0 ? 1.25f : 0.62f);
-                        StripShadowsRecursive(inst);
-                    }
-                }
-
-                var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                q.name = $"CodexChallengeProp_{i}";
-                UnityEngine.Object.DestroyImmediate(q.GetComponent<Collider>());
-                q.transform.SetParent(parent, false);
-                q.transform.position = pos + new Vector3(0f, 1.35f, 0f);
-                q.transform.rotation = Quaternion.Euler(46f, 0f, 0f);
-                q.transform.localScale = new Vector3(2.4f, 2.4f, 1f);
-                var qmr = q.GetComponent<MeshRenderer>();
-                qmr.sharedMaterial = codexPropMat;
-                qmr.shadowCastingMode = ShadowCastingMode.Off;
-                qmr.receiveShadows = false;
-                q.SetActive(hasCodexPropTex);
-                codexPropRenderers.Add(qmr);
-            }
-
-            string mtnKey = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? "Env_Act1_Mountain"
-                : theme == MeadowEnvironmentController.WorldThemePreset.SecretOreCavern ? "Env_Act2_Mountain" : "Env_Act3_Mountain";
-            var mtnPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Optimized/Environment/" + mtnKey + ".prefab");
-            if (mtnPrefab != null)
-            {
-                Vector3[] spots = { new Vector3(-9.5f, -0.2f, 14.0f), new Vector3(0f, -0.2f, 15.6f), new Vector3(9.5f, -0.2f, 13.5f) };
-                for (int m = 0; m < spots.Length; m++)
-                {
-                    var mtn = (GameObject)PrefabUtility.InstantiatePrefab(mtnPrefab);
-                    mtn.name = $"{mtnKey}_Ch_{m}";
-                    mtn.transform.SetParent(parent, false);
-                    mtn.transform.position = spots[m];
-                    mtn.transform.rotation = Quaternion.Euler(0f, m * 50f - 20f, 0f);
-                    mtn.transform.localScale = new Vector3(0.048f, 0.042f, 0.048f);
-                    StripShadowsRecursive(mtn);
-                }
-            }
+            LowPolyWorldMapBuilder.BuildChallengeArenaProps(
+                parent, theme, plazaMat, rimMat, art.swordAccentMat, art.oreAccentMat, bank, codexPropRenderers);
         }
 
         private static void BuildHolotnaPerimeterEnvironment(
@@ -2227,12 +2158,8 @@ namespace KhiVanChiTu.Remake.Editor
             out GameObject[] stageVariantRoots,
             out Renderer[] lanternGlowRenderers)
         {
-            string envRoot = PrefabsRoot + "/Optimized/Environment/";
             var bank = AssetDatabase.LoadAssetAtPath<RemakeStylizedVfxBankSO>(ResourcesRoot + "/VFX/RemakeStylizedVfxBank.asset")
                        ?? StylizedVfxMeshBuilder.BuildOrUpdateVfxBank();
-
-            var lanternList = new List<Renderer>(4);
-            var variantList = new List<GameObject>(3);
 
             // ── 1. Central Ancient Stone Dao Plaza (r=4.6m) + 4 Mossy Stone Pathways (N/S/E/W) ──
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
@@ -2266,320 +2193,10 @@ namespace KhiVanChiTu.Remake.Editor
                 m.SetFloat("_Smoothness", 0.4f);
             });
 
-            var plazaRoot = new GameObject("AncientDaoPlaza");
-            plazaRoot.transform.SetParent(parent, false);
-
-            var plazaDisc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            plazaDisc.name = "DaoPlazaFloor";
-            UnityEngine.Object.DestroyImmediate(plazaDisc.GetComponent<Collider>());
-            plazaDisc.transform.SetParent(plazaRoot.transform, false);
-            plazaDisc.transform.position = new Vector3(0f, 0.008f, 0f);
-            plazaDisc.transform.localScale = new Vector3(9.2f, 0.012f, 9.2f);
-            plazaDisc.GetComponent<MeshRenderer>().sharedMaterial = plazaMat;
-            StripShadowsRecursive(plazaDisc);
-
-            var plazaRim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            plazaRim.name = "DaoPlazaJadeRim";
-            UnityEngine.Object.DestroyImmediate(plazaRim.GetComponent<Collider>());
-            plazaRim.transform.SetParent(plazaRoot.transform, false);
-            plazaRim.transform.position = new Vector3(0f, 0.004f, 0f);
-            plazaRim.transform.localScale = new Vector3(9.85f, 0.010f, 9.85f);
-            plazaRim.GetComponent<MeshRenderer>().sharedMaterial = rimMat;
-            StripShadowsRecursive(plazaRim);
-
-            // 4 Cardinal Stone Pathways extending out to r = 13.8m so player feels clear spatial motion
-            Vector3[] pathDirs = { Vector3.forward, Vector3.back, Vector3.right, Vector3.left };
-            for (int d = 0; d < pathDirs.Length; d++)
-            {
-                for (int step = 0; step < 5; step++)
-                {
-                    float dist = 5.45f + step * 1.85f;
-                    var slab = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    slab.name = $"StonePath_{d}_{step}";
-                    UnityEngine.Object.DestroyImmediate(slab.GetComponent<Collider>());
-                    slab.transform.SetParent(plazaRoot.transform, false);
-                    float jitter = ((step % 2 == 0) ? 0.14f : -0.14f);
-                    Vector3 perp = new Vector3(-pathDirs[d].z, 0f, pathDirs[d].x);
-                    slab.transform.position = pathDirs[d] * dist + perp * jitter + Vector3.up * 0.012f;
-                    slab.transform.rotation = Quaternion.Euler(0f, (d >= 2 ? 90f : 0f) + (step - 2) * 3.5f, 0f);
-                    slab.transform.localScale = new Vector3(1.65f - step * 0.06f, 0.024f, 1.35f);
-                    slab.GetComponent<MeshRenderer>().sharedMaterial = (step % 2 == 0) ? plazaMat : rimMat;
-                    StripShadowsRecursive(slab);
-                }
-            }
-
-            // ── 2. Northern Crystal Spirit Stream (z=15.4m) + Bridge01.prefab ──
-            if (bank != null && bank.matStreamWater != null)
-            {
-                var stream = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                stream.name = "NorthernSpiritStream";
-                UnityEngine.Object.DestroyImmediate(stream.GetComponent<Collider>());
-                stream.transform.SetParent(parent, false);
-                stream.transform.position = new Vector3(0f, 0.03f, 15.6f);
-                stream.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-                stream.transform.localScale = new Vector3(44f, 3.4f, 1f);
-                var smr = stream.GetComponent<MeshRenderer>();
-                smr.sharedMaterial = bank.matStreamWater;
-                smr.shadowCastingMode = ShadowCastingMode.Off;
-                smr.receiveShadows = false;
-            }
-
-            var bridgePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Holotna/Mountain/Prefabs/Bridge01.prefab");
-            if (bridgePrefab != null)
-            {
-                var bridge = (GameObject)PrefabUtility.InstantiatePrefab(bridgePrefab);
-                bridge.name = "NorthernJadeBridge";
-                bridge.transform.SetParent(parent, false);
-                bridge.transform.position = new Vector3(0f, 0.05f, 15.5f);
-                bridge.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
-                bridge.transform.localScale = Vector3.one;
-                foreach (var c in bridge.GetComponentsInChildren<Collider>(true))
-                    UnityEngine.Object.DestroyImmediate(c);
-                // Auto-normalize bridge bounds to exact 5.6m span across the 3.4m stream (handles cm-scale FBX cleanly!)
-                Bounds brBounds = new Bounds(bridge.transform.position, Vector3.zero);
-                bool hasBr = false;
-                foreach (var mr in bridge.GetComponentsInChildren<MeshRenderer>(true))
-                {
-                    if (!hasBr) { brBounds = mr.bounds; hasBr = true; }
-                    else brBounds.Encapsulate(mr.bounds);
-                }
-                float maxSpan = hasBr ? Mathf.Max(brBounds.size.x, brBounds.size.y, brBounds.size.z) : 5.6f;
-                float normScale = maxSpan > 0.05f ? (5.6f / maxSpan) : 1f;
-                bridge.transform.localScale = Vector3.one * normScale;
-                StripShadowsRecursive(bridge);
-            }
-
-            // ── 3. 4 Glowing Jade Stone Lantern Pillars at (±9.2, 0, ±9.2) ──
-            Vector3[] lanternSpots =
-            {
-                new Vector3(-9.2f, 0f, 9.2f),
-                new Vector3(9.2f, 0f, 9.2f),
-                new Vector3(-9.2f, 0f, -9.2f),
-                new Vector3(9.2f, 0f, -9.2f)
-            };
-            for (int l = 0; l < lanternSpots.Length; l++)
-            {
-                var pillar = new GameObject($"JadeLanternPillar_{l}");
-                pillar.transform.SetParent(parent, false);
-                pillar.transform.position = lanternSpots[l];
-
-                var ped = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                ped.name = "Base";
-                UnityEngine.Object.DestroyImmediate(ped.GetComponent<Collider>());
-                ped.transform.SetParent(pillar.transform, false);
-                ped.transform.localPosition = new Vector3(0f, 0.25f, 0f);
-                ped.transform.localScale = new Vector3(0.88f, 0.25f, 0.88f);
-                ped.GetComponent<MeshRenderer>().sharedMaterial = plazaMat;
-                StripShadowsRecursive(ped);
-
-                var shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                shaft.name = "Shaft";
-                UnityEngine.Object.DestroyImmediate(shaft.GetComponent<Collider>());
-                shaft.transform.SetParent(pillar.transform, false);
-                shaft.transform.localPosition = new Vector3(0f, 1.05f, 0f);
-                shaft.transform.localScale = new Vector3(0.42f, 0.65f, 0.42f);
-                shaft.GetComponent<MeshRenderer>().sharedMaterial = rimMat;
-                StripShadowsRecursive(shaft);
-
-                var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                core.name = "LanternCore";
-                UnityEngine.Object.DestroyImmediate(core.GetComponent<Collider>());
-                core.transform.SetParent(pillar.transform, false);
-                core.transform.localPosition = new Vector3(0f, 1.92f, 0f);
-                core.transform.localScale = new Vector3(0.48f, 0.56f, 0.48f);
-                var coreMr = core.GetComponent<MeshRenderer>();
-                coreMr.sharedMaterial = lanternGlowMat;
-                coreMr.shadowCastingMode = ShadowCastingMode.Off;
-                coreMr.receiveShadows = false;
-                lanternList.Add(coreMr);
-
-                var cap = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                cap.name = "RoofCap";
-                UnityEngine.Object.DestroyImmediate(cap.GetComponent<Collider>());
-                cap.transform.SetParent(pillar.transform, false);
-                cap.transform.localPosition = new Vector3(0f, 2.34f, 0f);
-                cap.transform.localScale = new Vector3(0.92f, 0.12f, 0.92f);
-                cap.GetComponent<MeshRenderer>().sharedMaterial = rimMat;
-                StripShadowsRecursive(cap);
-            }
-
-            // ── 4. Outer Scenic Ring (r = 15.8m..23.5m) keeping 14m combat arena completely walkable! ──
-            string[] ringKeys = actIndex == 1
-                ? new[] { "Env_Act2_Rock", "Env_Act2_Pebble", "Env_Act2_DryBush" }
-                : actIndex == 2
-                    ? new[] { "Env_Act3_JadeCrystal", "Env_Act3_SnowPine", "Env_Act3_Flower" }
-                    : new[] { "Env_Act1_Tree", "Env_Act1_Bush", "Env_Act1_Rock", "Env_Act1_Flower" };
-
-            for (int i = 0; i < 18; i++)
-            {
-                float deg = i * 20f + 10f;
-                // Keep a clean sightline gap in front of camera (south) & northern bridge
-                if ((deg > 250f && deg < 290f) || (deg > 78f && deg < 102f)) continue;
-                float rad = deg * Mathf.Deg2Rad;
-                float radius = 16.0f + (i % 3) * 2.1f;
-                Vector3 pos = new Vector3(Mathf.Cos(rad) * radius, 0f, Mathf.Sin(rad) * radius);
-
-                string key = ringKeys[i % ringKeys.Length];
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(envRoot + key + ".prefab");
-                if (prefab != null)
-                {
-                    var prop = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
-                    prop.name = $"{key}_Outer_{i}";
-                    prop.transform.SetParent(parent, false);
-                    prop.transform.position = pos;
-                    prop.transform.rotation = Quaternion.Euler(0f, i * 47f, 0f);
-                    float s = key.Contains("Tree") || key.Contains("Pine") ? 0.85f + (i % 2) * 0.18f
-                        : key.Contains("Crystal") ? 0.42f + (i % 3) * 0.08f
-                        : key.Contains("Rock") ? 0.52f + (i % 3) * 0.12f
-                        : key.Contains("Bush") ? 0.78f + (i % 2) * 0.18f
-                        : key.Contains("Pebble") ? 0.75f + (i % 2) * 0.16f
-                        : 1.25f + (i % 2) * 0.25f;
-                    prop.transform.localScale = Vector3.one * s;
-                    StripShadowsRecursive(prop);
-                }
-            }
-
-            // ── 5. 36 GPU-Instanced Wind-Swaying 3D Grass & Flower Clusters (r = 5.8m..14.4m) ──
-            string[] grassPrefabs = actIndex == 1
-                ? new[] { "Assets/Holotna/Mountain/Prefabs/Pebbles01.prefab", "Assets/Holotna/Mountain/Prefabs/Bush01.prefab" }
-                : new[]
-                {
-                    "Assets/Holotna/Mountain/Prefabs/Grass01A.prefab",
-                    "Assets/Holotna/Mountain/Prefabs/Grass01B.prefab",
-                    "Assets/Holotna/Mountain/Prefabs/Grass01C.prefab",
-                    "Assets/Holotna/Mountain/Prefabs/Flowers01A.prefab",
-                    "Assets/Holotna/Mountain/Prefabs/Flowers01B.prefab"
-                };
-
-            var foliageRoot = new GameObject("WindFoliageClusters");
-            foliageRoot.transform.SetParent(parent, false);
-            for (int f = 0; f < 36; f++)
-            {
-                float deg = f * 10f + (f % 3) * 3.7f;
-                // Keep cardinal paths & center Dao Plaza clear
-                float mod90 = Mathf.Abs(((deg + 45f) % 90f) - 45f);
-                if (mod90 < 10f) deg += 12f;
-                float rad = deg * Mathf.Deg2Rad;
-                float r = 6.0f + ((f * 23) % 10) * 0.85f;
-                Vector3 fp = new Vector3(Mathf.Cos(rad) * r, 0f, Mathf.Sin(rad) * r);
-
-                string pfPath = grassPrefabs[f % grassPrefabs.Length];
-                var pf = AssetDatabase.LoadAssetAtPath<GameObject>(pfPath);
-                if (pf == null) continue;
-                var inst = (GameObject)PrefabUtility.InstantiatePrefab(pf);
-                inst.name = $"WindFoliage_{f}";
-                inst.transform.SetParent(foliageRoot.transform, false);
-                inst.transform.position = fp;
-                inst.transform.rotation = Quaternion.Euler(0f, f * 39f, 0f);
-                float targetHeight = pfPath.Contains("Flower") ? (0.52f + (f % 3) * 0.10f)
-                         : pfPath.Contains("Bush") ? 0.85f
-                         : pfPath.Contains("Pebble") ? 0.35f
-                         : (0.62f + (f % 3) * 0.12f);
-                inst.transform.localScale = Vector3.one;
-                Bounds fb = new Bounds(inst.transform.position, Vector3.zero);
-                bool hasFb = false;
-                foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
-                {
-                    if (!hasFb) { fb = mr.bounds; hasFb = true; }
-                    else fb.Encapsulate(mr.bounds);
-                }
-                float fMax = hasFb ? Mathf.Max(fb.size.y, fb.size.x * 0.65f, fb.size.z * 0.65f) : targetHeight;
-                float fNorm = fMax > 0.02f ? Mathf.Clamp(targetHeight / fMax, 0.005f, 3.0f) : 1f;
-                inst.transform.localScale = Vector3.one * fNorm;
-                foreach (var c in inst.GetComponentsInChildren<Collider>(true))
-                    UnityEngine.Object.DestroyImmediate(c);
-                // Apply wind-swaying URP shader to grass/flowers on Act 1 & 3 (non-static so GPU instancing + vertex sway works!)
-                if (actIndex != 1 && bank != null && bank.matWindFoliage != null && (pfPath.Contains("Grass") || pfPath.Contains("Flower")))
-                {
-                    foreach (var rdr in inst.GetComponentsInChildren<MeshRenderer>(true))
-                    {
-                        rdr.sharedMaterial = bank.matWindFoliage;
-                        rdr.shadowCastingMode = ShadowCastingMode.Off;
-                        rdr.receiveShadows = false;
-                    }
-                }
-                else
-                {
-                    StripShadowsRecursive(inst);
-                }
-            }
-
-            // ── 6. 3 Rotating Stage Layout Variants (X-1..X-10 landmark variety!) ──
-            for (int v = 0; v < 3; v++)
-            {
-                var vRoot = new GameObject($"StageVariant_{v}");
-                vRoot.transform.SetParent(parent, false);
-                vRoot.SetActive(v == 0);
-                for (int k = 0; k < 4; k++)
-                {
-                    float deg = 45f + k * 90f + v * 15f;
-                    float rad = deg * Mathf.Deg2Rad;
-                    float dist = 12.2f + (v * 0.6f);
-                    Vector3 vp = new Vector3(Mathf.Cos(rad) * dist, 0f, Mathf.Sin(rad) * dist);
-
-                    if (v == 0)
-                    {
-                        // Variant 0: Ancient Carved Dao Steles
-                        var stele = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        stele.name = $"DaoStele_{k}";
-                        UnityEngine.Object.DestroyImmediate(stele.GetComponent<Collider>());
-                        stele.transform.SetParent(vRoot.transform, false);
-                        stele.transform.position = vp + Vector3.up * 0.95f;
-                        stele.transform.rotation = Quaternion.Euler(0f, -deg + 90f, 0f);
-                        stele.transform.localScale = new Vector3(0.68f, 1.90f, 0.24f);
-                        stele.GetComponent<MeshRenderer>().sharedMaterial = plazaMat;
-                        StripShadowsRecursive(stele);
-                    }
-                    else if (v == 1)
-                    {
-                        // Variant 1: Ancient Embedded Spirit Swords
-                        var sword = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        sword.name = $"EmbeddedSword_{k}";
-                        UnityEngine.Object.DestroyImmediate(sword.GetComponent<Collider>());
-                        sword.transform.SetParent(vRoot.transform, false);
-                        sword.transform.position = vp + Vector3.up * 1.15f;
-                        sword.transform.rotation = Quaternion.Euler(14f, k * 85f, -10f);
-                        sword.transform.localScale = new Vector3(0.22f, 2.4f, 0.07f);
-                        sword.GetComponent<MeshRenderer>().sharedMaterial = art.swordAccentMat;
-                        StripShadowsRecursive(sword);
-                    }
-                    else
-                    {
-                        // Variant 2: Jade Spirit Crystal Pillars
-                        var crystal = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        crystal.name = $"SpiritCrystal_{k}";
-                        UnityEngine.Object.DestroyImmediate(crystal.GetComponent<Collider>());
-                        crystal.transform.SetParent(vRoot.transform, false);
-                        crystal.transform.position = vp + Vector3.up * 0.90f;
-                        crystal.transform.rotation = Quaternion.Euler(16f, k * 70f + 20f, 14f);
-                        crystal.transform.localScale = new Vector3(0.58f, 1.85f, 0.58f);
-                        crystal.GetComponent<MeshRenderer>().sharedMaterial = (actIndex == 1 ? art.desertRockMat : art.oreAccentMat);
-                        StripShadowsRecursive(crystal);
-                    }
-                }
-                variantList.Add(vRoot);
-            }
-
-            // ── 7. Distant Mountain Backdrop along Northern Horizon (behind stream & bridge) ──
-            string mtnKey = actIndex == 1 ? "Env_Act2_Mountain" : actIndex == 2 ? "Env_Act3_Mountain" : "Env_Act1_Mountain";
-            var mtnPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(envRoot + mtnKey + ".prefab");
-            if (mtnPrefab != null)
-            {
-                Vector3[] mtnSpots = { new Vector3(-16.5f, -0.3f, 23.5f), new Vector3(0f, -0.3f, 25.8f), new Vector3(16.5f, -0.3f, 23.0f) };
-                for (int m = 0; m < mtnSpots.Length; m++)
-                {
-                    var mtn = (GameObject)PrefabUtility.InstantiatePrefab(mtnPrefab);
-                    mtn.name = $"{mtnKey}_{m}";
-                    mtn.transform.SetParent(parent, false);
-                    mtn.transform.position = mtnSpots[m];
-                    mtn.transform.rotation = Quaternion.Euler(0f, m * 55f - 25f, 0f);
-                    mtn.transform.localScale = new Vector3(0.068f, 0.056f, 0.068f);
-                    StripShadowsRecursive(mtn);
-                }
-            }
-
-            stageVariantRoots = variantList.ToArray();
-            lanternGlowRenderers = lanternList.ToArray();
+            LowPolyWorldMapBuilder.BuildActWorldEnvironment(
+                parent, actIndex, plazaMat, rimMat, lanternGlowMat,
+                art.swordAccentMat, art.desertRockMat, art.oreAccentMat,
+                bank, out stageVariantRoots, out lanternGlowRenderers);
         }
 
         private static void StripShadowsRecursive(GameObject root)

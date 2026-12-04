@@ -779,6 +779,7 @@ namespace KhiVanChiTu.Remake
             {
                 double unitHp = Math.Max(10, Math.Round(stage.enemyHp * 0.55 * hpScale));
                 double unitDmg = Math.Max(2, Math.Round(stage.enemyDamage));
+                var pacing = RemakeHordeManager.ResolveCampaignPacing(stage, includeElite || !stage.isBossStage);
                 _hordeManager.ConfigureWave(
                     pool,
                     count,
@@ -786,10 +787,11 @@ namespace KhiVanChiTu.Remake
                     unitDmg,
                     true,
                     stage,
-                    includeElite || !stage.isBossStage,
+                    pacing.allowElites,
                     OnHordeWaveCleared,
-                    RemakeHordeManager.DefaultMaxConcurrentAlive,
-                    infiniteTimedMode: !stage.isBossStage);
+                    pacing.maxConcurrent,
+                    infiniteTimedMode: !stage.isBossStage,
+                    pacingOverride: pacing);
                 return;
             }
             float baseAngle = UnityEngine.Random.Range(0f, 360f);
@@ -815,6 +817,14 @@ namespace KhiVanChiTu.Remake
 
             if (_hordeManager != null && hordeCount > 0)
             {
+                RemakeHordeManager.HordePacingProfile pacing;
+                if (engine != null && engine.ActiveArenaMode == RemakeArenaMode.DemonTower)
+                    pacing = RemakeHordeManager.ResolveDemonTowerPacing(engine.ActiveChallengeFloor, includeElite);
+                else if (engine != null && engine.ActiveArenaMode == RemakeArenaMode.SecretRealm)
+                    pacing = RemakeHordeManager.ResolveSecretRealmPacing(engine.ActiveSecretRealmTier, includeElite);
+                else
+                    pacing = RemakeHordeManager.HordePacingProfile.DefaultLateGame(includeElite);
+
                 _hordeManager.ConfigureWave(
                     pool,
                     hordeCount,
@@ -822,9 +832,11 @@ namespace KhiVanChiTu.Remake
                     Math.Max(2, Math.Round(baseDmg * 0.60)),
                     false,
                     null,
-                    includeElite,
+                    pacing.allowElites,
                     OnHordeWaveCleared,
-                    RemakeHordeManager.DefaultMaxConcurrentAlive);
+                    pacing.maxConcurrent,
+                    infiniteTimedMode: false,
+                    pacingOverride: pacing);
             }
             if (needSingleGuardActor && pool != null && pool.Length > 0 && pool[0] != null)
             {

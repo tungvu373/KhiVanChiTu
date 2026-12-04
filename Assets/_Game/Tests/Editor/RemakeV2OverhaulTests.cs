@@ -2316,5 +2316,68 @@ namespace KhiVanChiTu.Remake.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void V6_EarlyGameHordePacing_ProgressiveDensity_EliteGates_And_AttackRateCap()
+        {
+            // 1. Progressive Campaign pacing: gentle 1-1..1-3 -> mild Elite/Surge 1-4..1-9 -> full 48-68 in Act 2+
+            var s1_1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 1);
+            var s1_2 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 2);
+            var s1_3 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 3);
+            var s1_4 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 4);
+            var s1_5 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 5);
+            var b1_10 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 10);
+            var s2_1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 1, 1);
+            var s3_1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 2, 1);
+
+            var p1_1 = RemakeHordeManager.ResolveCampaignPacing(s1_1, true);
+            var p1_3 = RemakeHordeManager.ResolveCampaignPacing(s1_3, true);
+            var p1_4 = RemakeHordeManager.ResolveCampaignPacing(s1_4, true);
+            var p1_5 = RemakeHordeManager.ResolveCampaignPacing(s1_5, true);
+            var pb1_10 = RemakeHordeManager.ResolveCampaignPacing(b1_10, true);
+            var p2_1 = RemakeHordeManager.ResolveCampaignPacing(s2_1, true);
+            var p3_1 = RemakeHordeManager.ResolveCampaignPacing(s3_1, true);
+
+            Assert.That(p1_1.initialConcurrent, Is.EqualTo(6));
+            Assert.That(p1_1.maxConcurrent, Is.EqualTo(16));
+            Assert.IsFalse(p1_1.allowElites, "Stage 1-1 must not spawn Elites");
+            Assert.IsFalse(p1_1.allowHordeSurge, "Stage 1-1 must not trigger Horde Surge");
+            Assert.IsFalse(p1_3.allowElites, "Stage 1-3 must still keep Elites locked");
+            Assert.IsFalse(p1_3.allowHordeSurge, "Stage 1-3 must still keep Horde Surge locked");
+
+            Assert.IsTrue(p1_4.allowElites, "Stage 1-4 introduces mild Elite");
+            Assert.IsFalse(p1_4.allowStoneArmorAffix, "StoneArmor must stay locked until Truc Co / Act 2");
+            Assert.IsFalse(p1_4.allowHordeSurge, "Horde Surge unlocks at 1-5");
+
+            Assert.IsTrue(p1_5.allowHordeSurge, "Stage 1-5 unlocks mild Horde Surge");
+            Assert.Less(p1_5.surgeSpeedMult, p2_1.surgeSpeedMult, "Act 1 surge must be gentler than Act 2+");
+            Assert.IsFalse(p1_5.allowStoneArmorAffix, "StoneArmor must remain locked throughout Act 1");
+
+            Assert.That(pb1_10.maxConcurrent, Is.LessThanOrEqualTo(32), "Boss 1-10 vanguard cap must be gentler than Act 2+");
+            Assert.That(p2_1.maxConcurrent, Is.GreaterThanOrEqualTo(48));
+            Assert.IsTrue(p2_1.allowStoneArmorAffix, "Act 2+ unlocks StoneArmor Elites");
+            Assert.That(p3_1.maxConcurrent, Is.EqualTo(RemakeHordeManager.DefaultMaxConcurrentAlive));
+
+            // 2. Tower & Secret Realm low tiers scale smoothly instead of jumping straight to 68
+            var towerF1 = RemakeHordeManager.ResolveDemonTowerPacing(1, false);
+            var towerF20 = RemakeHordeManager.ResolveDemonTowerPacing(20, true);
+            var srT1 = RemakeHordeManager.ResolveSecretRealmPacing(1, true);
+            Assert.That(towerF1.maxConcurrent, Is.LessThanOrEqualTo(28));
+            Assert.IsFalse(towerF1.allowStoneArmorAffix);
+            Assert.That(towerF20.maxConcurrent, Is.EqualTo(RemakeHordeManager.DefaultMaxConcurrentAlive));
+            Assert.That(srT1.maxConcurrent, Is.LessThanOrEqualTo(30));
+
+            // 3. Soft onboarding damage curve (2 -> 3 -> 4 -> 5 -> >=6) & Auto-combat survival math at 1-1
+            Assert.That(s1_1.enemyDamage, Is.EqualTo(2.0));
+            Assert.That(s1_2.enemyDamage, Is.EqualTo(3.0));
+            Assert.That(s1_3.enemyDamage, Is.EqualTo(4.0));
+            Assert.That(s1_4.enemyDamage, Is.EqualTo(5.0));
+            Assert.GreaterOrEqual(s1_5.enemyDamage, 6.0);
+
+            double starterHp = 220.0 + 28.0; // Luyen Khi T1 (248 HP)
+            double starterRegenPerSec = starterHp * 0.025; // 6.2 HP/s
+            double maxIncomingDps1_1 = RemakeHordeManager.MaxHordeAttacksPerSecond * s1_1.enemyDamage; // 3 * 2 = 6.0 HP/s
+            Assert.GreaterOrEqual(starterRegenPerSec, maxIncomingDps1_1, "Starter Luyen Khi T1 base regen must sustain max 3 hits/sec at Stage 1-1");
+        }
     }
 }

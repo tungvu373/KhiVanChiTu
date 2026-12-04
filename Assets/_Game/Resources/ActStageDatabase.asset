@@ -24,7 +24,7 @@ MonoBehaviour:
     requiredSubStage: 1
     recommendedPower: 64
     enemyHp: 32
-    enemyDamage: 6
+    enemyDamage: 2
     tuViPerKill: 11
     linhThachPerKill: 9
     swordDropRate: 0.004
@@ -47,7 +47,7 @@ MonoBehaviour:
     requiredSubStage: 1
     recommendedPower: 64
     enemyHp: 32
-    enemyDamage: 6
+    enemyDamage: 3
     tuViPerKill: 12
     linhThachPerKill: 10
     swordDropRate: 0.004
@@ -70,7 +70,7 @@ MonoBehaviour:
     requiredSubStage: 1
     recommendedPower: 64
     enemyHp: 32
-    enemyDamage: 6
+    enemyDamage: 4
     tuViPerKill: 13
     linhThachPerKill: 11
     swordDropRate: 0.004
@@ -93,7 +93,7 @@ MonoBehaviour:
     requiredSubStage: 2
     recommendedPower: 75
     enemyHp: 32
-    enemyDamage: 6
+    enemyDamage: 5
     tuViPerKill: 13
     linhThachPerKill: 11
     swordDropRate: 0.004
