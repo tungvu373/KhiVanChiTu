@@ -521,8 +521,12 @@ local function rpc_post_world_chat(context, payload)
 end
 
 local function rpc_get_world_chat(context, payload)
-    local data = read_storage(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID) or { items = {} }
-    return nk.json_encode({ ok = true, items = data.items or {} })
+    local data = read_storage(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID)
+    local items = data and data.items or nil
+    if type(items) ~= "table" or #items == 0 then
+        return '{"ok":true,"items":[]}'
+    end
+    return nk.json_encode({ ok = true, items = items })
 end
 
 local function dm_key(uid1, uid2)
@@ -574,15 +578,19 @@ end
 
 local function rpc_get_dm(context, payload)
     if not context.user_id or context.user_id == "" then
-        return nk.json_encode({ ok = false, error = "unauthorized", items = {} })
+        return '{"ok":false,"error":"unauthorized","items":[]}'
     end
     local ok, req = pcall(nk.json_decode, payload or "{}")
     if not ok or type(req) ~= "table" or not req.targetUserId or req.targetUserId == "" then
-        return nk.json_encode({ ok = false, items = {} })
+        return '{"ok":false,"items":[]}'
     end
     local key = dm_key(context.user_id, req.targetUserId)
-    local data = read_storage(COLLECTION_SOCIAL, key, SYSTEM_USER_ID) or { items = {} }
-    return nk.json_encode({ ok = true, items = data.items or {} })
+    local data = read_storage(COLLECTION_SOCIAL, key, SYSTEM_USER_ID)
+    local items = data and data.items or nil
+    if type(items) ~= "table" or #items == 0 then
+        return '{"ok":true,"items":[]}'
+    end
+    return nk.json_encode({ ok = true, items = items })
 end
 
 local function rpc_assist_hophap(context, payload)

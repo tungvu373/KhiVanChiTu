@@ -119,6 +119,13 @@ const isAllowedWsOrigin = req => {
   return false;
 };
 const proxy = proxyFactory.createProxyServer({ target: backend, ws: true, changeOrigin: true, xfwd: true });
+proxy.on('proxyRes', (proxyRes, req) => {
+  const origin = req.headers.origin;
+  if (origin && !proxyRes.headers['access-control-allow-origin']) {
+    proxyRes.headers['access-control-allow-origin'] = origin;
+    proxyRes.headers['vary'] = proxyRes.headers['vary'] ? `${proxyRes.headers['vary']}, Origin` : 'Origin';
+  }
+});
 proxy.on('error', (_error, _req, endpoint) => {
   if (endpoint instanceof http.ServerResponse) {
     send(endpoint, 502, 'text/plain; charset=utf-8', 'Nakama chưa sẵn sàng.');

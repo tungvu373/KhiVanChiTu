@@ -31,7 +31,7 @@ namespace KhiVanChiTu.Remake.Editor
             CodexArtImportPostprocessor.RebuildArtRegistry();
 
             var audioBank = CreateOrUpdateAudioBank();
-            var fontAsset = CreateOrUpdateVietnameseFontAsset();
+            var fontAsset = CreateOrUpdateVietnameseFontAsset(forceRebuild: false);
             var theme = CreateOrUpdateThemeStyleSheet();
             var panelSettings = CreateOrUpdatePanelSettings(fontAsset, theme);
 
@@ -53,6 +53,8 @@ namespace KhiVanChiTu.Remake.Editor
             var act2Monsters = CreateAct2Monsters(act1Monsters);
             var act3Monsters = CreateAct3Monsters(act1Monsters);
             var stageDb = CreateActStageDatabase(act1Monsters, act2Monsters, act3Monsters);
+            HordeAnimationBakerTool.FixAllMonsterAnimationsAndBakeHorde();
+            GuiPartsBakeTool.BakeAllGuiParts();
 
             // Flush all newly created ScriptableObjects/Materials/Font/PanelSettings to disk BEFORE NewScene serializes scene references!
             AssetDatabase.SaveAssets();
@@ -430,9 +432,9 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBeVietnamSemiBold,
                 semiBoldPath,
                 "RemakeFont_UiSemiBoldSDF",
-                samplingPointSize: 64,
+                samplingPointSize: 56,
                 atlasPadding: 6,
-                atlasSize: 1024,
+                atlasSize: 2048,
                 normalStyle: 0f,
                 boldStyle: 0.15f,
                 boldSpacing: 0f,
@@ -443,48 +445,48 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathCormorantBold,
                 cormorantPath,
                 "RemakeFont_CormorantBoldSDF",
-                samplingPointSize: 72,
-                atlasPadding: 7,
-                atlasSize: 1024,
+                samplingPointSize: 48,
+                atlasPadding: 5,
+                atlasSize: 2048,
                 normalStyle: 0.10f,
                 boldStyle: 0.18f,
                 boldSpacing: 0f,
-                fallback: fallbackFont,
+                fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
 
             CreateOrUpdateSingleSdfFontAsset(
                 FontPathCharmBold,
                 charmPath,
                 "RemakeFont_CharmBoldSDF",
-                samplingPointSize: 72,
-                atlasPadding: 7,
+                samplingPointSize: 48,
+                atlasPadding: 5,
                 atlasSize: 1024,
                 normalStyle: 0.04f,
                 boldStyle: 0.12f,
                 boldSpacing: 0f,
-                fallback: fallbackFont,
+                fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
 
             CreateOrUpdateSingleSdfFontAsset(
                 FontPathBabylonicaRegular,
                 babylonicaPath,
                 "RemakeFont_BabylonicaSDF",
-                samplingPointSize: 72,
-                atlasPadding: 7,
+                samplingPointSize: 48,
+                atlasPadding: 5,
                 atlasSize: 1024,
                 normalStyle: 0.44f,
                 boldStyle: 0.56f,
                 boldSpacing: 0f,
-                fallback: fallbackFont,
+                fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
 
             var baseUiFont = CreateOrUpdateSingleSdfFontAsset(
                 FontPathBeVietnamRegular,
                 baseUiPath,
                 "RemakeFontSDF",
-                samplingPointSize: 64,
+                samplingPointSize: 56,
                 atlasPadding: 6,
-                atlasSize: 1024,
+                atlasSize: 2048,
                 normalStyle: 0f,
                 boldStyle: 0.35f,
                 boldSpacing: 0f,
@@ -520,7 +522,8 @@ namespace KhiVanChiTu.Remake.Editor
                 throw new InvalidOperationException($"Source font not found at: {sourceFontPath}");
 
             var existing = AssetDatabase.LoadAssetAtPath<FontAsset>(assetPath);
-            bool sourceMatches = existing != null && existing.sourceFontFile == sourceFont;
+            bool sourceMatches = existing != null && existing.sourceFontFile == sourceFont &&
+                existing.atlasWidth == atlasSize && existing.atlasHeight == atlasSize;
             if (existing != null && sourceMatches && !forceRebuild)
             {
                 ConfigureFontAssetProperties(existing, normalStyle, boldStyle, boldSpacing, fallback);
@@ -528,7 +531,12 @@ namespace KhiVanChiTu.Remake.Editor
             }
 
             if (existing != null)
+            {
+                typeof(FontAsset)
+                    .GetMethod("UpdateFontAssetsInUpdateQueue", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                    ?.Invoke(null, null);
                 AssetDatabase.DeleteAsset(assetPath);
+            }
 
             FontAsset fontAsset = FontAsset.CreateFontAsset(
                 sourceFont,
@@ -2330,6 +2338,21 @@ namespace KhiVanChiTu.Remake.Editor
                     prop.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
+        }
+
+        [MenuItem("KhiVan/Remake/QA/Switch To Test Full Profile")]
+        public static void SwitchToTestFullProfileMenu()
+        {
+            SaveService.SeedOrSelectTestAllAccount(false);
+            Debug.Log("[RemakeQA] Switched active Editor profile to Test Full.");
+        }
+
+        [MenuItem("KhiVan/Remake/QA/Switch To Main Profile")]
+        public static void SwitchToMainProfileMenu()
+        {
+            SaveService.SetProfileOverride(null);
+            SaveService.SelectSlot(SaveService.FindFirstOccupiedSlotOrDefault());
+            Debug.Log("[RemakeQA] Switched active Editor profile to Main Save.");
         }
 
         private static void EnsureFolder(string path)

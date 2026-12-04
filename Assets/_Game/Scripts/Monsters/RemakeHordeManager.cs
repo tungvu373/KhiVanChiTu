@@ -318,6 +318,7 @@ namespace KhiVanChiTu.Remake
             public float attackRange;
             public float attackInterval;
             public float attackTimer;
+            public float attackAnimTimer;
             public float animPhase;
             public float flashTimer;
             public float deathTimer;
@@ -332,6 +333,8 @@ namespace KhiVanChiTu.Remake
         {
             public MonsterDefinitionSO def;
             public Mesh mesh;
+            public Mesh[] walkFrames;
+            public Mesh[] attackFrames;
             public Material material;
             public float normalizedScale;
             public float yGroundOffset;
@@ -339,6 +342,21 @@ namespace KhiVanChiTu.Remake
             public readonly Matrix4x4[] matrices = new Matrix4x4[MaxPoolCapacity];
             public readonly Vector4[] colors = new Vector4[MaxPoolCapacity];
             public int drawCount;
+
+            // Zero-GC per-frame instancing buckets (up to 6 walk + 4 attack = 10 frames)
+            public const int MaxBakedFrames = 10;
+            public readonly Matrix4x4[][] frameMatrices = CreateFrameMatrixBuckets();
+            public readonly int[] frameCounts = new int[MaxBakedFrames];
+
+            public bool HasBakedFrames => walkFrames != null && walkFrames.Length > 0 && walkFrames[0] != null;
+
+            private static Matrix4x4[][] CreateFrameMatrixBuckets()
+            {
+                var arr = new Matrix4x4[MaxBakedFrames][];
+                for (int i = 0; i < MaxBakedFrames; i++)
+                    arr[i] = new Matrix4x4[MaxPoolCapacity];
+                return arr;
+            }
         }
 
         private readonly HordeUnit[] _units = new HordeUnit[MaxPoolCapacity];
@@ -553,8 +571,20 @@ namespace KhiVanChiTu.Remake
                 };
             }
 
+            // Load pre-baked skeletal Walk & Attack frames if available (real limb/wing animation at 60 FPS GPU-instanced!)
+            HordeBakedAnimationAsset baked = def != null && def.prefab != null
+                ? Resources.Load<HordeBakedAnimationAsset>("HordeAnims/HordeAnim_" + def.prefab.name)
+                : null;
+            if (baked != null && baked.HasValidFrames)
+            {
+                batch.walkFrames = baked.walkFrames;
+                batch.attackFrames = baked.attackFrames;
+                foundMesh = baked.walkFrames[0];
+                rotFix = baked.meshRotFix;
+            }
+
             // Normalize exact world height (~1.18m-1.42m) so Mixamo/Blender 100x FBX meshes NEVER explode in size!
-            Bounds b = foundMesh.bounds;
+            Bounds b = (baked != null && baked.referenceBounds.size.sqrMagnitude > 0.001f) ? baked.referenceBounds : foundMesh.bounds;
             float maxAxis = Mathf.Max(0.01f, Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)));
             float targetSize = def != null ? Mathf.Clamp(1.22f * Mathf.Max(0.5f, def.visualScale), 0.95f, 1.85f) : 1.25f;
             batch.normalizedScale = targetSize / maxAxis;
@@ -835,11 +865,12 @@ namespace KhiVanChiTu.Remake
                     }
                     else
                     {
-                        u.animPhase += dt * 3.0f;
+                        u.animPhase += dt * 4.5f;
                         u.attackTimer -= dt * speedMult;
                         if (u.attackTimer <= 0f && _normalAttackCooldown <= 0f)
                         {
                             u.attackTimer = u.attackInterval;
+                            u.attackAnimTimer = 0.44f;
                             _normalAttackCooldown = 1f / MaxHordeAttacksPerSecond;
                             double surgeMult = _hordeSurgeActive ? Math.Max(1.0, _pacing.surgeDmgMult) : 1.0;
                             double dealt = u.damage * surgeMult * (berserkActive ? 1.45 : 1.0);
@@ -849,6 +880,8 @@ namespace KhiVanChiTu.Remake
                         }
                     }
                 }
+
+                if (u.attackAnimTimer > 0f) u.attackAnimTimer = Mathf.Max(0f, u.attackAnimTimer - dt);
 
                 // O(1) Staggered neighbor separation (checks 4 neighbors so 40 mobs form an organic swarming pack!)
                 Vector2 sep = Vector2.zero;
@@ -888,7 +921,12 @@ namespace KhiVanChiTu.Remake
             if (_batches == null || _batches.Length == 0) return;
 
             for (int b = 0; b < _batches.Length; b++)
-                if (_batches[b] != null) _batches[b].drawCount = 0;
+            {
+                if (_batches[b] == null) continue;
+                _batches[b].drawCount = 0;
+                for (int f = 0; f < SpeciesRenderBatch.MaxBakedFrames; f++)
+                    _batches[b].frameCounts[f] = 0;
+            }
 
             int shadowCount = 0;
             int eliteRingCount = 0;
@@ -917,8 +955,37 @@ namespace KhiVanChiTu.Remake
 
                 Quaternion rot = Quaternion.Euler(0f, u.yawDeg, 0f) * batch.meshRotFix;
                 Vector3 drawPos = new Vector3(u.pos.x, u.pos.y + yOffset, u.pos.z);
-                int idx = batch.drawCount++;
-                batch.matrices[idx] = Matrix4x4.TRS(drawPos, rot, Vector3.one * scale);
+                Matrix4x4 trs = Matrix4x4.TRS(drawPos, rot, Vector3.one * scale);
+
+                if (batch.HasBakedFrames)
+                {
+                    int wLen = Mathf.Min(6, batch.walkFrames.Length);
+                    int aLen = batch.attackFrames != null ? Mathf.Min(4, batch.attackFrames.Length) : 0;
+                    int bucket;
+                    if (u.attackAnimTimer > 0f && aLen > 0)
+                    {
+                        float atkNorm = 1f - Mathf.Clamp01(u.attackAnimTimer / 0.44f);
+                        bucket = wLen + Mathf.Clamp(Mathf.FloorToInt(atkNorm * aLen), 0, aLen - 1);
+                    }
+                    else
+                    {
+                        // Smooth walk/flap cycle advancing via animPhase (~1.4 full cycles/sec while chasing)
+                        float cycle = Mathf.Repeat(u.animPhase * 0.22f, 1f);
+                        bucket = Mathf.Clamp(Mathf.FloorToInt(cycle * wLen), 0, wLen - 1);
+                    }
+                    int fIdx = batch.frameCounts[bucket];
+                    if (fIdx < MaxPoolCapacity)
+                    {
+                        batch.frameMatrices[bucket][fIdx] = trs;
+                        batch.frameCounts[bucket] = fIdx + 1;
+                    }
+                    batch.drawCount++;
+                }
+                else
+                {
+                    int idx = batch.drawCount++;
+                    batch.matrices[idx] = trs;
+                }
 
                 if (u.alive && u.isElite && eliteRingCount < _eliteRingMatrices.Length)
                 {
@@ -938,14 +1005,34 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // 1 draw call for entire 68-mob pure-species horde, preserving full textured PBR/URP colors!
+            // GPU-Instanced draw: per animated skeletal frame bucket (6-10 draw calls max for 68 fully animated mobs!)
             for (int b = 0; b < _batches.Length; b++)
             {
                 var batch = _batches[b];
-                if (batch == null || batch.drawCount <= 0 || batch.mesh == null || batch.material == null) continue;
-                Graphics.DrawMeshInstanced(
-                    batch.mesh, 0, batch.material, batch.matrices, batch.drawCount,
-                    null, ShadowCastingMode.Off, false);
+                if (batch == null || batch.drawCount <= 0 || batch.material == null) continue;
+                if (batch.HasBakedFrames)
+                {
+                    int wLen = Mathf.Min(6, batch.walkFrames.Length);
+                    for (int f = 0; f < wLen; f++)
+                    {
+                        int c = batch.frameCounts[f];
+                        if (c > 0 && batch.walkFrames[f] != null)
+                            Graphics.DrawMeshInstanced(batch.walkFrames[f], 0, batch.material, batch.frameMatrices[f], c, null, ShadowCastingMode.Off, false);
+                    }
+                    int aLen = batch.attackFrames != null ? Mathf.Min(4, batch.attackFrames.Length) : 0;
+                    for (int f = 0; f < aLen; f++)
+                    {
+                        int c = batch.frameCounts[wLen + f];
+                        if (c > 0 && batch.attackFrames[f] != null)
+                            Graphics.DrawMeshInstanced(batch.attackFrames[f], 0, batch.material, batch.frameMatrices[wLen + f], c, null, ShadowCastingMode.Off, false);
+                    }
+                }
+                else if (batch.mesh != null)
+                {
+                    Graphics.DrawMeshInstanced(
+                        batch.mesh, 0, batch.material, batch.matrices, batch.drawCount,
+                        null, ShadowCastingMode.Off, false);
+                }
             }
 
             if (eliteRingCount > 0 && _shadowMesh != null && _eliteRingMat != null)
@@ -998,6 +1085,39 @@ namespace KhiVanChiTu.Remake
                 }
             }
             return bestIdx >= 0;
+        }
+
+        /// <summary>
+        /// Zero-GC threat-field accumulation for Smart Anti-Corner Auto-Orbit Kiting AI.
+        /// </summary>
+        public void AccumulateThreatField(
+            Vector3 origin,
+            float dangerRadius,
+            ref Vector3 repulsionSum,
+            ref int nearbyCount,
+            ref float nearestDistSq,
+            ref Vector3 nearestPos)
+        {
+            float dangerSq = dangerRadius * dangerRadius;
+            for (int i = 0; i < MaxPoolCapacity; i++)
+            {
+                if (!_units[i].alive) continue;
+                Vector3 diff = origin - _units[i].pos;
+                diff.y = 0f;
+                float d2 = diff.sqrMagnitude;
+                if (d2 < nearestDistSq)
+                {
+                    nearestDistSq = d2;
+                    nearestPos = _units[i].pos;
+                }
+                if (d2 <= dangerSq)
+                {
+                    nearbyCount++;
+                    float d = Mathf.Sqrt(Mathf.Max(0.0001f, d2));
+                    float weight = (_units[i].isElite ? 1.8f : 1.0f) / (d + 0.65f);
+                    repulsionSum += (diff / d) * weight;
+                }
+            }
         }
 
         public bool TryAcquireUnitForSword(int swordIndex, out int unitIdx, out Vector3 hitPoint)

@@ -98,7 +98,7 @@ namespace KhiVanChiTu.Remake
                 title = "Kiếm Tâm Thông Minh",
                 effectDesc = "+15% Công Kiếm & +2% Bạo Kích / cấp",
                 codexIconKey = "DaoVan/branch_sword", reusedIconKey = "RouteMerge",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 60, costGrowth = 1.50f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 960, costGrowth = 1.88f,
                 normalizedPos = new Vector2(0f, -108f)
             },
             new DaoVanNodeSpec
@@ -107,7 +107,7 @@ namespace KhiVanChiTu.Remake
                 title = "Kiếm Mang Sát Phạt",
                 effectDesc = "+18% Sát Thương Bạo Kích / cấp",
                 codexIconKey = "DaoVan/branch_sword", reusedIconKey = "Sword05",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 220, costGrowth = 1.58f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 3600, costGrowth = 1.96f,
                 normalizedPos = new Vector2(-82f, -206f)
             },
             new DaoVanNodeSpec
@@ -116,7 +116,7 @@ namespace KhiVanChiTu.Remake
                 title = "Phá Cương Kiếm Đạo",
                 effectDesc = "+6% Xuyên Giáp Quái & +8% Công Boss / cấp",
                 codexIconKey = "DaoVan/branch_sword", reusedIconKey = "Sword08",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 340, costGrowth = 1.62f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 5400, costGrowth = 2.02f,
                 normalizedPos = new Vector2(82f, -206f)
             },
             new DaoVanNodeSpec
@@ -135,16 +135,16 @@ namespace KhiVanChiTu.Remake
                 title = "Bá Thể Tổng Hợp (6 Chỉ Số Luyện Thể)",
                 effectDesc = "Gộp Khí Huyết · Cương Khí · Dũ Hợp · Kình Lực · Phệ Huyết · Định Tâm (+140 HP & +1.5% Hồi máu/cấp)",
                 codexIconKey = "DaoVan/branch_body", reusedIconKey = "BodyVitality",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 55, costGrowth = 1.48f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 880, costGrowth = 1.86f,
                 normalizedPos = new Vector2(118f, -36f)
             },
             new DaoVanNodeSpec
             {
                 id = "body_armor", parentId = "branch_body", branchName = "Cương Khí",
                 title = "Bất Hoại Kim Thân (Cương Khí · Định Tâm)",
-                effectDesc = "+3% Giảm Sát Thương & +2% Chống Thất Thủ / cấp",
+                effectDesc = "+3% Giảm Sát Thương Toàn Cục / cấp",
                 codexIconKey = "DaoVan/branch_body", reusedIconKey = "BodyGuard",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 200, costGrowth = 1.55f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 3200, costGrowth = 1.94f,
                 normalizedPos = new Vector2(226f, -92f)
             },
             new DaoVanNodeSpec
@@ -153,7 +153,7 @@ namespace KhiVanChiTu.Remake
                 title = "Thôn Linh Huyết Mạch (Dũ Hợp · Kình Lực · Phệ Huyết)",
                 effectDesc = "+0.8% Hút Máu & +10% Kình Lực Công Kiếm / cấp",
                 codexIconKey = "DaoVan/branch_body", reusedIconKey = "BodyDrain",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 260, costGrowth = 1.58f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 4200, costGrowth = 1.96f,
                 normalizedPos = new Vector2(236f, 22f)
             },
             // === NHANH TU LUYEN (BOTTOM RIGHT) ===
@@ -163,7 +163,7 @@ namespace KhiVanChiTu.Remake
                 title = "Tụ Linh Quy Nguyên",
                 effectDesc = "+15% Tu Vi từ quái & +5% Bế Quan / cấp",
                 codexIconKey = "DaoVan/branch_cultivation", reusedIconKey = "RouteProgression",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 65, costGrowth = 1.54f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 1040, costGrowth = 1.90f,
                 normalizedPos = new Vector2(78f, 96f)
             },
             new DaoVanNodeSpec
@@ -172,7 +172,7 @@ namespace KhiVanChiTu.Remake
                 title = "Tĩnh Tọa Quy Nhất (24/7 AFK)",
                 effectDesc = "+14% Hiệu Suất Bế Quan Ẩn Tab / cấp",
                 codexIconKey = "DaoVan/branch_cultivation", reusedIconKey = "RouteMilestones",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 240, costGrowth = 1.58f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 3800, costGrowth = 1.96f,
                 normalizedPos = new Vector2(182f, 166f)
             },
             new DaoVanNodeSpec
@@ -191,7 +191,7 @@ namespace KhiVanChiTu.Remake
                 title = "Tụ Bảo Thiên Vận",
                 effectDesc = "+15% Linh Thạch & +8% Tỉ lệ Rơi Phôi Kiếm / cấp",
                 codexIconKey = "DaoVan/branch_wealth", reusedIconKey = "SpiritStone",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 50, costGrowth = 1.48f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 800, costGrowth = 1.86f,
                 normalizedPos = new Vector2(-78f, 96f)
             },
             new DaoVanNodeSpec
@@ -200,14 +200,14 @@ namespace KhiVanChiTu.Remake
                 title = "Tinh Thiết Cơ Duyên",
                 effectDesc = "+20% Quặng Cường Hóa & +12% Rơi Trang Bị / cấp",
                 codexIconKey = "DaoVan/branch_wealth", reusedIconKey = "Ore",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 220, costGrowth = 1.55f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 3500, costGrowth = 1.94f,
                 normalizedPos = new Vector2(-180f, 166f)
             },
             new DaoVanNodeSpec
             {
                 id = "wealth_fortune", parentId = "wealth_ore", branchName = "Thiên Vận",
                 title = "Khí Vận Bảo Hộ (Node Lớn)",
-                effectDesc = "+30% Linh Thạch & +10% Xác Suất Ghép Kiếm / cấp",
+                effectDesc = "+30% Linh Thạch & +2% Xác Suất Ghép Kiếm / cấp",
                 codexIconKey = "DaoVan/branch_wealth", reusedIconKey = "FortuneCoin",
                 maxLevel = 5, costsDaoPoints = true, baseCost = 2, costGrowth = 1.3f,
                 normalizedPos = new Vector2(-106f, 246f)
@@ -219,7 +219,7 @@ namespace KhiVanChiTu.Remake
                 title = "Đan Trận Song Tu",
                 effectDesc = "+15% Thảo Dược rơi & +1.5% Đột Phá / cấp",
                 codexIconKey = "DaoVan/branch_arts", reusedIconKey = "RouteAlchemy",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 60, costGrowth = 1.52f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 960, costGrowth = 1.88f,
                 normalizedPos = new Vector2(-118f, -36f)
             },
             new DaoVanNodeSpec
@@ -228,7 +228,7 @@ namespace KhiVanChiTu.Remake
                 title = "Thánh Thủ Đan Tông",
                 effectDesc = "+3% Thành Công Luyện Đan & +20% XP Đan Sư / cấp",
                 codexIconKey = "DaoVan/branch_arts", reusedIconKey = "Cauldron",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 250, costGrowth = 1.56f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 4000, costGrowth = 1.95f,
                 normalizedPos = new Vector2(-226f, -92f)
             },
             new DaoVanNodeSpec
@@ -237,7 +237,7 @@ namespace KhiVanChiTu.Remake
                 title = "Thiên Địa Đại Trận",
                 effectDesc = "+12% Uy Lực Trận Pháp & +2% Tỉ Lệ Đột Phá / cấp",
                 codexIconKey = "DaoVan/branch_arts", reusedIconKey = "RouteFormation",
-                maxLevel = 10, costsDaoPoints = false, baseCost = 290, costGrowth = 1.60f,
+                maxLevel = 10, costsDaoPoints = false, baseCost = 4600, costGrowth = 2.00f,
                 normalizedPos = new Vector2(-236f, 22f)
             }
         };
@@ -262,8 +262,8 @@ namespace KhiVanChiTu.Remake
             {
                 index = 2, name = "3. Bát Quái Tụ Linh Trận", minRealmIndex = 3, realmReqText = "Nguyên Anh Sơ Kỳ",
                 codexIconKey = "", reusedIconKey = "SpiritLotus",
-                effectDesc = "Vòng Xoáy Tụ Linh hút toàn bộ Linh Châu · +40% Tu Vi & +25% Linh Thạch",
-                tuViPct = 40f
+                effectDesc = "Vòng Xoáy Tụ Linh hút toàn bộ Linh Châu · +40% Tu Vi · +25% Linh Thạch · +6% Công & +6% Máu",
+                swordDamagePct = 6f, maxHpPct = 6f, tuViPct = 40f
             },
             new FormationSpec
             {
@@ -301,7 +301,7 @@ namespace KhiVanChiTu.Remake
                 costLegacyTokens = 10,
                 costSwordMinLevel = 3,
                 costSwordCount = 5,
-                costLinhThach = 200_000,
+                costLinhThach = 3_500_000,
                 maxExchanges = 1,
                 rewardKind = "relic_sword",
                 rewardAmount = 1
@@ -317,7 +317,7 @@ namespace KhiVanChiTu.Remake
                 costLegacyTokens = 8,
                 costSwordMinLevel = 0,
                 costSwordCount = 0,
-                costLinhThach = 150_000,
+                costLinhThach = 2_500_000,
                 maxExchanges = 4,
                 rewardKind = "companion_egg",
                 rewardAmount = 1
@@ -333,7 +333,7 @@ namespace KhiVanChiTu.Remake
                 costLegacyTokens = 2,
                 costSwordMinLevel = 0,
                 costSwordCount = 0,
-                costLinhThach = 35_000,
+                costLinhThach = 550_000,
                 maxExchanges = 20,
                 rewardKind = "forge_talisman_pack",
                 rewardAmount = 3
@@ -349,7 +349,7 @@ namespace KhiVanChiTu.Remake
                 costLegacyTokens = 6,
                 costSwordMinLevel = 0,
                 costSwordCount = 0,
-                costLinhThach = 100_000,
+                costLinhThach = 1_800_000,
                 maxExchanges = 1,
                 rewardKind = "legacy_frame_s1",
                 rewardAmount = 1

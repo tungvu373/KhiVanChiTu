@@ -121,6 +121,7 @@ namespace KhiVanChiTu.Remake.Tests
                 save.subStage = 1;
                 save.linhThach = 500000;
                 save.ore = 100;
+                save.fairyDust = 50;
                 save.reforgeStoneCount = 5;
                 save.skillScrollCount = 3;
                 save.calmIncenseCount = 2;

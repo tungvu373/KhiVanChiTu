@@ -376,11 +376,11 @@ namespace KhiVanChiTu.Remake
                         borderRightWidth = isSel ? 2.5f : 1.5f,
                         borderTopLeftRadius = 12, borderTopRightRadius = 12,
                         borderBottomLeftRadius = 12, borderBottomRightRadius = 12,
-                        borderTopColor = isSel ? new Color(0.84f, 0.58f, 0.12f) : new Color(0.74f, 0.78f, 0.74f),
-                        borderBottomColor = isSel ? new Color(0.84f, 0.58f, 0.12f) : new Color(0.74f, 0.78f, 0.74f),
-                        borderLeftColor = isSel ? new Color(0.84f, 0.58f, 0.12f) : new Color(0.74f, 0.78f, 0.74f),
-                        borderRightColor = isSel ? new Color(0.84f, 0.58f, 0.12f) : new Color(0.74f, 0.78f, 0.74f),
-                        backgroundColor = isSel ? new Color(1.00f, 0.98f, 0.90f, 0.98f) : new Color(0.98f, 0.97f, 0.93f, 0.94f)
+                        borderTopColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
+                        borderBottomColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
+                        borderLeftColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
+                        borderRightColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
+                        backgroundColor = isSel ? new Color(0.22f, 0.12f, 0.10f, 0.96f) : new Color(0.12f, 0.09f, 0.08f, 0.94f)
                     }
                 };
 
@@ -418,7 +418,7 @@ namespace KhiVanChiTu.Remake
                     var port = new VisualElement
                     {
                         pickingMode = PickingMode.Ignore,
-                        style = { width = 42, height = 42, borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21, backgroundColor = new Color(0.99f, 0.98f, 0.95f) }
+                        style = { width = 42, height = 42, borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21, backgroundColor = new Color(0.10f, 0.07f, 0.06f) }
                     };
                     port.AddToClassList("art-slot");
                     CodexArtLoader.ApplyIconOrPlaceholder(port, CultivationTable.GetPortraitCodexKey(data.gender), "", "CharacterPortrait");
@@ -435,23 +435,24 @@ namespace KhiVanChiTu.Remake
                     string gLbl = CultivationTable.GetGenderLabel(data.gender);
                     string realmLbl = CultivationTable.GetRealmDisplayName(data.realmIndex, data.subStage);
 
-                    var info = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1, alignItems = Align.FlexStart } };
-                    var topLine = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexWrap = Wrap.NoWrap } };
-                    var slotNameLbl = new Label($"Ô {slotIdx + 1} · {data.daoName}")
-                    {
-                        pickingMode = PickingMode.Ignore,
-                        style = { fontSize = 16.5f, color = new Color(0.11f, 0.22f, 0.19f), marginRight = 6, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap, flexShrink = 1 }
-                    };
-                    slotNameLbl.AddToClassList("font-heading");
-                    topLine.Add(slotNameLbl);
+                    var info = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1, minWidth = 0, alignItems = Align.Stretch, marginRight = 6 } };
+                    var topLine = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexWrap = Wrap.NoWrap, width = Length.Percent(100) } };
+                    var slotNameMarquee = RemakeUiMarquee.CreateMarqueeLabel(
+                        $"Ô {slotIdx + 1} · {data.daoName}",
+                        16.5f,
+                        new Color(0.99f, 0.92f, 0.79f),
+                        "font-heading",
+                        FontStyle.Normal);
+                    slotNameMarquee.style.marginRight = 6;
+                    topLine.Add(slotNameMarquee);
                     var gTag = new Label(gLbl)
                     {
                         pickingMode = PickingMode.Ignore,
                         style =
                         {
                             fontSize = 10f, flexShrink = 0,
-                            color = data.gender == RemakeCharacterGender.Male ? new Color(0.12f, 0.36f, 0.68f) : new Color(0.68f, 0.24f, 0.42f),
-                            backgroundColor = data.gender == RemakeCharacterGender.Male ? new Color(0.86f, 0.93f, 1.00f) : new Color(1.00f, 0.90f, 0.94f),
+                            color = data.gender == RemakeCharacterGender.Male ? new Color(0.71f, 0.86f, 1.00f) : new Color(1.00f, 0.77f, 0.87f),
+                            backgroundColor = data.gender == RemakeCharacterGender.Male ? new Color(0.11f, 0.24f, 0.37f) : new Color(0.30f, 0.12f, 0.20f),
                             paddingLeft = 5, paddingRight = 5, paddingTop = 1, paddingBottom = 1,
                             borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5
                         }
@@ -460,20 +461,22 @@ namespace KhiVanChiTu.Remake
                     topLine.Add(gTag);
                     info.Add(topLine);
 
-                    var realmStageLbl = new Label($"{realmLbl} · Ải {data.activeAct + 1}-{data.activeStage}")
-                    {
-                        pickingMode = PickingMode.Ignore,
-                        style = { fontSize = 14f, color = new Color(0.15f, 0.48f, 0.36f), marginTop = 2 }
-                    };
-                    realmStageLbl.AddToClassList("font-heading");
-                    info.Add(realmStageLbl);
+                    var realmStageMarquee = RemakeUiMarquee.CreateMarqueeLabel(
+                        $"{realmLbl} · Ải {data.activeAct + 1}-{data.activeStage}",
+                        14f,
+                        new Color(0.41f, 0.88f, 0.63f),
+                        "font-heading",
+                        FontStyle.Normal);
+                    realmStageMarquee.style.marginTop = 2;
+                    realmStageMarquee.style.width = Length.Percent(100);
+                    info.Add(realmStageMarquee);
 
                     var tvRow = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, width = Length.Percent(100), marginTop = 3 } };
-                    var track = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, height = 6, marginRight = 6 } };
+                    var track = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, height = 6, marginRight = 6, backgroundColor = new Color(0.07f, 0.04f, 0.04f) } };
                     track.AddToClassList("bar-track");
-                    track.Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { width = Length.Percent(tvPct * 100f), height = Length.Percent(100), backgroundColor = new Color(0.86f, 0.60f, 0.12f) } });
+                    track.Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { width = Length.Percent(tvPct * 100f), height = Length.Percent(100), backgroundColor = new Color(0.90f, 0.64f, 0.18f) } });
                     tvRow.Add(track);
-                    var tvPctLbl = new Label($"Tu Vi {Mathf.RoundToInt(tvPct * 100)}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 10f, color = new Color(0.42f, 0.36f, 0.18f), flexShrink = 0 } };
+                    var tvPctLbl = new Label($"Tu Vi {Mathf.RoundToInt(tvPct * 100)}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 10f, color = new Color(0.92f, 0.82f, 0.62f), flexShrink = 0 } };
                     tvPctLbl.AddToClassList("font-ui-semibold");
                     tvRow.Add(tvPctLbl);
                     info.Add(tvRow);
@@ -503,19 +506,22 @@ namespace KhiVanChiTu.Remake
                         {
                             width = 42, height = 42, marginRight = 10, fontSize = 22,
                             unityTextAlign = TextAnchor.MiddleCenter,
-                            color = new Color(0.16f, 0.52f, 0.40f),
-                            backgroundColor = new Color(0.88f, 0.95f, 0.92f),
-                            borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21
+                            color = new Color(0.95f, 0.80f, 0.44f),
+                            backgroundColor = new Color(0.18f, 0.12f, 0.10f),
+                            borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21,
+                            borderTopWidth = 1.5f, borderBottomWidth = 1.5f, borderLeftWidth = 1.5f, borderRightWidth = 1.5f,
+                            borderTopColor = new Color(0.55f, 0.42f, 0.28f), borderBottomColor = new Color(0.55f, 0.42f, 0.28f),
+                            borderLeftColor = new Color(0.55f, 0.42f, 0.28f), borderRightColor = new Color(0.55f, 0.42f, 0.28f)
                         }
                     };
                     plus.AddToClassList("font-ui-semibold");
                     selectArea.Add(plus);
 
                     var emptyInfo = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
-                    var emptyTitle = new Label($"Ô Lưu #{slotIdx + 1} — Trống") { pickingMode = PickingMode.Ignore, style = { fontSize = 15.5f, color = new Color(0.24f, 0.34f, 0.30f) } };
+                    var emptyTitle = new Label($"Ô Lưu #{slotIdx + 1} — Trống") { pickingMode = PickingMode.Ignore, style = { fontSize = 15.5f, color = new Color(0.96f, 0.88f, 0.72f) } };
                     emptyTitle.AddToClassList("font-heading");
                     emptyInfo.Add(emptyTitle);
-                    emptyInfo.Add(new Label("Chạm để chọn giới tính Nam / Nữ và tạo nhân vật mới") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, color = new Color(0.45f, 0.52f, 0.49f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+                    emptyInfo.Add(new Label("Chạm để chọn giới tính Nam / Nữ và tạo nhân vật mới") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, color = new Color(0.76f, 0.70f, 0.62f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
                     selectArea.Add(emptyInfo);
                     card.Add(selectArea);
                 }

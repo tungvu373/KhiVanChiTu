@@ -674,9 +674,14 @@ namespace KhiVanChiTu.Remake
             if (!IsAlive) return;
             var engine = GameplayEngine.Instance;
             float armor = Definition != null ? Definition.armorMitigation : 0f;
+            bool isBoss = Definition != null && Definition.isBoss;
+            if (isBoss)
+            {
+                int rIdx = SaveService.Current != null ? SaveService.Current.realmIndex : 0;
+                armor = Mathf.Max(armor, CultivationTable.GetBossIntrinsicArmorReduction(rIdx));
+            }
             float pen = engine != null ? engine.GetArmorPenetration() : 0f;
             double mitigated = amount * (1.0 - armor * (1f - pen));
-            bool isBoss = Definition != null && Definition.isBoss;
             if (isBoss && engine != null)
             {
                 if (engine.BossBrokenRemaining > 0f)

@@ -61,14 +61,14 @@
                     <!-- Dao Name Input (Unique 3–16 chars, meaningful, no profanity) -->
                     <ui:VisualElement style="flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                         <ui:Label text="Đạo Hiệu Duy Nhất (3–16 ký tự):" class="text-muted" style="font-size: 11.5px; margin: 0; padding: 0;" />
-                        <ui:Label name="cs-name-counter" text="0/16" class="font-ui-semibold" style="font-size: 11px; color: #2D6E59; margin: 0; padding: 0;" />
+                        <ui:Label name="cs-name-counter" text="0/16" class="font-ui-semibold text-gold" style="font-size: 11px; margin: 0; padding: 0;" />
                     </ui:VisualElement>
                     <ui:VisualElement style="flex-direction: row; align-items: center;">
-                        <ui:TextField name="cs-input-dao-name" value="Thanh Vân Tử" max-length="16" style="flex-grow: 1; height: 36px; margin-right: 5px; background-color: #FFFFFF; font-size: 13px;" />
+                        <ui:TextField name="cs-input-dao-name" value="Thanh Vân Tử" max-length="16" style="flex-grow: 1; height: 36px; margin-right: 5px; font-size: 13px;" />
                         <ui:Button name="btn-cs-random-name" text="Ngẫu Nhiên" class="btn-compact" style="padding: 7px 9px; margin-right: 4px; font-size: 11px;" />
                         <ui:Button name="btn-cs-touch-keyboard" text="Sửa Tên" class="btn-compact" style="padding: 7px 9px; font-size: 11px;" />
                     </ui:VisualElement>
-                    <ui:Label name="cs-name-validation-hint" text="Tên hợp lệ · Không trùng lặp toàn máy chủ" class="text-muted" style="font-size: 11px; margin-top: 4px; white-space: normal; color: #1A6E50;" />
+                    <ui:Label name="cs-name-validation-hint" text="Tên hợp lệ · Không trùng lặp toàn máy chủ" class="stat-up" style="font-size: 11px; margin-top: 4px; white-space: normal;" />
                 </ui:VisualElement>
 
                 <!-- PRIMARY ACTION BUTTON -->

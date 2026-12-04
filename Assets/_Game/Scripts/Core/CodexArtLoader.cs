@@ -93,6 +93,8 @@ namespace KhiVanChiTu.Remake
             string reusedKey = null)
         {
             if (iconHost == null) return;
+            if (!iconHost.ClassListContains("art-slot"))
+                iconHost.AddToClassList("art-slot");
 
             Label label = iconHost.Q<Label>("art-placeholder-label");
             Texture2D codexTex = LoadCodexTexture(codexKey);

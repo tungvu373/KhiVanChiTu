@@ -139,7 +139,15 @@ namespace KhiVanChiTu.Remake
         public int forgeTalismanCount = 1; // +10% ghep kiem
         public int reforgeStoneCount = 1;  // Tay luyen trang bi
         public int skillScrollCount = 1;   // Tan quyen cong phap
-        public int calmIncenseCount = 0;   // Tinh tam huong
+        public int calmIncenseCount = 0;
+        public int fairyDust = 0; // Bột Tiên — nguyên liệu Tẩy Luyện dòng phụ Trang Bị
+        public double peakInsightPoints = 0; // Cảm Ngộ Đỉnh Phong — tích lũy Tu Vi thừa ở mốc bình cảnh 100%
+
+        // Tàng Bảo Các (Cửa hàng Linh Thạch & Cơ Duyên hằng ngày)
+        public long lastShopResetDayUtc = 0;
+        public int shopDailyRefreshCount = 0;
+        public List<string> shopPurchasedIds = new List<string>();
+        public List<int> shopPurchasedCounts = new List<int>();   // Tinh tam huong
 
         // Equipment & Sets (6 slots)
         public int[] equipSlotEnhanceLevels = new int[6];
@@ -209,6 +217,7 @@ namespace KhiVanChiTu.Remake
         public bool swordRidingActive = false;
         public int swordRidingLevel = 0; // 1..50 when unlocked
         public int lockedSwordLevelsMask = 0; // Bitmask (1 << (lv-1)) to protect sword embryos from batch dismantle
+        public bool autoBattleEnabled = true; // Smart Auto-Orbit Kiting AI toggle on HUD
 
         // Graphics & Audio Settings
         public RemakeGraphicsSettingsData graphics = new RemakeGraphicsSettingsData();
@@ -285,6 +294,8 @@ namespace KhiVanChiTu.Remake
 
             save.forgeTalismanCount = 30;
             save.reforgeStoneCount = 30;
+            save.fairyDust = 400;
+            save.peakInsightPoints = 0;
             save.skillScrollCount = 30;
             save.calmIncenseCount = 20;
 

@@ -60,6 +60,7 @@ namespace KhiVanChiTu.Remake
                     if (save.pills[i] != null && save.pills[i].count > 0) used++;
             }
             if (save.ore > 0) used++;
+            if (save.fairyDust > 0) used++;
             if (save.herbDust > 0) used++;
             if (save.forgeTalismanCount > 0) used++;
             if (save.reforgeStoneCount > 0) used++;
@@ -142,10 +143,8 @@ namespace KhiVanChiTu.Remake
 
         public bool TryEquipItem(string uid)
         {
-            var save = SaveService.Current;
-            if (save?.equipmentBag == null || string.IsNullOrEmpty(uid)) return false;
-            int idx = save.equipmentBag.FindIndex(x => x != null && x.uid == uid);
-            return idx >= 0 && TryEquipFromBag(idx);
+            if (string.IsNullOrEmpty(uid)) return false;
+            return TryEquipGear(uid);
         }
 
         public bool ToggleEquipmentLock(string uid)
@@ -311,6 +310,8 @@ namespace KhiVanChiTu.Remake
                         canDismantle = true,
                         isLocked = eq.isLocked,
                         dismantleYieldLt = CultivationTable.GetDismantleYieldLt("equip", (int)eq.rarity, 1),
+                        dismantleYieldFairyDust = CultivationTable.GetDismantleFairyDust("equip", (int)eq.rarity, 1),
+                        dismantleYieldOre = 2 + (int)eq.rarity * 3,
                         equipUid = eq.uid
                     });
                 }
@@ -401,6 +402,25 @@ namespace KhiVanChiTu.Remake
                     canDismantle = false
                 });
             }
+            if (save.fairyDust > 0)
+            {
+                list.Add(new RemakeInventoryItemEntry
+                {
+                    itemKey = "mat:fairydust",
+                    categoryKey = "material",
+                    categoryLabel = "Nguyên Liệu",
+                    title = "Bột Tiên Tinh Khiết",
+                    badgeText = "TẨY LUYỆN",
+                    countText = $"x{save.fairyDust}",
+                    description = "Tinh phấn tiên khí dùng để Tẩy Luyện & khóa dòng thuộc tính cực phẩm của Trang Bị.",
+                    usageHint = "Mở mục Trang Bị → bấm nút Tẩy Luyện để sử dụng Bột Tiên.",
+                    codexIconKey = "Equipment/mat_reforge_stone",
+                    reusedIconKey = "Dust",
+                    tierOrRarity = 2,
+                    quantity = save.fairyDust,
+                    canDismantle = false
+                });
+            }
             if (save.herbDust > 0)
             {
                 list.Add(new RemakeInventoryItemEntry
@@ -432,7 +452,7 @@ namespace KhiVanChiTu.Remake
                     countText = $"x{save.forgeTalismanCount}",
                     description = "Phù chú quý hiếm tăng thêm +10% tỉ lệ thành công cho 1 lượt ghép Phôi Kiếm trong Kiếm Lộ.",
                     usageHint = "Tích chọn sử dụng Bùa Hộ Kiếm ngay trước khi bấm Rèn trong bảng Kiếm Lộ.",
-                    codexIconKey = "HUD/nav_swordpath",
+                    codexIconKey = "Equipment/mat_forge_talisman",
                     reusedIconKey = "RouteForge",
                     tierOrRarity = 2,
                     quantity = save.forgeTalismanCount,
@@ -451,7 +471,7 @@ namespace KhiVanChiTu.Remake
                     countText = $"x{save.reforgeStoneCount}",
                     description = "Linh thạch tẩy tủy dùng để gieo lại các dòng chỉ số phụ của Trang Bị nhằm săn dòng Công Kiếm & Chí Mạng cao.",
                     usageHint = "Bấm nút Tẩy Luyện trên món đồ mong muốn trong bảng Trang Bị.",
-                    codexIconKey = "HUD/nav_equipment",
+                    codexIconKey = "Equipment/mat_reforge_stone",
                     reusedIconKey = "RouteForge",
                     tierOrRarity = 2,
                     quantity = save.reforgeStoneCount,
@@ -523,10 +543,21 @@ namespace KhiVanChiTu.Remake
         }
 
         public void ComputeBatchDismantlePreview(ICollection<string> selectedKeys, out int matchedStacks, out int totalItemQty, out double totalLt)
+            => ComputeBatchDismantlePreview(selectedKeys, out matchedStacks, out totalItemQty, out totalLt, out _, out _);
+
+        public void ComputeBatchDismantlePreview(
+            ICollection<string> selectedKeys,
+            out int matchedStacks,
+            out int totalItemQty,
+            out double totalLt,
+            out int totalFairyDust,
+            out int totalOre)
         {
             matchedStacks = 0;
             totalItemQty = 0;
             totalLt = 0;
+            totalFairyDust = 0;
+            totalOre = 0;
             if (selectedKeys == null || selectedKeys.Count == 0) return;
             var entries = BuildUnifiedInventoryEntries();
             for (int i = 0; i < entries.Count; i++)
@@ -537,13 +568,25 @@ namespace KhiVanChiTu.Remake
                 matchedStacks++;
                 totalItemQty += Mathf.Max(1, e.quantity);
                 totalLt += e.dismantleYieldLt;
+                totalFairyDust += e.dismantleYieldFairyDust;
+                totalOre += e.dismantleYieldOre;
             }
         }
 
         public bool ExecuteBatchDismantle(ICollection<string> selectedKeys, out int dismantledQty, out double gainedLt)
+            => ExecuteBatchDismantle(selectedKeys, out dismantledQty, out gainedLt, out _, out _);
+
+        public bool ExecuteBatchDismantle(
+            ICollection<string> selectedKeys,
+            out int dismantledQty,
+            out double gainedLt,
+            out int gainedFairyDust,
+            out int gainedOre)
         {
             dismantledQty = 0;
             gainedLt = 0;
+            gainedFairyDust = 0;
+            gainedOre = 0;
             if (selectedKeys == null || selectedKeys.Count == 0)
             {
                 Notify(RemakeNotifyCategory.Equipment, "Chưa chọn vật phẩm nào để phân rã!", true, RemakeNotifyZone.DrawerInline);
@@ -574,6 +617,8 @@ namespace KhiVanChiTu.Remake
                         save.equipmentBag.RemoveAt(idx);
                         dismantledQty++;
                         gainedLt += CultivationTable.GetDismantleYieldLt("equip", (int)eq.rarity, 1);
+                        gainedFairyDust += CultivationTable.GetDismantleFairyDust("equip", (int)eq.rarity, 1);
+                        gainedOre += 2 + (int)eq.rarity * 3;
                     }
                 }
                 else if (e.categoryKey == "herb")
@@ -609,11 +654,18 @@ namespace KhiVanChiTu.Remake
             }
 
             save.linhThach += gainedLt;
+            save.fairyDust += gainedFairyDust;
+            save.ore += gainedOre;
             _statCacheDirty = true;
             SaveService.Save();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
-            Notify(RemakeNotifyCategory.Equipment, $"Đã phân rã {dismantledQty} vật phẩm, thu về +{CultivationTable.FormatNumber(gainedLt)} Linh Thạch!", false, RemakeNotifyZone.DrawerInline);
+
+            var gainParts = new List<string> { $"+{CultivationTable.FormatNumber(gainedLt)} LT" };
+            if (gainedFairyDust > 0) gainParts.Add($"+{gainedFairyDust} Bột Tiên");
+            if (gainedOre > 0) gainParts.Add($"+{gainedOre} Quặng");
+            string summary = string.Join(", ", gainParts);
+            Notify(RemakeNotifyCategory.Equipment, $"Đã phân rã {dismantledQty} vật phẩm! Thu về {summary}.", false, RemakeNotifyZone.GrandTop);
             return true;
         }
 
@@ -937,12 +989,235 @@ namespace KhiVanChiTu.Remake
                 reusedIconKey = spec.reusedIconKey,
                 changeLinePrimary = spec.effectDesc,
                 costOrLossLine = $"Tiêu hao: {spec.costLegacyTokens} Tàn Hồn · {CultivationTable.FormatNumber(spec.costLinhThach)} LT",
-                waitDurationSec = RemakeVisualTuningSO.Active.quickActionWaitSec,
+                skipWaitPhase = true,
+                waitDurationSec = 0f,
                 primaryActionLabel = "Về Truyền Thừa",
                 destination = RemakeRevealDestination.LegacyEvent
             });
             RemakeAudioService.Instance?.PlayBreakthrough(true);
             OnStatsChanged?.Invoke();
+            return true;
+        }
+
+        // =========================================================
+        // TANG BAO CAC (TREASURE SHOP — LINH THACH & CO DUYEN)
+        // =========================================================
+        public void EnsureDailyShopReset()
+        {
+            var save = SaveService.Current;
+            if (save == null) return;
+            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
+            if (save.lastShopResetDayUtc != todayKey)
+            {
+                save.lastShopResetDayUtc = todayKey;
+                save.shopDailyRefreshCount = 0;
+                save.shopPurchasedIds?.Clear();
+                save.shopPurchasedCounts?.Clear();
+            }
+        }
+
+        public int GetShopDailyPurchasedCount(string itemId)
+        {
+            var save = SaveService.Current;
+            if (save?.shopPurchasedIds == null || save.shopPurchasedCounts == null) return 0;
+            for (int i = 0; i < save.shopPurchasedIds.Count && i < save.shopPurchasedCounts.Count; i++)
+                if (save.shopPurchasedIds[i] == itemId) return save.shopPurchasedCounts[i];
+            return 0;
+        }
+
+        public int GetShopDailyRemaining(string itemId)
+        {
+            EnsureDailyShopReset();
+            var spec = RemakeShopCatalog.FindById(itemId);
+            if (spec == null) return 0;
+            return Mathf.Max(0, spec.dailyLimit - GetShopDailyPurchasedCount(itemId));
+        }
+
+        private void AddShopPurchasedCount(string itemId, int delta)
+        {
+            var save = SaveService.Current;
+            if (save == null || delta <= 0) return;
+            if (save.shopPurchasedIds == null) save.shopPurchasedIds = new List<string>();
+            if (save.shopPurchasedCounts == null) save.shopPurchasedCounts = new List<int>();
+            for (int i = 0; i < save.shopPurchasedIds.Count && i < save.shopPurchasedCounts.Count; i++)
+            {
+                if (save.shopPurchasedIds[i] == itemId)
+                {
+                    save.shopPurchasedCounts[i] += delta;
+                    return;
+                }
+            }
+            save.shopPurchasedIds.Add(itemId);
+            save.shopPurchasedCounts.Add(delta);
+        }
+
+        public bool TryBuyShopItem(string itemId, int quantity = 1)
+        {
+            EnsureDailyShopReset();
+            var spec = RemakeShopCatalog.FindById(itemId);
+            if (spec == null) return false;
+
+            var save = SaveService.Current;
+            int qty = Mathf.Clamp(quantity, 1, Mathf.Max(1, spec.dailyLimit));
+            int remaining = GetShopDailyRemaining(itemId);
+            if (remaining <= 0)
+            {
+                Notify(RemakeNotifyCategory.TreasureShop, $"Đã mua hết giới hạn {spec.title} hôm nay ({spec.dailyLimit}/{spec.dailyLimit})! Có thể Làm Mới Kệ Hàng.", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            if (qty > remaining) qty = remaining;
+
+            double unitPrice = RemakeShopCatalog.GetUnitPrice(spec, save.realmIndex);
+            double totalPrice = Math.Round(unitPrice * qty);
+
+            if (spec.tab == RemakeShopTab.LinhThach)
+            {
+                if (save.linhThach < totalPrice)
+                {
+                    Notify(RemakeNotifyCategory.TreasureShop, $"Thiếu Linh Thạch! Cần {CultivationTable.FormatNumber(totalPrice)} LT (hiện có {CultivationTable.FormatNumber(save.linhThach)} LT).", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+                save.linhThach -= totalPrice;
+            }
+            else
+            {
+                int cdNeed = Mathf.RoundToInt((float)totalPrice);
+                if (save.coDuyen < cdNeed)
+                {
+                    Notify(RemakeNotifyCategory.TreasureShop, $"Thiếu Cơ Duyên! Cần {cdNeed} Cơ Duyên (hiện có {save.coDuyen}).", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+                save.coDuyen -= cdNeed;
+            }
+
+            AddShopPurchasedCount(itemId, qty);
+            int totalUnits = spec.quantityPerPurchase * qty;
+            string grantedSummary;
+            string iconKey = spec.codexIconKey;
+
+            switch (spec.kind)
+            {
+                case RemakeShopItemKind.HerbsCurrentRealm:
+                {
+                    int targetR = Mathf.Clamp(save.realmIndex, 0, 7);
+                    int herbTier = CultivationTable.GetPillRequiredHerbTier(targetR);
+                    int tIdx = Mathf.Clamp(herbTier - 1, 0, save.herbsByTier.Length - 1);
+                    save.herbsByTier[tIdx] += totalUnits;
+                    string hName = ActStageDatabaseSO.GetHerbName(herbTier);
+                    iconKey = $"Herbs/herb_tier_{herbTier}";
+                    grantedSummary = $"+{totalUnits} {hName}";
+                    break;
+                }
+                case RemakeShopItemKind.SpiritOre:
+                    save.ore += totalUnits;
+                    grantedSummary = $"+{totalUnits} Huyền Thiết Khoáng";
+                    break;
+                case RemakeShopItemKind.FairyDust:
+                    save.fairyDust += totalUnits;
+                    grantedSummary = $"+{totalUnits} Bột Tiên";
+                    break;
+                case RemakeShopItemKind.SwordEmbryoPack:
+                {
+                    int minLv = Mathf.Clamp(1 + save.realmIndex / 3, 1, 3);
+                    int overflowCount = 0;
+                    for (int k = 0; k < totalUnits; k++)
+                    {
+                        int lv = Mathf.Clamp(minLv + (k % 2 == 1 && minLv < 3 ? 1 : 0), 1, 3);
+                        if (!AddSwordToBagOrOverflow(lv)) overflowCount++;
+                        save.codexSwordsMask |= (1 << Mathf.Clamp(lv - 1, 0, 9));
+                    }
+                    grantedSummary = overflowCount > 0
+                        ? $"+{totalUnits} Phôi Kiếm ({overflowCount} vào Kho Lưu Trữ)"
+                        : $"+{totalUnits} Phôi Kiếm";
+                    break;
+                }
+                case RemakeShopItemKind.SecretRealmTicket:
+                    save.secretRealmDailyRemaining += totalUnits;
+                    grantedSummary = $"+{totalUnits} Lượt Bí Cảnh (Còn {save.secretRealmDailyRemaining} lượt)";
+                    break;
+                case RemakeShopItemKind.ForgeTalisman:
+                    save.forgeTalismanCount += totalUnits;
+                    grantedSummary = $"+{totalUnits} Bùa Hộ Kiếm";
+                    break;
+                case RemakeShopItemKind.SkillScroll:
+                    save.skillScrollCount += totalUnits;
+                    grantedSummary = $"+{totalUnits} Tàn Quyển Công Pháp";
+                    break;
+                case RemakeShopItemKind.CalmIncense:
+                    save.calmIncenseCount += totalUnits;
+                    grantedSummary = $"+{totalUnits} Tĩnh Tâm Hương";
+                    break;
+                case RemakeShopItemKind.BreakthroughPillBox:
+                {
+                    int targetR = Mathf.Clamp(save.realmIndex, 0, 7);
+                    int thuongCount = 0;
+                    int trungCount = 0;
+                    for (int k = 0; k < totalUnits; k++)
+                    {
+                        var q = UnityEngine.Random.value <= 0.30f ? RemakePillQuality.ThuongPham : RemakePillQuality.TrungPham;
+                        AddPill(targetR, q, 1);
+                        if (q == RemakePillQuality.ThuongPham) thuongCount++; else trungCount++;
+                    }
+                    save.codexPillsMask |= (1 << targetR);
+                    string pName = CultivationTable.GetPillNameForRealmBreakthrough(targetR);
+                    iconKey = CultivationTable.GetPillCodexKey(targetR);
+                    grantedSummary = thuongCount > 0 && trungCount > 0
+                        ? $"+{trungCount} Trung & +{thuongCount} Thượng {pName}"
+                        : thuongCount > 0 ? $"+{thuongCount} {pName} (Thượng Phẩm)" : $"+{trungCount} {pName} (Trung Phẩm)";
+                    break;
+                }
+                default:
+                    save.companionEggCount += totalUnits;
+                    grantedSummary = $"+{totalUnits} Trứng Linh Thú Huyền Thoại";
+                    break;
+            }
+
+            InvalidateStatCache();
+            SaveService.Save();
+            RemakeAudioService.Instance?.PlayMerge();
+            OnStatsChanged?.Invoke();
+            EmitItemAcquired(new RemakeItemAcquiredPayload
+            {
+                title = spec.title,
+                subtitle = grantedSummary,
+                quantityText = $"+{totalUnits}",
+                rarityBadge = spec.badgeText,
+                codexIconKey = iconKey,
+                reusedIconKey = spec.reusedIconKey,
+                isRare = spec.tab == RemakeShopTab.CoDuyen
+            });
+            Notify(RemakeNotifyCategory.TreasureShop, $"Mua thành công: {grantedSummary}!", false, RemakeNotifyZone.GrandTop);
+            return true;
+        }
+
+        public bool TryRefreshTreasureShop(bool useCoDuyen)
+        {
+            EnsureDailyShopReset();
+            var save = SaveService.Current;
+            if (!useCoDuyen)
+            {
+                Notify(RemakeNotifyCategory.TreasureShop, "Tàng Bảo Các không cho làm mới bằng Linh Thạch (tối đa 1 lần/ngày bằng Cơ Duyên để chống lạm phát).", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            if (save.shopDailyRefreshCount >= RemakeShopCatalog.MaxDailyCoDuyenRefresh)
+            {
+                Notify(RemakeNotifyCategory.TreasureShop, $"Đã đạt giới hạn làm mới hôm nay ({RemakeShopCatalog.MaxDailyCoDuyenRefresh}/{RemakeShopCatalog.MaxDailyCoDuyenRefresh}). Vui lòng quay lại ngày mai!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            if (save.coDuyen < RemakeShopCatalog.RefreshCostCoDuyen)
+            {
+                Notify(RemakeNotifyCategory.TreasureShop, $"Thiếu Cơ Duyên! Cần {RemakeShopCatalog.RefreshCostCoDuyen} Cơ Duyên để làm mới (hiện có {save.coDuyen}).", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            save.coDuyen -= RemakeShopCatalog.RefreshCostCoDuyen;
+
+            save.shopDailyRefreshCount++;
+            save.shopPurchasedIds?.Clear();
+            save.shopPurchasedCounts?.Clear();
+            SaveService.Save();
+            RemakeAudioService.Instance?.PlayBreakthrough();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.TreasureShop, "Đã làm mới toàn bộ giới hạn mua hôm nay tại Tàng Bảo Các!", false, RemakeNotifyZone.GrandTop);
             return true;
         }
     }

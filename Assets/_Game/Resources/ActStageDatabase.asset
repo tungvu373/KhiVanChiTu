@@ -230,7 +230,7 @@ MonoBehaviour:
     requiredRealmIndex: 0
     requiredSubStage: 7
     recommendedPower: 266
-    enemyHp: 1036
+    enemyHp: 3627
     enemyDamage: 71
     tuViPerKill: 360
     linhThachPerKill: 380
@@ -460,7 +460,7 @@ MonoBehaviour:
     requiredRealmIndex: 1
     requiredSubStage: 8
     recommendedPower: 2756
-    enemyHp: 10735
+    enemyHp: 40578
     enemyDamage: 307
     tuViPerKill: 936
     linhThachPerKill: 1080
@@ -690,7 +690,7 @@ MonoBehaviour:
     requiredRealmIndex: 2
     requiredSubStage: 8
     recommendedPower: 16927
-    enemyHp: 65942
+    enemyHp: 267726
     enemyDamage: 844
     tuViPerKill: 2736
     linhThachPerKill: 3420
@@ -920,7 +920,7 @@ MonoBehaviour:
     requiredRealmIndex: 3
     requiredSubStage: 6
     recommendedPower: 55610
-    enemyHp: 238300
+    enemyHp: 1034224
     enemyDamage: 2016
     tuViPerKill: 6408
     linhThachPerKill: 8480
@@ -1150,7 +1150,7 @@ MonoBehaviour:
     requiredRealmIndex: 4
     requiredSubStage: 3
     recommendedPower: 168252
-    enemyHp: 720995
+    enemyHp: 3330997
     enemyDamage: 5149
     tuViPerKill: 14778
     linhThachPerKill: 20540
@@ -1380,7 +1380,7 @@ MonoBehaviour:
     requiredRealmIndex: 4
     requiredSubStage: 9
     recommendedPower: 326528
-    enemyHp: 1399245
+    enemyHp: 6464512
     enemyDamage: 6791
     tuViPerKill: 34848
     linhThachPerKill: 50780
@@ -1610,7 +1610,7 @@ MonoBehaviour:
     requiredRealmIndex: 5
     requiredSubStage: 5
     recommendedPower: 757291
-    enemyHp: 3540172
+    enemyHp: 17346843
     enemyDamage: 14549
     tuViPerKill: 79542
     linhThachPerKill: 121280
@@ -1840,7 +1840,7 @@ MonoBehaviour:
     requiredRealmIndex: 6
     requiredSubStage: 2
     recommendedPower: 1897366
-    enemyHp: 8869775
+    enemyHp: 45945432
     enemyDamage: 33193
     tuViPerKill: 172530
     linhThachPerKill: 274740
@@ -2070,7 +2070,7 @@ MonoBehaviour:
     requiredRealmIndex: 6
     requiredSubStage: 8
     recommendedPower: 3641515
-    enemyHp: 17023291
+    enemyHp: 88180649
     enemyDamage: 41563
     tuViPerKill: 322146
     linhThachPerKill: 534760
@@ -2300,7 +2300,7 @@ MonoBehaviour:
     requiredRealmIndex: 7
     requiredSubStage: 5
     recommendedPower: 8876065
-    enemyHp: 44951479
+    enemyHp: 245435077
     enemyDamage: 95663
     tuViPerKill: 663210
     linhThachPerKill: 1145740
@@ -2530,7 +2530,7 @@ MonoBehaviour:
     requiredRealmIndex: 8
     requiredSubStage: 1
     recommendedPower: 19068599
-    enemyHp: 96570016
+    enemyHp: 554311891
     enemyDamage: 210496
     tuViPerKill: 1337796
     linhThachPerKill: 2401580
@@ -2760,7 +2760,7 @@ MonoBehaviour:
     requiredRealmIndex: 8
     requiredSubStage: 8
     recommendedPower: 40465861
-    enemyHp: 204933194
+    enemyHp: 1176316536
     enemyDamage: 260064
     tuViPerKill: 1337796
     linhThachPerKill: 2492020
