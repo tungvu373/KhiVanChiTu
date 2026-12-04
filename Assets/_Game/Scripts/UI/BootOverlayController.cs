@@ -73,6 +73,9 @@ namespace KhiVanChiTu.Remake
 
         private bool _suppressAmbientToasts;
         private bool _isMiniModeActive;
+        private GameplayEngine _subscribedEngine;
+        private SceneFlowController _subscribedSceneFlow;
+        private GraphicsSettingsService _subscribedGraphics;
 
         /// <summary>
         /// Zone 3 callback invoked by InGameHudController to render drawer-scoped feedback inside modal-sheet.
@@ -126,30 +129,75 @@ namespace KhiVanChiTu.Remake
         private void OnEnable()
         {
             BindVisuals();
-            if (SceneFlowController.Instance != null)
-                SceneFlowController.Instance.OnLoadingOverlayChanged += HandleLoadingChanged;
-            if (GameplayEngine.Instance != null)
-            {
-                GameplayEngine.Instance.OnCategoryNotification += HandleCategoryNotification;
-                GameplayEngine.Instance.OnWaveStarted += HandleWaveStarted;
-            }
-            if (GraphicsSettingsService.Instance != null)
-                GraphicsSettingsService.Instance.OnGraphicsChanged += RefreshAfkVeil;
+            EnsureServiceSubscriptions();
+            RefreshAfkVeil();
+            SyncTickerVisibility();
+        }
+
+        private void Start()
+        {
+            EnsureServiceSubscriptions();
             RefreshAfkVeil();
             SyncTickerVisibility();
         }
 
         private void OnDisable()
         {
-            if (SceneFlowController.Instance != null)
-                SceneFlowController.Instance.OnLoadingOverlayChanged -= HandleLoadingChanged;
-            if (GameplayEngine.Instance != null)
+            UnsubscribeServices();
+        }
+
+        private void EnsureServiceSubscriptions()
+        {
+            var sf = SceneFlowController.Instance;
+            if (sf != null && _subscribedSceneFlow != sf)
             {
-                GameplayEngine.Instance.OnCategoryNotification -= HandleCategoryNotification;
-                GameplayEngine.Instance.OnWaveStarted -= HandleWaveStarted;
+                if (_subscribedSceneFlow != null)
+                    _subscribedSceneFlow.OnLoadingOverlayChanged -= HandleLoadingChanged;
+                sf.OnLoadingOverlayChanged += HandleLoadingChanged;
+                _subscribedSceneFlow = sf;
             }
-            if (GraphicsSettingsService.Instance != null)
-                GraphicsSettingsService.Instance.OnGraphicsChanged -= RefreshAfkVeil;
+
+            var eng = GameplayEngine.Instance;
+            if (eng != null && _subscribedEngine != eng)
+            {
+                if (_subscribedEngine != null)
+                {
+                    _subscribedEngine.OnCategoryNotification -= HandleCategoryNotification;
+                    _subscribedEngine.OnWaveStarted -= HandleWaveStarted;
+                }
+                eng.OnCategoryNotification += HandleCategoryNotification;
+                eng.OnWaveStarted += HandleWaveStarted;
+                _subscribedEngine = eng;
+            }
+
+            var gfx = GraphicsSettingsService.Instance;
+            if (gfx != null && _subscribedGraphics != gfx)
+            {
+                if (_subscribedGraphics != null)
+                    _subscribedGraphics.OnGraphicsChanged -= RefreshAfkVeil;
+                gfx.OnGraphicsChanged += RefreshAfkVeil;
+                _subscribedGraphics = gfx;
+            }
+        }
+
+        private void UnsubscribeServices()
+        {
+            if (_subscribedSceneFlow != null)
+            {
+                _subscribedSceneFlow.OnLoadingOverlayChanged -= HandleLoadingChanged;
+                _subscribedSceneFlow = null;
+            }
+            if (_subscribedEngine != null)
+            {
+                _subscribedEngine.OnCategoryNotification -= HandleCategoryNotification;
+                _subscribedEngine.OnWaveStarted -= HandleWaveStarted;
+                _subscribedEngine = null;
+            }
+            if (_subscribedGraphics != null)
+            {
+                _subscribedGraphics.OnGraphicsChanged -= RefreshAfkVeil;
+                _subscribedGraphics = null;
+            }
         }
 
         public static bool ShouldSuppressWaveToast(int waveIdx, int totalWaves, string bannerText)
@@ -176,6 +224,8 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
+            if (_subscribedEngine == null || _subscribedSceneFlow == null || _subscribedGraphics == null)
+                EnsureServiceSubscriptions();
             float dt = Time.unscaledDeltaTime;
             TickSlots(_bannerSlots, dt, 1.06f);
             TickSlots(_tickerSlots, dt, 1.04f);
