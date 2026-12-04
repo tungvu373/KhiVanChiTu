@@ -15,10 +15,6 @@ namespace KhiVanChiTu.Remake
 
         private VisualElement _portraitSlot;
         private VisualElement _avatarFrameSlot;
-        private VisualElement _devAccountSwitcher;
-        private Button _btnAccountMain;
-        private Button _btnAccountTest;
-        private Button _btnResetSave;
 
         // Auth Portal
         private Label _authServerStatus;
@@ -112,7 +108,7 @@ namespace KhiVanChiTu.Remake
             ApplyMenuResponsiveLayout();
 
             var bgSlot = root.Q("menu-bg-slot");
-            CodexArtLoader.ApplyIconOrPlaceholder(bgSlot, "Backgrounds/bg_main_menu_daylight", "[A11: Nền Sơn Môn Ban Ngày]");
+            CodexArtLoader.ApplyIconOrPlaceholder(bgSlot, "Backgrounds/bg_main_menu_daylight", "");
 
             if (bgSlot != null && bgSlot.Q("menu-sunbeam-glint") == null)
             {
@@ -145,11 +141,6 @@ namespace KhiVanChiTu.Remake
             _btnGfxMed = root.Q<Button>("btn-gfx-med");
             _btnGfxHigh = root.Q<Button>("btn-gfx-high");
 
-            _devAccountSwitcher = root.Q("dev-account-switcher");
-            _btnAccountMain = root.Q<Button>("btn-account-main");
-            _btnAccountTest = root.Q<Button>("btn-account-test");
-            _btnResetSave = root.Q<Button>("btn-reset-remake-save");
-
             _authServerStatus = root.Q<Label>("auth-server-status");
             _authSignedInBox = root.Q("auth-signedin-box");
             _authSignedInTitle = root.Q<Label>("auth-signedin-title");
@@ -168,9 +159,6 @@ namespace KhiVanChiTu.Remake
             _authFeedbackLabel = root.Q<Label>("auth-feedback-label");
             _btnAuthSubmit = root.Q<Button>("btn-auth-submit");
             _btnAuthGuest = root.Q<Button>("btn-auth-guest");
-
-            if (!Application.isEditor && !Debug.isDebugBuild && _devAccountSwitcher != null)
-                _devAccountSwitcher.style.display = DisplayStyle.None;
 
             _btnGfxLow?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Low));
             _btnGfxMed?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Medium));
@@ -218,39 +206,6 @@ namespace KhiVanChiTu.Remake
             {
                 RemakeAudioService.Instance?.PlayClick();
                 SceneFlowController.Instance?.EnterWorldAct1();
-            });
-
-            _btnAccountMain?.RegisterCallback<ClickEvent>(_ =>
-            {
-                RemakeAudioService.Instance?.PlayClick();
-                SaveService.SetProfileOverride(null);
-                SaveService.SelectSlot(SaveService.FindFirstOccupiedSlotOrDefault());
-                GameplayEngine.Instance?.ReloadFromActiveProfile();
-                RemakeOnlineService.Instance?.SwitchAccountProfile();
-                RefreshUi();
-            });
-
-            _btnAccountTest?.RegisterCallback<ClickEvent>(_ =>
-            {
-                RemakeAudioService.Instance?.PlayClick();
-                SaveService.SeedOrSelectTestAllAccount(false);
-                GameplayEngine.Instance?.ReloadFromActiveProfile();
-                RemakeOnlineService.Instance?.SwitchAccountProfile();
-                RefreshUi();
-            });
-
-            _btnResetSave?.RegisterCallback<ClickEvent>(_ =>
-            {
-                RemakeAudioService.Instance?.PlayClick();
-                if (SaveService.IsActiveSaveFromNewerVersion) return;
-                if (SaveService.IsTestAllProfileActive)
-                {
-                    SaveService.SeedOrSelectTestAllAccount(true);
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.QuestDiary, "Đã đặt lại Tài Khoản Test Full!", RemakeNotifyZone.GrandTop);
-                    GameplayEngine.Instance?.ReloadFromActiveProfile();
-                    RemakeOnlineService.Instance?.SwitchAccountProfile();
-                    RefreshUi();
-                }
             });
         }
 
@@ -388,7 +343,6 @@ namespace KhiVanChiTu.Remake
 
             var save = SaveService.Current;
             var svc = RemakeOnlineService.Instance;
-            bool isTest = SaveService.IsTestAllProfileActive;
             bool hasSession = svc != null && svc.HasSelectedSessionMode;
             bool hasChar = save.hasCreatedCharacter;
 
@@ -433,10 +387,6 @@ namespace KhiVanChiTu.Remake
                 _btnPlayContinue.style.display = (hasSession && hasChar) ? DisplayStyle.Flex : DisplayStyle.None;
                 _btnPlayContinue.text = $"VÀO NHANH · {save.daoName} (Ô #{SaveService.ActiveSlotIndex + 1})";
             }
-
-            _btnAccountMain?.EnableInClassList("selected", !isTest);
-            _btnAccountTest?.EnableInClassList("selected", isTest);
-            if (_btnResetSave != null) _btnResetSave.style.display = isTest ? DisplayStyle.Flex : DisplayStyle.None;
 
             CodexArtLoader.ApplyIconOrPlaceholder(_portraitSlot, CultivationTable.GetPortraitCodexKey(save.gender), "[Chân Dung]", "CharacterPortrait");
             CodexArtLoader.ApplyIconOrPlaceholder(_avatarFrameSlot, CultivationTable.GetAvatarFrameCodexKey(save.equippedAvatarFrame), "");

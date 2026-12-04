@@ -182,7 +182,8 @@ namespace KhiVanChiTu.Remake
         KyNgo = 15,
         Social = 16,
         Warning = 17,
-        Error = 18
+        Error = 18,
+        TreasureShop = 19
     }
 
     public enum RemakeNotifyZone

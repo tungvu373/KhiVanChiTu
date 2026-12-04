@@ -476,6 +476,11 @@ namespace KhiVanChiTu.Remake.Editor
                 imp.animationType = ModelImporterAnimationType.Generic;
                 dirty = true;
             }
+            if (imp.avatarSetup != ModelImporterAvatarSetup.CreateFromThisModel)
+            {
+                imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+                dirty = true;
+            }
             if (!imp.importAnimation)
             {
                 imp.importAnimation = true;

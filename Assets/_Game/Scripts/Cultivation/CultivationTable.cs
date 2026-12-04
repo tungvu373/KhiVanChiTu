@@ -68,16 +68,24 @@ namespace KhiVanChiTu.Remake
 
         private static readonly float[] RealmBreakthroughBaseChance =
         {
-            0.45f, // Luyen Khi -> Truc Co (Bao hiem tan thu ngay 1)
-            0.32f, // Truc Co -> Kim Dan
-            0.25f, // Kim Dan -> Nguyen Anh
-            0.20f, // Nguyen Anh -> Hoa Than
-            0.15f, // Hoa Than -> Luyen Hu
-            0.12f, // Luyen Hu -> Hop The
-            0.08f, // Hop The -> Dai Thua
-            0.05f, // Dai Thua -> Do Kiep
-            0.03f  // Do Kiep Vien Man
+            0.14f, // Luyen Khi -> Truc Co
+            0.10f, // Truc Co -> Kim Dan
+            0.07f, // Kim Dan -> Nguyen Anh
+            0.05f, // Nguyen Anh -> Hoa Than
+            0.035f, // Hoa Than -> Luyen Hu
+            0.025f, // Luyen Hu -> Hop The
+            0.020f, // Hop The -> Dai Thua
+            0.015f, // Dai Thua -> Do Kiep
+            0.015f  // Do Kiep Vien Man
         };
+
+        private static readonly float[] PillHaByRealm     = { 0.08f, 0.06f, 0.05f, 0.04f, 0.030f, 0.025f, 0.020f, 0.015f, 0.015f };
+        private static readonly float[] PillTrungByRealm  = { 0.15f, 0.12f, 0.09f, 0.07f, 0.060f, 0.045f, 0.035f, 0.030f, 0.030f };
+        private static readonly float[] PillThuongByRealm = { 0.24f, 0.18f, 0.14f, 0.11f, 0.090f, 0.070f, 0.055f, 0.045f, 0.045f };
+        private static readonly float[] PillCucByRealm    = { 0.34f, 0.26f, 0.21f, 0.17f, 0.140f, 0.110f, 0.090f, 0.075f, 0.075f };
+        private static readonly float[] PeakInsightCapByRealm      = { 0.12f, 0.12f, 0.11f, 0.10f, 0.090f, 0.080f, 0.070f, 0.060f, 0.060f };
+        private static readonly float[] ThuongPhamTotalCapByRealm  = { 0.50f, 0.40f, 0.32f, 0.26f, 0.215f, 0.175f, 0.145f, 0.120f, 0.120f };
+        private static readonly float[] CucPhamTotalCapByRealm     = { 0.58f, 0.48f, 0.39f, 0.32f, 0.265f, 0.215f, 0.180f, 0.150f, 0.150f };
 
         // Chuan hoa ghep 2 thanh cung cap (Lv1->Lv2..Lv9->Lv10)
         public static readonly float[] SwordMergeBaseRate =
@@ -100,18 +108,18 @@ namespace KhiVanChiTu.Remake
 
         public static readonly double[] InventoryRowUnlockCostsLt =
         {
-            5_000,              // 8  -> 12 (Trang 1 - Hang 3)
-            25_000,             // 12 -> 16 (Trang 1 - Hang 4)
-            120_000,            // 16 -> 20 (Trang 1 - Hang 5)
-            2_000_000,          // 20 -> 40 (Mo Trang 2)
-            12_000_000,         // 40 -> 60 (Mo Trang 3)
-            60_000_000,         // 60 -> 80 (Mo Trang 4)
-            300_000_000,        // 80 -> 100 (Mo Trang 5)
-            1_500_000_000,      // 100 -> 120 (Mo Trang 6)
-            7_500_000_000,      // 120 -> 140 (Mo Trang 7)
-            35_000_000_000,     // 140 -> 160 (Mo Trang 8)
-            150_000_000_000,    // 160 -> 180 (Mo Trang 9)
-            600_000_000_000     // 180 -> 200 (Mo Trang 10 Max)
+            45_000,             // 8  -> 12 (Trang 1 - Hang 3)
+            180_000,            // 12 -> 16 (Trang 1 - Hang 4)
+            750_000,            // 16 -> 20 (Trang 1 - Hang 5)
+            8_000_000,          // 20 -> 40 (Mo Trang 2)
+            32_000_000,         // 40 -> 60 (Mo Trang 3)
+            120_000_000,        // 60 -> 80 (Mo Trang 4)
+            450_000_000,        // 80 -> 100 (Mo Trang 5)
+            1_800_000_000,      // 100 -> 120 (Mo Trang 6)
+            8_000_000_000,      // 120 -> 140 (Mo Trang 7)
+            36_000_000_000,     // 140 -> 160 (Mo Trang 8)
+            160_000_000_000,    // 160 -> 180 (Mo Trang 9)
+            650_000_000_000     // 180 -> 200 (Mo Trang 10 Max)
         };
 
         public static double GetNextInventoryUnlockStep(int currentUnlockedSlots, out int slotsAdded, out int targetPageNumber)
@@ -206,8 +214,8 @@ namespace KhiVanChiTu.Remake
 
         public static void GetSwordRidingUnlockCost(out double ltCost, out int oreCost, out int swordLevel, out int swordCount)
         {
-            ltCost = 3_000;
-            oreCost = 10;
+            ltCost = 35_000;
+            oreCost = 12;
             swordLevel = 1;
             swordCount = 1;
         }
@@ -215,7 +223,7 @@ namespace KhiVanChiTu.Remake
         public static void GetSwordRidingUpgradeCost(int targetLevel, out double ltCost, out int oreCost, out int swordMatLevel, out int swordMatCount)
         {
             int lv = Mathf.Clamp(targetLevel, 2, SwordRidingMaxLevel);
-            ltCost = Math.Round(1_800.0 * Math.Pow(1.24, lv - 2));
+            ltCost = Math.Round(18_000.0 * Math.Pow(1.27, lv - 2));
             oreCost = 4 + lv * 2;
             bool isTierBreakthrough = (lv % 10 == 1); // Lv 11, 21, 31, 41
             if (isTierBreakthrough)
@@ -247,9 +255,66 @@ namespace KhiVanChiTu.Remake
             return Math.Round(perUnit * q);
         }
 
+        public static int GetDismantleFairyDust(string itemKind, int tierOrRarity, int qty = 1)
+        {
+            if (itemKind != "equip") return 0;
+            int q = Mathf.Max(1, qty);
+            int perEquip = Mathf.Clamp(tierOrRarity, 0, 4) switch
+            {
+                0 => 2,
+                1 => 5,
+                2 => 12,
+                3 => 25,
+                _ => 50
+            };
+            return perEquip * q;
+        }
+
+        public static int GetReforgeMaxLockedStats(RemakeRarity rarity) => rarity >= RemakeRarity.Dia ? 2 : 1;
+
+        public static int GetReforgeFairyDustCost(RemakeRarity rarity, int lockedCount)
+        {
+            int baseDust = 5 + Mathf.Clamp((int)rarity, 0, 4) * 4;
+            int locks = Mathf.Clamp(lockedCount, 0, GetReforgeMaxLockedStats(rarity));
+            return locks switch
+            {
+                0 => baseDust,
+                1 => baseDust * 2,
+                _ => Mathf.RoundToInt(baseDust * 3.5f)
+            };
+        }
+
+        public static double GetReforgeLinhThachCost(RemakeRarity rarity, int lockedCount)
+        {
+            int r = Mathf.Clamp((int)rarity, 0, 4);
+            double baseLt = 2_500.0 * Math.Pow(r + 1, 2);
+            int locks = Mathf.Clamp(lockedCount, 0, GetReforgeMaxLockedStats(rarity));
+            double lockMult = locks == 0 ? 1.0 : locks == 1 ? 1.5 : 2.2;
+            return Math.Round(baseLt * lockMult);
+        }
+
+        public static float GetBossIntrinsicArmorReduction(int realmIndex)
+        {
+            return Mathf.Clamp(0.20f + Mathf.Clamp(realmIndex, 0, 7) * 0.022f, 0.20f, 0.35f);
+        }
+
+        /// <summary>
+        /// Chi phí Tàn Quyển Công Pháp để nâng Kỹ Năng (bỏ hoàn toàn nâng bằng Linh Thạch).
+        /// Lv.1–5: 1 | Lv.6–10: 2 | Lv.11–20: 3 | Lv.21–30: 4 | Lv.31+: 5.
+        /// </summary>
+        public static int GetSkillUpgradeScrollCost(int currentLevel)
+        {
+            int lv = Mathf.Max(1, currentLevel);
+            if (lv <= 5) return 1;
+            if (lv <= 10) return 2;
+            if (lv <= 20) return 3;
+            if (lv <= 30) return 4;
+            return 5;
+        }
+
         public static readonly double[] SwordMergeLinhThachCost =
         {
-            40, 120, 320, 850, 2200, 5600, 14000, 36000, 95000
+            600, 2_200, 7_500, 24_000, 75_000, 220_000, 680_000, 2_100_000, 6_500_000
         };
 
         public static string GetRealmDisplayName(int realmIndex, int subStage)
@@ -307,14 +372,41 @@ namespace KhiVanChiTu.Remake
             return RealmBreakthroughBaseChance[Mathf.Clamp(realmIndex, 0, RealmBreakthroughBaseChance.Length - 1)];
         }
 
-        public static float GetPillBreakthroughBonus(RemakePillQuality quality) => quality switch
+        public static float GetPillBreakthroughBonus(RemakePillQuality quality) => GetPillBreakthroughBonus(0, quality);
+
+        public static float GetPillBreakthroughBonus(int realmIndex, RemakePillQuality quality)
         {
-            RemakePillQuality.HaPham => 0.15f,
-            RemakePillQuality.TrungPham => 0.28f,
-            RemakePillQuality.ThuongPham => 0.42f,
-            RemakePillQuality.CucPham => 0.60f,
-            _ => 0f
-        };
+            int r = Mathf.Clamp(realmIndex, 0, RealmBreakthroughBaseChance.Length - 1);
+            return quality switch
+            {
+                RemakePillQuality.HaPham => PillHaByRealm[r],
+                RemakePillQuality.TrungPham => PillTrungByRealm[r],
+                RemakePillQuality.ThuongPham => PillThuongByRealm[r],
+                RemakePillQuality.CucPham => PillCucByRealm[r],
+                _ => 0f
+            };
+        }
+
+        public static float GetPeakInsightCapBonus(int realmIndex)
+        {
+            return PeakInsightCapByRealm[Mathf.Clamp(realmIndex, 0, PeakInsightCapByRealm.Length - 1)];
+        }
+
+        public static float ComputePeakInsightBonus(int realmIndex, int subStage, double peakInsightPoints, out float progress01)
+        {
+            progress01 = 0f;
+            if (subStage < 10 || peakInsightPoints <= 0.0) return 0f;
+            double req = Math.Max(1.0, GetRequiredTuVi(realmIndex, 10));
+            float ratio = Mathf.Clamp01((float)(peakInsightPoints / (req * 3.0)));
+            progress01 = Mathf.Sqrt(ratio);
+            return GetPeakInsightCapBonus(realmIndex) * progress01;
+        }
+
+        public static float GetMaxBreakthroughChanceCeiling(int realmIndex, RemakePillQuality? quality)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, ThuongPhamTotalCapByRealm.Length - 1);
+            return quality == RemakePillQuality.CucPham ? CucPhamTotalCapByRealm[r] : ThuongPhamTotalCapByRealm[r];
+        }
 
         public static float GetFailurePenaltyPercent(int consecutiveFailures, RemakePillQuality pillUsed)
         {
@@ -468,8 +560,9 @@ namespace KhiVanChiTu.Remake
             double targetNormalTtk = (1.9 + diffIdx * 0.18 + (stageNum - 1) * 0.03) * (v5PowerMult * 0.68);
             double normalBaseHp = Math.Max(32.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
 
-            // Boss HP synchronized cleanly to 60s Boss duel window (44.8s Act 1 -> 58.2s Endgame Boss 120, >30x stage 1-1!)
-            double targetBossTtk = 35.0 + diffIdx * 3.5;
+            // Tang mau Boss x3.5 so voi duong co so cu + he so vuot canh gioi -> dau Boss 35-55s kich tinh!
+            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.65, 1.0 + reqR * 0.08));
+            double targetBossTtk = (35.0 + diffIdx * 3.5) * bossToughnessMult;
             enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
             // Buffed monster damage (~2.1x..2.7x higher pressure for 64-72 dense horde + Sword Riding evasion/defense value)
@@ -669,7 +762,7 @@ namespace KhiVanChiTu.Remake
 
         public static int GetPillRequiredHerbTier(int targetRealmIndex) => Mathf.Clamp(1 + (targetRealmIndex >= 2 ? (targetRealmIndex + 1) / 2 : 0), 1, 6);
         public static int GetPillRequiredHerbCount(int targetRealmIndex) => 2 + Mathf.Clamp(targetRealmIndex, 0, 7);
-        public static double GetPillBrewLinhThachCost(int targetRealmIndex) => targetRealmIndex == 0 ? 0 : Math.Round(120 * Math.Pow(2.4, targetRealmIndex));
+        public static double GetPillBrewLinhThachCost(int targetRealmIndex) => Math.Round(1_800.0 * Math.Pow(3.1, Mathf.Clamp(targetRealmIndex, 0, 7)));
 
         public static string GetEquipSlotName(RemakeEquipSlot slot) => slot switch
         {
@@ -737,7 +830,7 @@ namespace KhiVanChiTu.Remake
             _ => $"+{v:0.#}% Linh Thạch Rơi"
         };
 
-        public static double GetEquipSlotEnhanceCostLt(int currentLv) => Math.Round(80 * Math.Pow(1.42, currentLv));
+        public static double GetEquipSlotEnhanceCostLt(int currentLv) => Math.Round(1_200.0 * Math.Pow(1.50, currentLv));
         public static int GetEquipSlotEnhanceCostOre(int currentLv) => 2 + currentLv * 2;
 
         public static bool IsOffensiveEquipSlot(RemakeEquipSlot slot) =>
@@ -819,7 +912,7 @@ namespace KhiVanChiTu.Remake
             double dps = EstimateExpectedPlayerDps(r, s);
             double ehp = EstimateExpectedPlayerHp(r, s);
             bool isBossFloor = (f % 5 == 0);
-            double hp = Math.Round(dps * (isBossFloor ? 24.0 : 5.2));
+            double hp = Math.Round(dps * (isBossFloor ? 24.0 * 2.8 : 5.2));
             double dmg = Math.Round(ehp * (isBossFloor ? 0.085 : 0.036));
             double rewardLt = Math.Round(350.0 * Math.Pow(1.13, f - 1));
             int count = isBossFloor ? 1 : 4; // Floor 5,10,15... is Elite Guardian Boss

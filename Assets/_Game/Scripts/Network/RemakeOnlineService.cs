@@ -173,7 +173,7 @@ namespace KhiVanChiTu.Remake
             else if (SessionMode == "guest")
             {
                 SaveService.SetProfileOverride(null);
-                StatusText = "Chế độ Khách (Cục bộ / LAN)";
+                StatusText = "Chế độ Khách (Lưu trên thiết bị)";
             }
             else
             {
@@ -497,7 +497,7 @@ namespace KhiVanChiTu.Remake
 
             if (!IsConnected)
             {
-                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Đang ngoại tuyến — bật Tools/LocalServer để chat Thế Giới!", RemakeNotifyZone.Auto, true);
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Chưa kết nối máy chủ — đang tự động kết nối lại kênh Thế Giới...", RemakeNotifyZone.Auto, true);
                 ConnectIfNeeded();
                 return;
             }
@@ -640,15 +640,15 @@ namespace KhiVanChiTu.Remake
                 IsConnected = false;
                 if (IsGuestSession)
                 {
-                    StatusText = "Khách (Chơi Ngoại Tuyến — bật LocalServer để đồng bộ BXH)";
+                    StatusText = "Chơi Khách (Ngoại tuyến)";
                     OnOnlineStateUpdated?.Invoke();
                     onDone?.Invoke(true, null);
                 }
                 else
                 {
-                    StatusText = "Không kết nối được máy chủ Đăng Nhập (Hãy chạy Tools/LocalServer)";
+                    StatusText = "Máy chủ tạm thời bảo trì — vui lòng thử lại sau.";
                     OnOnlineStateUpdated?.Invoke();
-                    onDone?.Invoke(false, "Máy chủ Đăng Nhập chưa bật (Hãy chạy Tools/LocalServer/server.mjs hoặc bấm Chơi Khách)!");
+                    onDone?.Invoke(false, "Không thể kết nối máy chủ đăng nhập lúc này. Bạn có thể thử lại hoặc chọn Chơi Nhanh (Khách)!");
                 }
                 yield break;
             }
@@ -697,6 +697,7 @@ namespace KhiVanChiTu.Remake
 
                 var tok = JsonUtility.FromJson<AuthResponse>(authReq.downloadHandler.text);
                 _bearerToken = tok != null ? tok.token : "";
+                _refreshToken = tok != null ? tok.refresh_token : "";
             }
 
             if (string.IsNullOrEmpty(_bearerToken))
@@ -737,7 +738,7 @@ namespace KhiVanChiTu.Remake
             IsConnected = true;
             StatusText = IsAccountSession
                 ? $"Đã đăng nhập: {AccountUsername}"
-                : $"Khách LAN ({MyUsername})";
+                : $"Khách ({MyUsername})";
 
             // Pull & merge 3 Cloud Character Slots on login!
             yield return PullAndMergeCloudSlotsRoutine();
@@ -1175,19 +1176,64 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private string _refreshToken = "";
+        private string _lastChatDigest = "";
+        private int _lastHoPhapCount = -1;
+
+        private static string NormalizeEmptyItemsArray(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return json;
+            return json.Replace("\"items\":{}", "\"items\":[]").Replace("\"items\": {}", "\"items\":[]");
+        }
+
+        private IEnumerator TryRefreshSessionRoutine()
+        {
+            if (string.IsNullOrEmpty(_refreshToken) || string.IsNullOrEmpty(_serverKey))
+                yield break;
+            string payload = $"{{\"token\":\"{EscapeJson(_refreshToken)}\"}}";
+            using (var req = new UnityWebRequest($"{_baseUrl}/v2/account/session/refresh", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payload));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                string basic = Convert.ToBase64String(Encoding.UTF8.GetBytes(_serverKey + ":"));
+                req.SetRequestHeader("Authorization", "Basic " + basic);
+                req.timeout = 8;
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    var tok = JsonUtility.FromJson<AuthResponse>(req.downloadHandler.text);
+                    if (tok != null && !string.IsNullOrEmpty(tok.token))
+                    {
+                        _bearerToken = tok.token;
+                        if (!string.IsNullOrEmpty(tok.refresh_token))
+                            _refreshToken = tok.refresh_token;
+                    }
+                }
+            }
+        }
+
         private IEnumerator PollWorldChatAndHoPhapRoutine()
         {
+            bool changed = false;
             yield return PostRpcRoutine("rpc_get_world_chat", "{}", json =>
             {
-                var chatResp = JsonUtility.FromJson<ChatListWrapper>(json);
+                var chatResp = JsonUtility.FromJson<ChatListWrapper>(NormalizeEmptyItemsArray(json));
                 if (chatResp?.items != null)
                 {
-                    WorldChat.Clear();
-                    WorldChat.AddRange(chatResp.items);
-                    if (WorldChat.Count > 0)
+                    int cnt = chatResp.items.Length;
+                    string lastSig = cnt > 0 ? $"{cnt}:{chatResp.items[cnt - 1].id}:{chatResp.items[cnt - 1].message}" : "0";
+                    if (lastSig != _lastChatDigest)
                     {
-                        var last = WorldChat[WorldChat.Count - 1];
-                        LatestChatTicker = $"{last.daoName}: {last.message}";
+                        _lastChatDigest = lastSig;
+                        changed = true;
+                        WorldChat.Clear();
+                        WorldChat.AddRange(chatResp.items);
+                        if (WorldChat.Count > 0)
+                        {
+                            var last = WorldChat[WorldChat.Count - 1];
+                            LatestChatTicker = $"{last.daoName}: {last.message}";
+                        }
                     }
                 }
             });
@@ -1196,22 +1242,47 @@ namespace KhiVanChiTu.Remake
             {
                 var hp = JsonUtility.FromJson<HoPhapResponse>(json);
                 if (hp != null && hp.ok)
-                    SaveService.Current.hoPhapBonusSteps = Mathf.Clamp(hp.count, 0, 3);
+                {
+                    int clamped = Mathf.Clamp(hp.count, 0, 3);
+                    if (clamped != _lastHoPhapCount)
+                    {
+                        _lastHoPhapCount = clamped;
+                        SaveService.Current.hoPhapBonusSteps = clamped;
+                        changed = true;
+                    }
+                }
             });
 
-            OnOnlineStateUpdated?.Invoke();
+            if (changed)
+                OnOnlineStateUpdated?.Invoke();
         }
 
         private IEnumerator PostWorldChatRoutine(string kind, string message)
         {
             string inner = $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\",\"kind\":\"{EscapeJson(kind)}\",\"message\":\"{EscapeJson(message)}\"}}";
+            bool sentOk = false;
             yield return PostRpcRoutine("rpc_post_world_chat", inner, json =>
             {
                 var r = JsonUtility.FromJson<ChatPostResponse>(json);
-                if (r != null && !r.ok && !string.IsNullOrEmpty(r.message))
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, r.message, RemakeNotifyZone.Auto, true);
+                if (r != null && !r.ok)
+                {
+                    if (!string.IsNullOrEmpty(r.message))
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, r.message, RemakeNotifyZone.Auto, true);
+                }
+                else
+                {
+                    sentOk = true;
+                }
+            }, () =>
+            {
+                if (kind == "chat")
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, "Gửi tin nhắn thất bại — vui lòng thử lại sau giây lát.", RemakeNotifyZone.Auto, true);
             });
-            yield return PollWorldChatAndHoPhapRoutine();
+            if (sentOk)
+            {
+                _lastChatDigest = ""; // Force immediate feed refresh after posting
+                yield return PollWorldChatAndHoPhapRoutine();
+            }
         }
 
         private IEnumerator FetchDmRoutine(string targetUid)
@@ -1219,7 +1290,7 @@ namespace KhiVanChiTu.Remake
             string inner = $"{{\"targetUserId\":\"{EscapeJson(targetUid)}\"}}";
             yield return PostRpcRoutine("rpc_get_dm", inner, json =>
             {
-                var dmResp = JsonUtility.FromJson<DmListWrapper>(json);
+                var dmResp = JsonUtility.FromJson<DmListWrapper>(NormalizeEmptyItemsArray(json));
                 ActiveDmHistory.Clear();
                 if (dmResp?.items != null) ActiveDmHistory.AddRange(dmResp.items);
                 OnOnlineStateUpdated?.Invoke();
@@ -1231,13 +1302,16 @@ namespace KhiVanChiTu.Remake
             string inner = $"{{\"targetUserId\":\"{EscapeJson(targetUid)}\",\"daoName\":\"{EscapeJson(GetSafeDaoName())}\",\"message\":\"{EscapeJson(msg)}\"}}";
             yield return PostRpcRoutine("rpc_post_dm", inner, json =>
             {
-                var dmResp = JsonUtility.FromJson<DmListWrapper>(json);
+                var dmResp = JsonUtility.FromJson<DmListWrapper>(NormalizeEmptyItemsArray(json));
                 if (dmResp?.items != null)
                 {
                     ActiveDmHistory.Clear();
                     ActiveDmHistory.AddRange(dmResp.items);
                     OnOnlineStateUpdated?.Invoke();
                 }
+            }, () =>
+            {
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, "Gửi tin nhắn riêng thất bại — vui lòng thử lại!", RemakeNotifyZone.Auto, true);
             });
         }
 
@@ -1254,7 +1328,7 @@ namespace KhiVanChiTu.Remake
             });
         }
 
-        private IEnumerator PostRpcRoutine(string rpcId, string innerJson, Action<string> onPayload, Action onFail = null)
+        private IEnumerator PostRpcRoutine(string rpcId, string innerJson, Action<string> onPayload, Action onFail = null, bool allowRefreshRetry = true)
         {
             if (string.IsNullOrEmpty(_bearerToken))
             {
@@ -1268,8 +1342,18 @@ namespace KhiVanChiTu.Remake
                 req.downloadHandler = new DownloadHandlerBuffer();
                 req.SetRequestHeader("Content-Type", "application/json");
                 req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 4;
+                req.timeout = 10;
                 yield return req.SendWebRequest();
+                if (req.responseCode == 401 && allowRefreshRetry && !string.IsNullOrEmpty(_refreshToken))
+                {
+                    string oldTok = _bearerToken;
+                    yield return TryRefreshSessionRoutine();
+                    if (!string.IsNullOrEmpty(_bearerToken) && _bearerToken != oldTok)
+                    {
+                        yield return PostRpcRoutine(rpcId, innerJson, onPayload, onFail, false);
+                        yield break;
+                    }
+                }
                 if (req.result == UnityWebRequest.Result.Success && onPayload != null)
                 {
                     var env = JsonUtility.FromJson<RpcEnvelope>(req.downloadHandler.text);

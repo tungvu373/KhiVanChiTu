@@ -143,7 +143,8 @@ namespace KhiVanChiTu.Remake
             }
 
             var cycler = _currentModel.GetComponent<ChibiIdleCycler>() ?? _currentModel.AddComponent<ChibiIdleCycler>();
-            cycler.PickAndPlayNext(immediate: true);
+            if (_currentModel.activeInHierarchy)
+                cycler.PickAndPlayNext(immediate: true);
         }
 
         private void OnDestroy()

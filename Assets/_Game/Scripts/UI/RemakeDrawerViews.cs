@@ -21,6 +21,9 @@ namespace KhiVanChiTu.Remake
         private static int _selectedBreakthroughPill = -1; // -1 = none, 0..4 = RemakePillQuality
         private static int _uiSecretRealmKind = 0;
         private static int _uiSecretRealmTier = 1;
+        private static int _uiPvpTab = 0; // 0 = Thách Đấu, 1 = Tiệm Kiếm Vọng
+        private static string _reforgeTargetGearUid = "";
+        private static int _reforgeLockedMask = 0;
         private static int _uiLbTab = 0;
         private static RemakeOnlineService.PublicProfileCard _inspectedLbProfile;
 
@@ -31,9 +34,81 @@ namespace KhiVanChiTu.Remake
         private static int _selectedEquippedGearSlot = -1;
         private static readonly List<int> _fifaFodderBagIndices = new List<int>();
         private static int _swordBagTapMode = 0; // 0 = Them Phoi, 1 = Chon Chinh, 2 = Xuat Tran
+        public static bool HasFifaFoddersSelected => _fifaFodderBagIndices.Count > 0;
 
         public static Action OnRequestCloseDrawer;
         public static Func<bool> IsRevealWaitActive;
+
+        public enum RemakeResourceLinkKind
+        {
+            Herb = 0,
+            Ore = 1,
+            FairyDust = 2,
+            SkillScroll = 3,
+            ForgeTalisman = 4,
+            SwordEmbryo = 5,
+            CalmIncense = 6,
+            BreakthroughPill = 7,
+            LinhThach = 8,
+            DaoPoints = 9,
+            CoDuyen = 10
+        }
+
+        public static Action<RemakeResourceLinkKind> OnRequestNavigateToResourceSource;
+
+        public static bool TryDetectMissingResource(string message, out RemakeResourceLinkKind kind)
+        {
+            kind = RemakeResourceLinkKind.LinhThach;
+            if (string.IsNullOrEmpty(message)) return false;
+            string m = message;
+            if (m.IndexOf("Thảo Dược", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Linh Thảo", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("thảo dược", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.Herb; return true; }
+            if (m.IndexOf("Tàn Quyển", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.SkillScroll; return true; }
+            if (m.IndexOf("Bột Tiên", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.FairyDust; return true; }
+            if (m.IndexOf("Khoáng", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Quặng", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.Ore; return true; }
+            if (m.IndexOf("Bùa Hộ Kiếm", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Phù Rèn", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.ForgeTalisman; return true; }
+            if (m.IndexOf("Phôi Kiếm", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Phôi Phi Kiếm", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Phôi Lv", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.SwordEmbryo; return true; }
+            if (m.IndexOf("Tĩnh Tâm Hương", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.CalmIncense; return true; }
+            if (m.IndexOf("Đan Đột Phá", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf("Chưa có ", StringComparison.OrdinalIgnoreCase) >= 0 && m.IndexOf("Đan", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.BreakthroughPill; return true; }
+            if (m.IndexOf("Điểm Đạo Vận", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.DaoPoints; return true; }
+            if (m.IndexOf("Cơ Duyên", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.CoDuyen; return true; }
+            if (m.IndexOf("Linh Thạch", StringComparison.OrdinalIgnoreCase) >= 0 || m.IndexOf(" LT", StringComparison.OrdinalIgnoreCase) >= 0)
+            { kind = RemakeResourceLinkKind.LinhThach; return true; }
+            return false;
+        }
+
+        private static Button MakeMissingResourceLinkButton(string label, RemakeResourceLinkKind kind, string name = null)
+        {
+            var btn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                OnRequestNavigateToResourceSource?.Invoke(kind);
+            })
+            {
+                name = name ?? $"btn-quicklink-{kind.ToString().ToLowerInvariant()}",
+                text = label,
+                style =
+                {
+                    fontSize = 10.5f,
+                    unityFontStyleAndWeight = FontStyle.Bold,
+                    color = new Color(1.00f, 0.86f, 0.48f),
+                    backgroundColor = new Color(0.32f, 0.12f, 0.10f, 0.94f),
+                    paddingLeft = 8, paddingRight = 8, paddingTop = 3, paddingBottom = 3,
+                    marginTop = 4, marginRight = 5, marginBottom = 2
+                }
+            };
+            SetBorderAndRadius(btn, new Color(0.90f, 0.56f, 0.28f), 1.2f, 6f);
+            return btn;
+        }
 
         public static void FocusRevealTarget(RemakeRevealRecord rec)
         {
@@ -59,6 +134,61 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private static Color LiftForDarkSurface(Color c)
+        {
+            float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+            if (lum >= 0.48f) return c;
+            // Preserve hue while lifting dark light-theme colors into warm Dark-Bronze readable accents!
+            if (c.r > c.g * 1.35f && c.r > c.b * 1.35f) return new Color(0.98f, 0.50f, 0.42f, c.a); // crimson
+            if (c.g > c.r * 1.15f && c.g > c.b * 1.05f) return new Color(0.46f, 0.88f, 0.66f, c.a); // jade
+            if (c.b > c.r * 1.25f) return new Color(0.54f, 0.80f, 1.00f, c.a); // azure
+            return new Color(0.95f, 0.80f, 0.44f, c.a); // warm bronze-gold
+        }
+
+        public static void ApplyDarkThemeContrastPass(VisualElement root)
+        {
+            if (root == null) return;
+            NormalizeDarkRecursive(root);
+        }
+
+        private static void NormalizeDarkRecursive(VisualElement el)
+        {
+            if (el == null) return;
+            // Convert leftover bright cream/white inline container backgrounds to Dark-Bronze (except progress fills & icon slots)
+            bool isProgressFill = false;
+            foreach (string cls in el.GetClasses())
+            {
+                if (cls.StartsWith("bar-fill", StringComparison.Ordinal))
+                {
+                    isProgressFill = true;
+                    break;
+                }
+            }
+            if (!(el is TextField) && !isProgressFill && !el.ClassListContains("art-slot") && !el.ClassListContains("icon-fixed") &&
+                el.style.backgroundColor.keyword == StyleKeyword.Undefined)
+            {
+                Color bg = el.style.backgroundColor.value;
+                float bgLum = bg.r * 0.299f + bg.g * 0.587f + bg.b * 0.114f;
+                if (bg.a > 0.5f && bgLum > 0.72f)
+                {
+                    el.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, Mathf.Clamp(bg.a, 0.85f, 0.96f));
+                }
+            }
+            if (el is Label lbl && lbl.style.color.keyword == StyleKeyword.Undefined)
+            {
+                Color c = lbl.style.color.value;
+                if (c.a > 0.5f)
+                {
+                    float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+                    if (lum < 0.44f)
+                        lbl.style.color = LiftForDarkSurface(c);
+                }
+            }
+            int cnt = el.childCount;
+            for (int i = 0; i < cnt; i++)
+                NormalizeDarkRecursive(el[i]);
+        }
+
         private static Label HeadingLabel(string text, float fontSize = 16.5f, Color? color = null, bool wrap = true)
         {
             var l = new Label(text)
@@ -67,11 +197,11 @@ namespace KhiVanChiTu.Remake
                 {
                     fontSize = fontSize,
                     unityFontStyleAndWeight = FontStyle.Normal,
-                    whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap
+                    whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap,
+                    color = color.HasValue ? LiftForDarkSurface(color.Value) : new Color(0.96f, 0.86f, 0.62f)
                 }
             };
             l.AddToClassList("font-heading");
-            if (color.HasValue) l.style.color = color.Value;
             return l;
         }
 
@@ -83,11 +213,11 @@ namespace KhiVanChiTu.Remake
                 {
                     fontSize = fontSize,
                     unityFontStyleAndWeight = FontStyle.Normal,
-                    whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap
+                    whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap,
+                    color = color.HasValue ? LiftForDarkSurface(color.Value) : new Color(0.96f, 0.86f, 0.60f)
                 }
             };
             l.AddToClassList("font-calligraphy");
-            if (color.HasValue) l.style.color = color.Value;
             return l;
         }
 
@@ -108,7 +238,11 @@ namespace KhiVanChiTu.Remake
             return l;
         }
 
-        private static void ApplyEquipmentQualityGlow(VisualElement tile, RemakeRarity rarity, int tier, int enhanceLv, bool isSelected, float radius = 10f)
+        private static int _uiAlchemySubTab = 0; // 0 = Lo Luyen Dan, 1 = Kho Dan
+        private static int _selectedCompanionIdx = 0;
+        private static int _selectedRidingTierIdx = -1;
+
+        private static void ApplyEquipmentQualityGlow(VisualElement tile, RemakeRarity rarity, int tier, int enhanceLv, bool isSelected, float radius = 6f)
         {
             tile.style.overflow = Overflow.Visible;
             int qualityRank = (int)rarity;
@@ -123,42 +257,42 @@ namespace KhiVanChiTu.Remake
             switch (rarity)
             {
                 case RemakeRarity.Linh:
-                    borderCol = new Color(0.14f, 0.72f, 0.48f, 1f);
-                    bgTint = new Color(0.93f, 0.99f, 0.96f, 0.98f);
-                    haloCol = new Color(0.18f, 0.86f, 0.58f, 0.24f + powerBoost * 0.22f);
+                    borderCol = new Color(0.24f, 0.80f, 0.56f, 1f);
+                    bgTint = new Color(0.09f, 0.17f, 0.13f, 0.96f);
+                    haloCol = new Color(0.22f, 0.86f, 0.58f, 0.24f + powerBoost * 0.20f);
                     borderW = isSelected ? 2.5f : 2.0f;
                     break;
                 case RemakeRarity.Huyen:
-                    borderCol = new Color(0.18f, 0.62f, 0.96f, 1f);
-                    bgTint = new Color(0.92f, 0.97f, 1.00f, 0.98f);
-                    haloCol = new Color(0.26f, 0.72f, 1.00f, 0.34f + powerBoost * 0.25f);
-                    innerRimCol = new Color(0.68f, 0.90f, 1.00f, 0.45f);
-                    borderW = isSelected ? 3.0f : 2.0f;
+                    borderCol = new Color(0.28f, 0.68f, 0.98f, 1f);
+                    bgTint = new Color(0.08f, 0.14f, 0.21f, 0.96f);
+                    haloCol = new Color(0.28f, 0.72f, 1.00f, 0.30f + powerBoost * 0.22f);
+                    innerRimCol = new Color(0.55f, 0.84f, 1.00f, 0.35f);
+                    borderW = isSelected ? 2.8f : 2.0f;
                     break;
                 case RemakeRarity.Dia:
-                    borderCol = new Color(0.64f, 0.32f, 0.96f, 1f);
-                    bgTint = new Color(0.97f, 0.93f, 1.00f, 0.98f);
-                    haloCol = new Color(0.74f, 0.40f, 1.00f, 0.42f + powerBoost * 0.28f);
-                    innerRimCol = new Color(0.90f, 0.72f, 1.00f, 0.60f);
+                    borderCol = new Color(0.72f, 0.42f, 0.98f, 1f);
+                    bgTint = new Color(0.16f, 0.10f, 0.22f, 0.96f);
+                    haloCol = new Color(0.76f, 0.44f, 1.00f, 0.38f + powerBoost * 0.24f);
+                    innerRimCol = new Color(0.88f, 0.68f, 1.00f, 0.48f);
                     borderW = isSelected ? 3.0f : 2.2f;
                     break;
                 case RemakeRarity.Thien:
-                    borderCol = new Color(0.96f, 0.68f, 0.08f, 1f);
-                    bgTint = new Color(1.00f, 0.97f, 0.86f, 0.99f);
-                    haloCol = new Color(1.00f, 0.78f, 0.16f, 0.56f + powerBoost * 0.30f);
-                    innerRimCol = new Color(1.00f, 0.94f, 0.55f, 0.78f);
-                    borderW = isSelected ? 3.2f : 2.5f;
+                    borderCol = new Color(0.95f, 0.72f, 0.20f, 1f);
+                    bgTint = new Color(0.22f, 0.15f, 0.08f, 0.98f);
+                    haloCol = new Color(1.00f, 0.78f, 0.22f, 0.50f + powerBoost * 0.26f);
+                    innerRimCol = new Color(1.00f, 0.90f, 0.50f, 0.65f);
+                    borderW = isSelected ? 3.0f : 2.5f;
                     break;
                 default: // Pham
-                    borderCol = enhanceLv >= 5 ? new Color(0.32f, 0.66f, 0.56f, 0.95f) : new Color(0.74f, 0.72f, 0.66f, 0.90f);
-                    bgTint = new Color(0.99f, 0.98f, 0.94f, 0.96f);
+                    borderCol = enhanceLv >= 5 ? new Color(0.68f, 0.54f, 0.40f, 0.95f) : new Color(0.46f, 0.36f, 0.28f, 0.92f);
+                    bgTint = new Color(0.12f, 0.08f, 0.07f, 0.96f);
                     if (enhanceLv >= 6 || tier >= 4)
-                        haloCol = new Color(0.32f, 0.80f, 0.66f, 0.22f);
+                        haloCol = new Color(0.82f, 0.64f, 0.34f, 0.20f);
                     break;
             }
 
             if (isSelected)
-                borderCol = new Color(0.94f, 0.56f, 0.06f, 1f);
+                borderCol = new Color(0.96f, 0.74f, 0.28f, 1f);
 
             tile.style.backgroundColor = bgTint;
             SetBorderAndRadius(tile, borderCol, borderW, radius);
@@ -167,16 +301,16 @@ namespace KhiVanChiTu.Remake
             {
                 var halo = new VisualElement { pickingMode = PickingMode.Ignore };
                 halo.AddToClassList("rarity-halo-outer");
-                float spread = qualityRank >= 3 ? -4f : -2.5f;
+                float spread = qualityRank >= 3 ? -3.5f : -2.2f;
                 halo.style.left = spread; halo.style.right = spread; halo.style.top = spread; halo.style.bottom = spread;
-                SetBorderAndRadius(halo, haloCol, qualityRank >= 3 ? 3.0f : 2.0f, radius + 3f);
+                SetBorderAndRadius(halo, haloCol, qualityRank >= 3 ? 2.5f : 1.8f, radius + 2f);
                 tile.Add(halo);
             }
             if (innerRimCol.a > 0.05f)
             {
                 var inner = new VisualElement { pickingMode = PickingMode.Ignore };
                 inner.AddToClassList("rarity-halo-inner");
-                SetBorderAndRadius(inner, innerRimCol, 1.2f, Mathf.Max(4f, radius - 2f));
+                SetBorderAndRadius(inner, innerRimCol, 1.1f, Mathf.Max(3f, radius - 2f));
                 tile.Add(inner);
             }
         }
@@ -216,6 +350,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
 
             void Refresh()
             {
@@ -248,9 +383,10 @@ namespace KhiVanChiTu.Remake
             hero.style.alignItems = Align.Stretch;
 
             var topRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var stageArt = new VisualElement { style = { width = 62, height = 62, flexShrink = 0 } };
-            SetBorderAndRadius(stageArt, new Color(0.84f, 0.60f, 0.16f, 0.72f), 1.5f, 10f);
-            CodexArtLoader.ApplyIconOrPlaceholder(stageArt, "Stages/stage_sword_forge", "[Kiếm Đài]");
+            var stageArt = new VisualElement { style = { width = 56, height = 56, flexShrink = 0, paddingTop = 4, paddingBottom = 4, paddingLeft = 4, paddingRight = 4, backgroundColor = new Color(0.08f, 0.05f, 0.05f, 0.90f) } };
+            stageArt.AddToClassList("art-slot");
+            SetBorderAndRadius(stageArt, new Color(0.56f, 0.44f, 0.34f, 0.85f), 1.5f, 8f);
+            CodexArtLoader.ApplyIconOrPlaceholder(stageArt, "Swords/sword_3d_icon_08", "[Kiếm Đài]", "RouteSwordTomb");
             topRow.Add(stageArt);
 
             var info = new VisualElement { style = { flexGrow = 1, marginLeft = 8, flexShrink = 1 } };
@@ -374,7 +510,7 @@ namespace KhiVanChiTu.Remake
                 Refresh();
             })
             {
-                name = mainLevel == 1 ? "btn-sword-merge-1" : "btn-sword-merge-fifa",
+                name = "btn-fifa-merge-exec",
                 text = waitLocked
                     ? "Đang luyện kiếm…"
                     : isTutorialFirstForge
@@ -382,7 +518,8 @@ namespace KhiVanChiTu.Remake
                         : (_fifaFodderBagIndices.Count > 0 ? $"Rèn Hợp Nhất ({Mathf.RoundToInt(chance * 100)}%)" : "Rèn Hợp Nhất")
             };
             forgeBtn.AddToClassList("btn-primary");
-            forgeBtn.SetEnabled(!waitLocked && mainLevel >= 1 && mainLevel < 10 && _fifaFodderBagIndices.Count > 0);
+            bool canForgeExec = !waitLocked && mainLevel >= 1 && mainLevel < 10 && _fifaFodderBagIndices.Count > 0 && (isTutorialFirstForge || save.linhThach >= mergeCost);
+            forgeBtn.EnableInClassList("btn-unaffordable", !canForgeExec);
             forgeBtn.style.marginRight = 5; forgeBtn.style.marginBottom = 4;
             actionRow.Add(forgeBtn);
 
@@ -391,27 +528,38 @@ namespace KhiVanChiTu.Remake
                 var autoFillBtn = new Button(() =>
                 {
                     AutoFillFifaFodders(save, engine, mainLevel);
+                    if (_fifaFodderBagIndices.Count == 0)
+                        engine.Notify(RemakeNotifyCategory.SwordPath, "Túi phôi kiếm đang trống! Treo máy hoặc vào Kiếm Mộ Cổ để kiếm thêm phôi.", true, RemakeNotifyZone.DrawerInline);
                     Refresh();
                 })
-                { name = "btn-sword-autofill", text = "Tự Điền Phôi" };
+                { name = "btn-fifa-autofill", text = "Tự Điền Phôi" };
                 autoFillBtn.AddToClassList("btn-secondary");
-                autoFillBtn.SetEnabled(!waitLocked && mainLevel >= 1 && mainLevel < 10 && save.swordInventoryLevels.Count > 0);
+                bool canAutoFill = !waitLocked && mainLevel >= 1 && mainLevel < 10 && save.swordInventoryLevels.Count > 0;
+                autoFillBtn.EnableInClassList("btn-unaffordable", !canAutoFill);
                 autoFillBtn.style.marginRight = 4; autoFillBtn.style.marginBottom = 4;
                 actionRow.Add(autoFillBtn);
 
                 var clearBtn = new Button(() => { _fifaFodderBagIndices.Clear(); Refresh(); }) { text = "Xóa Ô" };
                 clearBtn.AddToClassList("btn-compact");
-                clearBtn.SetEnabled(!waitLocked && _fifaFodderBagIndices.Count > 0);
+                clearBtn.EnableInClassList("btn-unaffordable", waitLocked || _fifaFodderBagIndices.Count == 0);
                 clearBtn.style.marginRight = 4; clearBtn.style.marginBottom = 4;
                 actionRow.Add(clearBtn);
 
-                var taliBtn = new Button(() => { _useForgeTalisman = !_useForgeTalisman; Refresh(); })
+                var taliBtn = new Button(() =>
+                {
+                    if (!_useForgeTalisman && save.forgeTalismanCount <= 0)
+                    {
+                        engine.Notify(RemakeNotifyCategory.SwordPath, "Thiếu Bùa Hộ Kiếm (hiện có 0)! Có thể mua tại Tàng Bảo Các.", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    _useForgeTalisman = !_useForgeTalisman;
+                    Refresh();
+                })
                 {
                     text = _useForgeTalisman ? $"Phù +10%: BẬT ({save.forgeTalismanCount})" : $"Phù +10% ({save.forgeTalismanCount})"
                 };
                 taliBtn.AddToClassList("btn-compact");
                 if (_useForgeTalisman) taliBtn.AddToClassList("selected");
-                taliBtn.SetEnabled(!waitLocked);
                 taliBtn.style.marginRight = 4; taliBtn.style.marginBottom = 4;
                 actionRow.Add(taliBtn);
 
@@ -423,7 +571,6 @@ namespace KhiVanChiTu.Remake
                     Refresh();
                 }) { text = "Ghép Nhanh Lv.1–3" };
                 quickBtn.AddToClassList("btn-compact");
-                quickBtn.SetEnabled(!waitLocked);
                 quickBtn.style.marginBottom = 4;
                 actionRow.Add(quickBtn);
             }
@@ -467,7 +614,7 @@ namespace KhiVanChiTu.Remake
                 text = "Tháo Kiếm Chọn"
             };
             unequipSwBtn.AddToClassList("btn-compact");
-            unequipSwBtn.SetEnabled(save.equippedSwordLevels.Count > 0);
+            unequipSwBtn.EnableInClassList("btn-unaffordable", save.equippedSwordLevels.Count == 0);
             unequipSwBtn.style.fontSize = 11f;
             unequipSwBtn.style.paddingLeft = 8;
             unequipSwBtn.style.paddingRight = 8;
@@ -608,8 +755,8 @@ namespace KhiVanChiTu.Remake
                     ApplySwordTierBorderGlow(tile, lv, isMain, 10f);
                     if (isFodder)
                     {
-                        tile.style.backgroundColor = new Color(0.86f, 0.96f, 0.91f);
-                        SetBorderAndRadius(tile, new Color(0.14f, 0.58f, 0.44f), 2.2f, 10f);
+                        tile.style.backgroundColor = new Color(0.10f, 0.22f, 0.17f, 0.96f);
+                        SetBorderAndRadius(tile, new Color(0.28f, 0.74f, 0.56f), 2.0f, 8f);
                     }
 
                     string tagText = isMain ? "CHÍNH" : isFodder ? $"PHÔI {fodderPos + 1}" : $"+{contribPct}%";
@@ -624,6 +771,7 @@ namespace KhiVanChiTu.Remake
                 bagCard.Add(bagGrid);
             }
             swRight.Add(bagCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static void SanitizeFifaSelection(RemakeSaveData save)
@@ -737,6 +885,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             bool treeOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.DaoVanTree, save.realmIndex, save.subStage);
             float clampedZoom = Mathf.Clamp(zoom, 0.48f, 1.75f);
 
@@ -784,14 +933,12 @@ namespace KhiVanChiTu.Remake
             {
                 var cap = bDef;
                 bool branchRevealed = false;
-                bool branchHasUpgrade = false;
                 for (int i = 0; i < visibleNodes.Count; i++)
                 {
                     var vn = visibleNodes[i];
                     if (vn.id == cap.rootId || vn.id.Contains(cap.prefix))
                     {
                         branchRevealed = true;
-                        if (engine.CanUnlockOrUpgradeNode(vn)) branchHasUpgrade = true;
                     }
                 }
                 if (!branchRevealed) continue;
@@ -810,22 +957,15 @@ namespace KhiVanChiTu.Remake
                 b.Add(new Label(cap.label)
                 {
                     pickingMode = PickingMode.Ignore,
-                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, flexShrink = 0, color = chipSel ? Color.white : new Color(0.09f, 0.36f, 0.29f) }
+                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, flexShrink = 0, color = chipSel ? Color.white : new Color(0.95f, 0.84f, 0.58f) }
                 });
-                if (branchHasUpgrade)
-                {
-                    var dot = new VisualElement { pickingMode = PickingMode.Ignore };
-                    dot.AddToClassList("badge-dot");
-                    dot.style.width = 9; dot.style.height = 9; dot.style.right = -3; dot.style.top = -3;
-                    b.Add(dot);
-                }
                 chipRow.Add(b);
             }
             body.Add(chipRow);
 
             // ZOOM & FIT-ALL CONTROLS
             var zoomRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 6 } };
-            zoomRow.Add(new Label($"Kéo để di chuyển · Zoom {Mathf.RoundToInt(clampedZoom * 100)}%") { style = { fontSize = 11.5f, color = new Color(0.32f, 0.42f, 0.37f) } });
+            zoomRow.Add(new Label($"Kéo để di chuyển · Zoom {Mathf.RoundToInt(clampedZoom * 100)}%") { style = { fontSize = 11.5f, color = new Color(0.84f, 0.78f, 0.66f) } });
             var zBtns = new VisualElement { style = { flexDirection = FlexDirection.Row } };
             var bOut = new Button(() => onViewportChanged?.Invoke(pan * 0.82f, Mathf.Max(0.48f, clampedZoom - 0.22f))) { text = "Thu -" };
             var bFit = new Button(() =>
@@ -842,7 +982,7 @@ namespace KhiVanChiTu.Remake
             zoomRow.Add(zBtns);
             body.Add(zoomRow);
 
-            // INTERACTIVE CONSTELLATION CANVAS (DRAG PAN + TRUE NODE SCALING)
+            // INTERACTIVE CONSTELLATION CANVAS (DARK CONSTELLATION SKY)
             var canvas = new VisualElement
             {
                 style =
@@ -850,7 +990,8 @@ namespace KhiVanChiTu.Remake
                     width = Length.Percent(100),
                     height = 286,
                     overflow = Overflow.Hidden,
-                    backgroundColor = new Color(0.95f, 0.96f, 0.93f),
+                    backgroundColor = new Color(0.09f, 0.07f, 0.07f, 0.96f),
+                    unityBackgroundImageTintColor = new Color(0.32f, 0.28f, 0.24f, 0.55f),
                     marginBottom = 8
                 }
             };
@@ -964,10 +1105,10 @@ namespace KhiVanChiTu.Remake
                         alignItems = Align.Center,
                         justifyContent = Justify.Center,
                         overflow = Overflow.Visible,
-                        backgroundColor = unlocked ? new Color(1f, 0.97f, 0.88f) : new Color(0.92f, 0.95f, 0.93f)
+                        backgroundColor = unlocked ? new Color(0.24f, 0.14f, 0.10f, 0.96f) : new Color(0.11f, 0.08f, 0.08f, 0.94f)
                     }
                 };
-                Color border = selected ? new Color(0.92f, 0.58f, 0.08f) : unlocked ? new Color(0.16f, 0.58f, 0.46f) : canUp ? new Color(0.84f, 0.66f, 0.22f) : new Color(0.68f, 0.72f, 0.70f);
+                Color border = selected ? new Color(0.95f, 0.72f, 0.26f) : unlocked ? new Color(0.32f, 0.76f, 0.56f) : canUp ? new Color(0.84f, 0.66f, 0.22f) : new Color(0.45f, 0.38f, 0.32f);
                 SetBorderAndRadius(nodeBtn, border, selected ? 3f : 1.5f, halfNode);
 
                 var ico = new VisualElement
@@ -984,24 +1125,8 @@ namespace KhiVanChiTu.Remake
                     nodeBtn.Add(new Label($"{lv}/{n.maxLevel}")
                     {
                         pickingMode = PickingMode.Ignore,
-                        style = { fontSize = lvFont, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.12f, 0.16f, 0.14f), flexShrink = 0, marginTop = -1 }
+                        style = { fontSize = lvFont, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.90f, 0.78f), flexShrink = 0, marginTop = -1 }
                     });
-                }
-
-                // Red Notification Dot on EVERY upgradeable node!
-                if (canUp)
-                {
-                    var dot = new VisualElement { pickingMode = PickingMode.Ignore };
-                    dot.AddToClassList("badge-dot");
-                    dot.style.width = dotSize;
-                    dot.style.height = dotSize;
-                    dot.style.borderTopLeftRadius = dotSize * 0.5f;
-                    dot.style.borderTopRightRadius = dotSize * 0.5f;
-                    dot.style.borderBottomLeftRadius = dotSize * 0.5f;
-                    dot.style.borderBottomRightRadius = dotSize * 0.5f;
-                    dot.style.right = -2;
-                    dot.style.top = -2;
-                    nodeBtn.Add(dot);
                 }
 
                 nodeWrap.Add(nodeBtn);
@@ -1016,8 +1141,8 @@ namespace KhiVanChiTu.Remake
                             marginTop = 2,
                             fontSize = Mathf.Clamp(Mathf.RoundToInt(8.5f * clampedZoom), 9, 12),
                             unityFontStyleAndWeight = FontStyle.Bold,
-                            color = new Color(0.14f, 0.24f, 0.20f),
-                            backgroundColor = new Color(0.99f, 0.98f, 0.94f, 0.90f),
+                            color = new Color(0.95f, 0.85f, 0.64f),
+                            backgroundColor = new Color(0.09f, 0.07f, 0.07f, 0.92f),
                             paddingLeft = 4, paddingRight = 4, paddingTop = 1, paddingBottom = 1,
                             borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5
                         }
@@ -1051,23 +1176,62 @@ namespace KhiVanChiTu.Remake
             dHead.Add(dMeta);
             detail.Add(dHead);
 
-            var dAct = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginTop = 7 } };
+            int remainingLv = Mathf.Max(0, sel.maxLevel - selLv);
+            int bulkSteps = Mathf.Min(5, remainingLv);
+            double bulkTotalCost = 0;
+            for (int s = 0; s < bulkSteps; s++)
+                bulkTotalCost += engine.GetDaoVanUpgradeCost(sel, selLv + s);
+            bool canBulk = bulkSteps >= 2 && engine.CanUnlockOrUpgradeNode(sel) &&
+                (sel.costsDaoPoints ? save.daoPoints >= bulkTotalCost : save.linhThach >= bulkTotalCost);
+
+            var dAct = new VisualElement { style = { flexDirection = FlexDirection.Column, marginTop = 7 } };
             string costStr = selMax ? "Đã đạt Đỉnh Phong" : sel.costsDaoPoints ? $"Tiêu hao: {selCost:0} Điểm Đạo Vận" : $"Tiêu hao: {CultivationTable.FormatNumber(selCost)} Linh Thạch";
-            dAct.Add(new Label(costStr) { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold } });
+            dAct.Add(new Label(costStr) { style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f) } });
+            if (bulkSteps >= 2)
+            {
+                string bCostStr = sel.costsDaoPoints ? $"{bulkTotalCost:0} Điểm Đạo Vận" : $"{CultivationTable.FormatNumber(bulkTotalCost)} LT";
+                dAct.Add(new Label($"Tổng +{bulkSteps} cấp: {bCostStr}") { style = { fontSize = 11f, color = new Color(0.76f, 0.70f, 0.62f), marginTop = 1 } });
+            }
+
+            var btnRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd, marginTop = 6 } };
             var upBtn = new Button(() =>
             {
-                if (engine.TryUpgradeDaoVanNode(sel.id))
+                engine.TryUpgradeDaoVanNode(sel.id);
+                body.Clear();
+                BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
+            })
+            {
+                name = "btn-daovan-upgrade-one",
+                text = selMax ? "Đã Tối Đa" : (selLv == 0 ? "Khai Mở" : "Nâng Cấp +1")
+            };
+            upBtn.AddToClassList("btn-primary");
+            upBtn.EnableInClassList("btn-unaffordable", !selCan);
+            upBtn.style.marginRight = bulkSteps >= 2 ? 6 : 0;
+            upBtn.style.marginBottom = 4;
+            btnRow.Add(upBtn);
+
+            if (bulkSteps >= 2)
+            {
+                var bulkBtn = new Button(() =>
                 {
+                    engine.TryUpgradeDaoVanNodeBulk(sel.id, bulkSteps, out _);
                     body.Clear();
                     BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
-                }
-            })
-            { text = selMax ? "Đã Tối Đa" : (selLv == 0 ? "Khai Mở" : "Nâng Cấp") };
-            upBtn.AddToClassList("btn-primary");
-            upBtn.SetEnabled(selCan);
-            dAct.Add(upBtn);
+                })
+                {
+                    name = "btn-daovan-bulk-5",
+                    text = $"Nâng +{bulkSteps} Cấp"
+                };
+                bulkBtn.AddToClassList("btn-secondary");
+                bulkBtn.EnableInClassList("btn-unaffordable", !canBulk);
+                bulkBtn.style.marginBottom = 4;
+                btnRow.Add(bulkBtn);
+            }
+
+            dAct.Add(btnRow);
             detail.Add(dAct);
             daoRight.Add(detail);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static void ComputeDaoVanFitViewport(List<DaoVanNodeSpec> visibleNodes, out Vector2 pan, out float zoom)
@@ -1109,6 +1273,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             if (_uiAlchemyPillIdx < 0) _uiAlchemyPillIdx = Mathf.Clamp(save.realmIndex, 0, 7);
 
             void Refresh()
@@ -1126,107 +1291,8 @@ namespace KhiVanChiTu.Remake
             int brewChancePct = Mathf.RoundToInt(engine.GetAlchemyBrewSuccessChance(_uiAlchemyPillIdx) * 100f);
             engine.GetAlchemyQualityOdds(out int haPct, out int trungPct, out int thuongPct, out int cucPct);
 
-            // HERO CAULDRON STAGE
-            var hero = new VisualElement();
-            hero.AddToClassList("stage-hero-box");
-            hero.style.alignItems = Align.Stretch;
-
-            var topRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var cauldronWrap = new VisualElement { style = { width = 76, height = 76, flexShrink = 0 } };
-            SetBorderAndRadius(cauldronWrap, new Color(0.86f, 0.56f, 0.14f, 0.72f), 1.5f, 12f);
-            CodexArtLoader.ApplyIconOrPlaceholder(cauldronWrap, "Stages/stage_alchemy_cauldron", "[Luyện Đan Lô]");
-            var flameBadge = new VisualElement { style = { position = Position.Absolute, right = 2, bottom = 2, width = 26, height = 26, backgroundColor = new Color(1f, 0.96f, 0.88f, 0.95f) } };
-            SetBorderAndRadius(flameBadge, new Color(0.88f, 0.42f, 0.14f), 1.5f, 13f);
-            CodexArtLoader.ApplyIconOrPlaceholder(flameBadge, CultivationTable.GetSpiritFlameCodexKey(save.spiritFlameTier), "[Hỏa]");
-            cauldronWrap.Add(flameBadge);
-            topRow.Add(cauldronWrap);
-
-            var info = new VisualElement { style = { flexGrow = 1, marginLeft = 8, flexShrink = 1 } };
-            info.Add(HeadingLabel("Đan Các · Cửu Long Luyện Đan Lô", 16.5f));
-            info.Add(new Label($"Đan Sư: {CultivationTable.GetAlchemistRankName(save.alchemistRank)} (XP {save.alchemistXp})") { style = { fontSize = 11.5f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            info.Add(new Label($"Chân Hỏa: {CultivationTable.GetSpiritFlameName(save.spiritFlameTier)} ({save.spiritFlameXp}/{CultivationTable.GetSpiritFlameNextTierXp(save.spiritFlameTier)} XP)") { style = { fontSize = 11.5f, color = new Color(0.72f, 0.34f, 0.10f), marginTop = 1, whiteSpace = WhiteSpace.Normal } });
-            info.Add(new Label($"Dược Trần: {save.herbDust} · {ActStageDatabaseSO.GetHerbName(herbTier)}: {ownedHerbs}/{reqHerbs}") { style = { fontSize = 11.5f, color = new Color(0.16f, 0.56f, 0.44f), marginTop = 1, whiteSpace = WhiteSpace.Normal } });
-            topRow.Add(info);
-            hero.Add(topRow);
-
-            if (!unlocked)
-                hero.Add(new Label($"Mở khóa Luyện Đan tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.Alchemy)}.") { style = { fontSize = 12, color = new Color(0.78f, 0.25f, 0.14f), marginTop = 4, whiteSpace = WhiteSpace.Normal } });
-
-            // 4x2 RECIPE GRID
-            var pillTabs = new VisualElement();
-            pillTabs.AddToClassList("grid-wrap");
-            pillTabs.style.justifyContent = Justify.SpaceBetween;
-            pillTabs.style.marginTop = 7;
-            for (int p = 0; p < 8; p++)
-            {
-                int capP = p;
-                var b = new Button(() => { _uiAlchemyPillIdx = capP; Refresh(); })
-                {
-                    text = CultivationTable.GetPillNameForRealmBreakthrough(p).Replace(" Đan", ""),
-                    style =
-                    {
-                        width = Length.Percent(24.0f),
-                        marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 4,
-                        fontSize = 10f, paddingLeft = 3, paddingRight = 3, paddingTop = 5, paddingBottom = 5,
-                        overflow = Overflow.Hidden
-                    }
-                };
-                b.AddToClassList("btn-compact");
-                if (p == _uiAlchemyPillIdx) b.AddToClassList("selected");
-                pillTabs.Add(b);
-            }
-            hero.Add(pillTabs);
-
-            // BREW SUCCESS % & QUALITY ODDS PREVIEW
-            var oddsBox = new VisualElement { style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 9, paddingRight = 9, marginTop = 3, backgroundColor = new Color(0.96f, 0.98f, 0.95f) } };
-            SetBorderAndRadius(oddsBox, new Color(0.18f, 0.56f, 0.44f, 0.45f), 1f, 8f);
-            oddsBox.Add(new Label($"Tỉ lệ thành đan: {brewChancePct}%  ·  Cần: {reqHerbs} {ActStageDatabaseSO.GetHerbName(herbTier)} + {CultivationTable.FormatNumber(ltCost)} LT")
-            {
-                style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12, color = new Color(0.11f, 0.48f, 0.36f), whiteSpace = WhiteSpace.Normal }
-            });
-            oddsBox.Add(new Label($"Xác suất phẩm chất: Hạ {haPct}% · Trung {trungPct}% · Thượng {thuongPct}% · Cực {cucPct}%")
-            {
-                style = { fontSize = 11, color = new Color(0.35f, 0.44f, 0.40f), marginTop = 2, whiteSpace = WhiteSpace.Normal }
-            });
-            hero.Add(oddsBox);
-
-            // LIVE 3.5s BREW COUNTDOWN SLIDE BAR
-            var brewBox = new VisualElement { style = { marginTop = 6 } };
-            string brewLabelTxt = engine.IsBrewingPill
-                ? $"Đang luyện {CultivationTable.GetPillNameForRealmBreakthrough(engine.BrewingTargetRealm)}... còn {engine.BrewTimeRemaining:0.0}s ({Mathf.RoundToInt(engine.BrewProgress01 * 100)}%)"
-                : $"Sẵn sàng khai lò {pillName} · Thời gian ngưng đan: {GameplayEngine.BrewDuration:0.0}s";
-            brewBox.Add(new Label(brewLabelTxt) { name = "alchemy-brew-label", style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.72f, 0.36f, 0.06f), marginBottom = 3, whiteSpace = WhiteSpace.Normal } });
-            var brewTrack = new VisualElement { style = { width = Length.Percent(100), height = 11 } };
-            brewTrack.AddToClassList("bar-track");
-            var brewFill = new VisualElement { name = "alchemy-brew-fill", style = { width = Length.Percent(engine.BrewProgress01 * 100f) } };
-            brewFill.AddToClassList("bar-fill-alchemy");
-            brewTrack.Add(brewFill);
-            brewBox.Add(brewTrack);
-            hero.Add(brewBox);
-
-            // BREW CTA ROW
-            var recipeRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginTop = 7 } };
-            var leftP = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexShrink = 1 } };
-            var pillIcon = new VisualElement { style = { width = 30, height = 30, marginRight = 6, flexShrink = 0 } };
-            CodexArtLoader.ApplyIconOrPlaceholder(pillIcon, CultivationTable.GetPillCodexKey(_uiAlchemyPillIdx), "[Đan]");
-            leftP.Add(pillIcon);
-            leftP.Add(new Label($"{pillName} ({brewChancePct}%)") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f } });
-            recipeRow.Add(leftP);
-
-            var brewBtn = new Button(() => { engine.TryStartBrewPill(_uiAlchemyPillIdx); Refresh(); })
-            {
-                text = engine.IsBrewingPill ? "Đang Ngưng Đan..." : $"Khai Lò ({GameplayEngine.BrewDuration:0.0}s)"
-            };
-            brewBtn.AddToClassList("btn-primary");
-            brewBtn.SetEnabled(unlocked && !engine.IsBrewingPill);
-            CreatePcSplit(body, out var alcLeft, out var alcRight);
-            recipeRow.Add(brewBtn);
-            hero.Add(recipeRow);
-            alcLeft.Add(hero);
-
-            // SMART OWNED PILL INVENTORY GRID + EXCESS PILL SINKS
-            var ownedStacks = new List<RemakePillStackEntry>();
             int totalPills = 0;
+            var ownedStacks = new List<RemakePillStackEntry>();
             for (int i = 0; i < save.pills.Count; i++)
             {
                 var st = save.pills[i];
@@ -1235,162 +1301,350 @@ namespace KhiVanChiTu.Remake
                 if (_uiAlchemyShowAllPills || st.realmTarget == _uiAlchemyPillIdx)
                     ownedStacks.Add(st);
             }
-            ownedStacks.Sort((a, b) =>
-            {
-                if (a.realmTarget != b.realmTarget) return b.realmTarget.CompareTo(a.realmTarget);
-                return ((int)b.quality).CompareTo((int)a.quality);
-            });
+            ownedStacks.Sort((a, b) => a.realmTarget != b.realmTarget ? b.realmTarget.CompareTo(a.realmTarget) : ((int)b.quality).CompareTo((int)a.quality));
 
-            RemakePillStackEntry selStack = null;
-            for (int i = 0; i < ownedStacks.Count; i++)
-                if (ownedStacks[i].realmTarget == _uiAlchemySelectedRealm && ownedStacks[i].quality == _uiAlchemySelectedQuality)
-                { selStack = ownedStacks[i]; break; }
-            if (selStack == null && ownedStacks.Count > 0)
+            // MASTER-DETAIL WORKBENCH: LEFT = COMPACT PILL SELECTOR RAIL | RIGHT = VISUAL CAULDRON WORKBENCH
+            var shell = new VisualElement();
+            shell.AddToClassList("wb-shell");
+
+            var rail = new VisualElement();
+            rail.AddToClassList("wb-rail");
+            var railTitle = HeadingLabel("Chọn Đan Dược", 14.5f, new Color(0.94f, 0.78f, 0.42f));
+            railTitle.style.marginBottom = 6;
+            railTitle.style.width = Length.Percent(100);
+            rail.Add(railTitle);
+
+            for (int p = 0; p < 8; p++)
             {
-                selStack = ownedStacks[0];
-                _uiAlchemySelectedRealm = selStack.realmTarget;
-                _uiAlchemySelectedQuality = selStack.quality;
+                int capP = p;
+                int ownedOfPill = 0;
+                for (int k = 0; k < save.pills.Count; k++)
+                    if (save.pills[k] != null && save.pills[k].realmTarget == p) ownedOfPill += save.pills[k].count;
+
+                var itemBtn = new Button(() => { _uiAlchemyPillIdx = capP; _uiAlchemySubTab = 0; Refresh(); });
+                itemBtn.AddToClassList("wb-rail-item");
+                if (p == _uiAlchemyPillIdx && _uiAlchemySubTab == 0) itemBtn.AddToClassList("selected");
+
+                var pIcon = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 28, height = 28, marginRight = 7, flexShrink = 0 } };
+                pIcon.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(pIcon, CultivationTable.GetPillCodexKey(p), "[Đan]");
+                itemBtn.Add(pIcon);
+
+                var txtCol = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
+                txtCol.Add(new Label(CultivationTable.GetPillNameForRealmBreakthrough(p).Replace(" Đan", ""))
+                { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.91f, 0.82f), marginBottom = 0 } });
+                txtCol.Add(new Label($"Có: {ownedOfPill}")
+                { pickingMode = PickingMode.Ignore, style = { fontSize = 9.5f, color = ownedOfPill > 0 ? new Color(0.45f, 0.88f, 0.65f) : new Color(0.68f, 0.60f, 0.52f) } });
+                itemBtn.Add(txtCol);
+                rail.Add(itemBtn);
+            }
+            shell.Add(rail);
+
+            // RIGHT WORKBENCH STAGE
+            var stage = new VisualElement();
+            stage.AddToClassList("wb-stage");
+
+            // Top Ribbon: Mode Switcher (Lò Luyện Đan | Kho Đan) + Rank/Flame Chips
+            var ribbon = new VisualElement();
+            ribbon.AddToClassList("wb-tab-ribbon");
+            var tabRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            var tabForge = new Button(() => { _uiAlchemySubTab = 0; Refresh(); }) { text = "Lò Luyện Đan" };
+            tabForge.AddToClassList("btn-compact");
+            if (_uiAlchemySubTab == 0) tabForge.AddToClassList("selected");
+            tabForge.style.marginRight = 5;
+            tabRow.Add(tabForge);
+
+            var tabBag = new Button(() => { _uiAlchemySubTab = 1; Refresh(); }) { text = $"Kho Đan ({totalPills})" };
+            tabBag.AddToClassList("btn-compact");
+            if (_uiAlchemySubTab == 1) tabBag.AddToClassList("selected");
+            tabRow.Add(tabBag);
+            ribbon.Add(tabRow);
+
+            var cpChip = new Label($"Đan Sư Bậc {save.alchemistRank} · Chân Hỏa Bậc {save.spiritFlameTier}")
+            { style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.78f, 0.40f) } };
+            ribbon.Add(cpChip);
+            stage.Add(ribbon);
+
+            // Compact Permanent Passive Chip Strip (shows real Combat Power contribution!)
+            var passiveStrip = new VisualElement();
+            passiveStrip.AddToClassList("wb-stat-strip");
+            float rankAtk = Mathf.Max(0, save.alchemistRank - 1) * 2.5f;
+            float rankHp = Mathf.Max(0, save.alchemistRank - 1) * 3.0f;
+            float flameAtk = Mathf.Max(0, save.spiritFlameTier - 1) * 4.0f;
+            float flameDr = Mathf.Max(0, save.spiritFlameTier - 1) * 3.0f;
+            passiveStrip.Add(new Label($"Đan Sư: +{rankAtk:0.#}% Công · +{rankHp:0.#}% Máu") { style = { color = new Color(0.48f, 0.88f, 0.66f) } });
+            passiveStrip[passiveStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            passiveStrip.Add(new Label($"Chân Hỏa ({save.spiritFlameXp}/{CultivationTable.GetSpiritFlameNextTierXp(save.spiritFlameTier)}): +{flameAtk:0.#}% ST · +{flameDr:0.#}% Kháng") { style = { color = new Color(0.95f, 0.75f, 0.36f) } });
+            passiveStrip[passiveStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            passiveStrip.Add(new Label($"Dược Trần: {save.herbDust}") { style = { color = new Color(0.84f, 0.77f, 0.66f) } });
+            passiveStrip[passiveStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            stage.Add(passiveStrip);
+
+            if (!unlocked)
+            {
+                stage.Add(new Label($"Mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.Alchemy)}.")
+                { style = { fontSize = 12.5f, color = new Color(1f, 0.52f, 0.44f), marginBottom = 8 } });
             }
 
-            var invCard = new VisualElement();
-            invCard.AddToClassList("card-light");
-
-            var invHead = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 6 } };
-            invHead.Add(HeadingLabel($"Kho Đan Thông Minh ({totalPills} viên)", 16f));
-            var invBtns = new VisualElement { style = { flexDirection = FlexDirection.Row } };
-            var filterBtn = new Button(() => { _uiAlchemyShowAllPills = !_uiAlchemyShowAllPills; Refresh(); })
-            { text = _uiAlchemyShowAllPills ? "Đang xem: Tất Cả" : "Đang xem: Đan Chọn" };
-            filterBtn.AddToClassList("btn-compact");
-            filterBtn.style.fontSize = 10.5f; filterBtn.style.marginRight = 4;
-            invBtns.Add(filterBtn);
-
-            var mergeAllBtn = new Button(() => { engine.TryMergeAllPills(_uiAlchemyPillIdx); Refresh(); }) { text = "Hợp Nhanh 3→1" };
-            mergeAllBtn.AddToClassList("btn-compact");
-            mergeAllBtn.SetEnabled(unlocked);
-            mergeAllBtn.style.fontSize = 10.5f;
-            invBtns.Add(mergeAllBtn);
-            invHead.Add(invBtns);
-            invCard.Add(invHead);
-
-            if (ownedStacks.Count == 0)
+            if (_uiAlchemySubTab == 0)
             {
-                invCard.Add(new Label("Chưa có đan dược nào trong kho. Hãy Khai Lò Luyện Đan phía trên!") { style = { fontSize = 12.5f, color = new Color(0.45f, 0.50f, 0.47f), whiteSpace = WhiteSpace.Normal } });
+                // VISUAL CRAFTING BENCH: [INPUT HERB + LT] -> [CAULDRON + FLAME] -> [OUTPUT PILL RESULT]
+                var benchRow = new VisualElement
+                {
+                    style =
+                    {
+                        flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.Center,
+                        marginTop = 8, marginBottom = 10, paddingTop = 10, paddingBottom = 10,
+                        backgroundColor = new Color(0.08f, 0.05f, 0.05f, 0.85f), borderTopLeftRadius = 6, borderTopRightRadius = 6,
+                        borderBottomLeftRadius = 6, borderBottomRightRadius = 6, borderTopWidth = 1, borderBottomWidth = 1,
+                        borderLeftWidth = 1, borderRightWidth = 1, borderTopColor = new Color(0.45f, 0.35f, 0.27f),
+                        borderBottomColor = new Color(0.45f, 0.35f, 0.27f), borderLeftColor = new Color(0.45f, 0.35f, 0.27f),
+                        borderRightColor = new Color(0.45f, 0.35f, 0.27f)
+                    }
+                };
+
+                // Slot 1: Herb Input (clickable quick-link to Treasure Shop when lacking herbs!)
+                var inWrap = new VisualElement { style = { alignItems = Align.Center } };
+                bool enoughHerb = ownedHerbs >= reqHerbs;
+                var herbSlot = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    if (!enoughHerb)
+                        OnRequestNavigateToResourceSource?.Invoke(RemakeResourceLinkKind.Herb);
+                })
+                {
+                    name = "btn-alchemy-herb-slot",
+                    style = { paddingLeft = 0, paddingRight = 0, paddingTop = 0, paddingBottom = 0, marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0 }
+                };
+                herbSlot.AddToClassList("wb-slot-box");
+                if (!enoughHerb)
+                    SetBorderAndRadius(herbSlot, new Color(0.95f, 0.42f, 0.34f), 2f, 8f);
+                var herbIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 44, height = 44 } };
+                herbIco.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(herbIco, "", "[Dược]", herbTier >= 5 ? "HerbSnowLotus" : herbTier >= 3 ? "HerbLingzhi" : "HerbCondensing");
+                herbSlot.Add(herbIco);
+                inWrap.Add(herbSlot);
+                inWrap.Add(new Label($"{ownedHerbs}/{reqHerbs} {ActStageDatabaseSO.GetHerbName(herbTier)}")
+                { style = { fontSize = 10f, marginTop = 4, color = enoughHerb ? new Color(0.46f, 0.88f, 0.64f) : new Color(1f, 0.50f, 0.42f), unityTextAlign = TextAnchor.MiddleCenter } });
+                if (!enoughHerb)
+                    inWrap.Add(MakeMissingResourceLinkButton("Đổi Cửa Hàng →", RemakeResourceLinkKind.Herb, "btn-alchemy-goto-shop-herb"));
+                benchRow.Add(inWrap);
+
+                var arrow1 = new Label("→");
+                arrow1.AddToClassList("wb-arrow");
+                benchRow.Add(arrow1);
+
+                // Slot 2: Cauldron + Spirit Flame
+                var caulWrap = new VisualElement { style = { alignItems = Align.Center } };
+                var cauldronSlot = new VisualElement();
+                cauldronSlot.AddToClassList("wb-slot-box");
+                cauldronSlot.style.width = 76; cauldronSlot.style.height = 76;
+                var caulIco = new VisualElement { style = { width = 56, height = 56 } };
+                caulIco.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(caulIco, "Stages/stage_alchemy_cauldron", "[Lò]");
+                cauldronSlot.Add(caulIco);
+                var flameMini = new VisualElement { style = { position = Position.Absolute, right = 2, bottom = 2, width = 22, height = 22 } };
+                flameMini.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(flameMini, CultivationTable.GetSpiritFlameCodexKey(save.spiritFlameTier), "[Hỏa]");
+                cauldronSlot.Add(flameMini);
+                caulWrap.Add(cauldronSlot);
+                bool enoughLt = save.linhThach >= ltCost;
+                caulWrap.Add(new Label($"{CultivationTable.FormatNumber(ltCost)} LT")
+                { style = { fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, marginTop = 4, color = enoughLt ? new Color(0.95f, 0.78f, 0.38f) : new Color(1f, 0.50f, 0.42f) } });
+                benchRow.Add(caulWrap);
+
+                var arrow2 = new Label("→");
+                arrow2.AddToClassList("wb-arrow");
+                benchRow.Add(arrow2);
+
+                // Slot 3: Output Pill Result (empty slot until brewed/owned, shows glowing pill preview)
+                int ownedTargetCount = 0;
+                for (int k = 0; k < save.pills.Count; k++)
+                    if (save.pills[k] != null && save.pills[k].realmTarget == _uiAlchemyPillIdx && save.pills[k].quality != RemakePillQuality.PheDan)
+                        ownedTargetCount += save.pills[k].count;
+
+                var outWrap = new VisualElement { style = { alignItems = Align.Center } };
+                var outSlot = new VisualElement();
+                outSlot.AddToClassList("wb-slot-box");
+                outSlot.AddToClassList("result");
+                var outIco = new VisualElement { style = { width = 52, height = 52, opacity = (ownedTargetCount > 0 || engine.IsBrewingPill) ? 1f : 0.32f } };
+                outIco.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(outIco, CultivationTable.GetPillCodexKey(_uiAlchemyPillIdx), "[Đan]");
+                outSlot.Add(outIco);
+                if (ownedTargetCount > 0)
+                {
+                    outSlot.Add(new Label($"x{ownedTargetCount}")
+                    { style = { position = Position.Absolute, right = 4, bottom = 2, fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.82f, 0.44f) } });
+                }
+                outWrap.Add(outSlot);
+                outWrap.Add(new Label(pillName)
+                { style = { fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, marginTop = 4, color = new Color(0.96f, 0.89f, 0.76f) } });
+                benchRow.Add(outWrap);
+                stage.Add(benchRow);
+
+                // LIVE BREW PROGRESS SLIDER & ODDS
+                var brewBox = new VisualElement { style = { marginBottom = 10 } };
+                string brewLabelTxt = engine.IsBrewingPill
+                    ? $"Đang luyện {CultivationTable.GetPillNameForRealmBreakthrough(engine.BrewingTargetRealm)}... {Mathf.RoundToInt(engine.BrewProgress01 * 100)}% ({engine.BrewTimeRemaining:0.0}s)"
+                    : $"Tỉ lệ thành đan: {brewChancePct}%  ·  Hạ {haPct}% · Trung {trungPct}% · Thượng {thuongPct}% · Cực {cucPct}%";
+                brewBox.Add(new Label(brewLabelTxt)
+                {
+                    name = "alchemy-brew-label",
+                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.79f, 0.44f), marginBottom = 5, whiteSpace = WhiteSpace.Normal }
+                });
+                var brewTrack = new VisualElement { style = { width = Length.Percent(100), height = 13 } };
+                brewTrack.AddToClassList("bar-track");
+                var brewFill = new VisualElement { name = "alchemy-brew-fill", style = { width = Length.Percent(engine.BrewProgress01 * 100f) } };
+                brewFill.AddToClassList("bar-fill-alchemy");
+                brewTrack.Add(brewFill);
+                brewBox.Add(brewTrack);
+                stage.Add(brewBox);
+
+                // PRIMARY ACTION ROW
+                var ctaRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center } };
+                var mergeQuickBtn = new Button(() =>
+                {
+                    if (!unlocked)
+                    {
+                        engine.Notify(RemakeNotifyCategory.Alchemy, $"Luyện Đan mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.Alchemy)}!", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    int merged = engine.TryMergeAllPills(_uiAlchemyPillIdx);
+                    if (merged <= 0)
+                        engine.Notify(RemakeNotifyCategory.Alchemy, "Cần ít nhất 3 viên Hạ Phẩm hoặc Trung Phẩm cùng loại để Hợp Đan 3→1!", true, RemakeNotifyZone.DrawerInline);
+                    Refresh();
+                }) { text = "Hợp Đan 3→1" };
+                mergeQuickBtn.AddToClassList("btn-secondary");
+                bool canMergeAny = unlocked && (engine.GetPillCount(_uiAlchemyPillIdx, RemakePillQuality.HaPham) >= 3 || engine.GetPillCount(_uiAlchemyPillIdx, RemakePillQuality.TrungPham) >= 3);
+                mergeQuickBtn.EnableInClassList("btn-unaffordable", !canMergeAny);
+                ctaRow.Add(mergeQuickBtn);
+
+                double brewLtCost = CultivationTable.GetPillBrewLinhThachCost(_uiAlchemyPillIdx);
+                bool canBrewPill = unlocked && !engine.IsBrewingPill && enoughHerb && save.linhThach >= brewLtCost;
+                var brewBtn = new Button(() => { engine.TryStartBrewPill(_uiAlchemyPillIdx); Refresh(); })
+                {
+                    text = engine.IsBrewingPill ? "Đang Ngưng Đan..." : $"Khai Lò ({GameplayEngine.BrewDuration:0.0}s)"
+                };
+                brewBtn.AddToClassList("btn-primary");
+                brewBtn.style.minWidth = 156;
+                brewBtn.EnableInClassList("btn-unaffordable", !canBrewPill);
+                ctaRow.Add(brewBtn);
+                stage.Add(ctaRow);
             }
             else
             {
-                var pillGrid = new VisualElement();
-                pillGrid.AddToClassList("grid-wrap");
+                // SUB-TAB 1: KHO DAN (CLEAN ICON GRID + SELECTED PILL ACTIONS)
+                RemakePillStackEntry selStack = null;
                 for (int i = 0; i < ownedStacks.Count; i++)
+                    if (ownedStacks[i].realmTarget == _uiAlchemySelectedRealm && ownedStacks[i].quality == _uiAlchemySelectedQuality)
+                    { selStack = ownedStacks[i]; break; }
+                if (selStack == null && ownedStacks.Count > 0)
                 {
-                    var st = ownedStacks[i];
-                    bool isSel = selStack != null && st.realmTarget == selStack.realmTarget && st.quality == selStack.quality;
-                    var tile = new Button(() =>
-                    {
-                        _uiAlchemySelectedRealm = st.realmTarget;
-                        _uiAlchemySelectedQuality = st.quality;
-                        Refresh();
-                    })
-                    {
-                        style = { width = 86, height = 88, marginRight = 4, marginBottom = 5, paddingLeft = 2, paddingRight = 2 }
-                    };
-                    tile.AddToClassList("grid-tile");
-                    if (isSel) tile.AddToClassList("grid-tile-selected");
-
-                    Color qColor = GetPillQualityColor(st.quality);
-                    var cntLbl = new Label($"x{st.count}")
-                    {
-                        pickingMode = PickingMode.Ignore,
-                        style = { position = Position.Absolute, right = 3, top = 2, fontSize = 10f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.24f, 0.20f) }
-                    };
-                    tile.Add(cntLbl);
-
-                    var pIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 30, height = 30, minWidth = 30, minHeight = 30, flexShrink = 0, marginTop = 6 } };
-                    pIco.AddToClassList("icon-fixed");
-                    CodexArtLoader.ApplyIconOrPlaceholder(pIco, CultivationTable.GetPillCodexKey(st.realmTarget), "[Đan]");
-                    tile.Add(pIco);
-                    tile.Add(new Label(CultivationTable.GetPillNameForRealmBreakthrough(st.realmTarget).Replace(" Đan", "")) { pickingMode = PickingMode.Ignore, style = { fontSize = 9.5f, unityFontStyleAndWeight = FontStyle.Bold, flexShrink = 0, unityTextAlign = TextAnchor.MiddleCenter } });
-                    tile.Add(new Label(GetShortPillQuality(st.quality)) { pickingMode = PickingMode.Ignore, style = { fontSize = 9f, unityFontStyleAndWeight = FontStyle.Bold, color = qColor, flexShrink = 0 } });
-                    pillGrid.Add(tile);
+                    selStack = ownedStacks[0];
+                    _uiAlchemySelectedRealm = selStack.realmTarget;
+                    _uiAlchemySelectedQuality = selStack.quality;
                 }
-                invCard.Add(pillGrid);
+
+                var filterRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, marginBottom = 8 } };
+                var filterBtn = new Button(() => { _uiAlchemyShowAllPills = !_uiAlchemyShowAllPills; Refresh(); })
+                { text = _uiAlchemyShowAllPills ? "Lọc: Tất Cả Đan" : "Lọc: Đan Đang Chọn" };
+                filterBtn.AddToClassList("btn-compact");
+                filterRow.Add(filterBtn);
+
+                if (save.herbDust > 0 && save.spiritFlameTier < 4)
+                {
+                    var dustBtn = new Button(() => { engine.TrySacrificePillToFlame(_uiAlchemyPillIdx, RemakePillQuality.PheDan); Refresh(); })
+                    { text = $"Tế Dược Trần ({save.herbDust})" };
+                    dustBtn.AddToClassList("btn-compact");
+                    filterRow.Add(dustBtn);
+                }
+                stage.Add(filterRow);
+
+                if (ownedStacks.Count == 0)
+                {
+                    stage.Add(new Label("Chưa có đan dược nào. Hãy quay lại tab Lò Luyện Đan để khai lò!")
+                    { style = { fontSize = 12f, color = new Color(0.75f, 0.67f, 0.58f), marginTop = 8 } });
+                }
+                else
+                {
+                    var pillGrid = new VisualElement();
+                    pillGrid.AddToClassList("grid-wrap");
+                    for (int i = 0; i < ownedStacks.Count; i++)
+                    {
+                        var st = ownedStacks[i];
+                        bool isSel = selStack != null && st.realmTarget == selStack.realmTarget && st.quality == selStack.quality;
+                        var tile = new Button(() =>
+                        {
+                            _uiAlchemySelectedRealm = st.realmTarget;
+                            _uiAlchemySelectedQuality = st.quality;
+                            Refresh();
+                        })
+                        {
+                            style = { width = 76, height = 80, marginRight = 5, marginBottom = 5, paddingLeft = 2, paddingRight = 2 }
+                        };
+                        tile.AddToClassList("grid-tile");
+                        if (isSel) tile.AddToClassList("grid-tile-selected");
+
+                        tile.Add(new Label($"x{st.count}")
+                        {
+                            pickingMode = PickingMode.Ignore,
+                            style = { position = Position.Absolute, right = 3, top = 2, fontSize = 9.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.85f, 0.55f) }
+                        });
+                        var pIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 30, height = 30, marginTop = 6 } };
+                        pIco.AddToClassList("icon-fixed");
+                        CodexArtLoader.ApplyIconOrPlaceholder(pIco, CultivationTable.GetPillCodexKey(st.realmTarget), "[Đan]");
+                        tile.Add(pIco);
+                        tile.Add(new Label(GetShortPillQuality(st.quality))
+                        { pickingMode = PickingMode.Ignore, style = { fontSize = 9f, unityFontStyleAndWeight = FontStyle.Bold, color = GetPillQualityColor(st.quality), marginTop = 2 } });
+                        pillGrid.Add(tile);
+                    }
+                    stage.Add(pillGrid);
+                }
+
+                if (selStack != null)
+                {
+                    string sName = CultivationTable.GetPillNameForRealmBreakthrough(selStack.realmTarget);
+                    string sQual = CultivationTable.GetPillQualityName(selStack.quality);
+                    int sBonus = Mathf.RoundToInt(CultivationTable.GetPillBreakthroughBonus(selStack.realmTarget, selStack.quality) * 100f);
+
+                    var actBox = new VisualElement { style = { marginTop = 8, paddingTop = 8, paddingBottom = 8, paddingLeft = 10, paddingRight = 10, backgroundColor = new Color(0.09f, 0.06f, 0.06f, 0.92f) } };
+                    SetBorderAndRadius(actBox, new Color(0.84f, 0.64f, 0.28f, 0.78f), 1.5f, 6f);
+                    actBox.Add(new Label($"{sName} ({sQual}) · x{selStack.count} · Đột Phá +{sBonus}%")
+                    { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12f, color = new Color(0.96f, 0.86f, 0.62f) } });
+
+                    var bRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+                    if (selStack.quality == RemakePillQuality.HaPham || selStack.quality == RemakePillQuality.TrungPham)
+                    {
+                        var syn = new Button(() => { engine.TryMergePills(selStack.realmTarget, selStack.quality); Refresh(); }) { text = "Hợp 3→1" };
+                        syn.AddToClassList("btn-primary");
+                        syn.EnableInClassList("btn-unaffordable", !(unlocked && selStack.count >= 3));
+                        syn.style.marginRight = 5; syn.style.marginBottom = 4; syn.style.fontSize = 11f;
+                        bRow.Add(syn);
+                    }
+                    if (save.spiritFlameTier < 4)
+                    {
+                        var sac = new Button(() => { engine.TrySacrificePillToFlame(selStack.realmTarget, selStack.quality); Refresh(); }) { text = "Tế Chân Hỏa" };
+                        sac.AddToClassList("btn-secondary");
+                        sac.EnableInClassList("btn-unaffordable", !unlocked);
+                        sac.style.marginRight = 5; sac.style.marginBottom = 4; sac.style.fontSize = 11f;
+                        bRow.Add(sac);
+                    }
+                    var tuVi1 = new Button(() => { engine.TryConsumePillForTuVi(selStack.realmTarget, selStack.quality, 1); Refresh(); }) { text = "Hấp Thu Tu Vi" };
+                    tuVi1.AddToClassList("btn-compact");
+                    tuVi1.style.marginRight = 5; tuVi1.style.marginBottom = 4;
+                    bRow.Add(tuVi1);
+                    var ref1 = new Button(() => { engine.TryRefinePillToLinhThach(selStack.realmTarget, selStack.quality, 1); Refresh(); }) { text = "Luyện Hóa LT" };
+                    ref1.AddToClassList("btn-compact");
+                    ref1.style.marginBottom = 4;
+                    bRow.Add(ref1);
+                    actBox.Add(bRow);
+                    stage.Add(actBox);
+                }
             }
 
-            // SELECTED PILL SMART ACTIONS (SYNTHESIZE / FLAME / ABSORB TU VI / REFINE LT)
-            if (selStack != null)
-            {
-                string sName = CultivationTable.GetPillNameForRealmBreakthrough(selStack.realmTarget);
-                string sQual = CultivationTable.GetPillQualityName(selStack.quality);
-                int sBonus = Mathf.RoundToInt(CultivationTable.GetPillBreakthroughBonus(selStack.quality) * 100f);
-
-                var actBox = new VisualElement { style = { marginTop = 6, paddingTop = 7, paddingBottom = 7, paddingLeft = 8, paddingRight = 8, backgroundColor = new Color(0.98f, 0.97f, 0.92f) } };
-                SetBorderAndRadius(actBox, new Color(0.84f, 0.62f, 0.16f, 0.68f), 1.5f, 10f);
-                actBox.Add(new Label($"{sName} ({sQual}) — Đang có: {selStack.count} · Đột phá +{sBonus}%")
-                {
-                    style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
-                });
-                actBox.Add(new Label("Dùng đan dư để Hợp Đan phẩm cao, Tế Chân Hỏa, Hấp Thu Tu Vi hoặc Luyện Hóa Linh Thạch:")
-                {
-                    style = { fontSize = 11, color = new Color(0.32f, 0.42f, 0.37f), whiteSpace = WhiteSpace.Normal, marginTop = 2 }
-                });
-
-                var bRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
-                if (selStack.quality == RemakePillQuality.HaPham || selStack.quality == RemakePillQuality.TrungPham)
-                {
-                    var syn = new Button(() => { engine.TryMergePills(selStack.realmTarget, selStack.quality); Refresh(); }) { text = "Hợp 3→1" };
-                    syn.AddToClassList("btn-secondary");
-                    syn.SetEnabled(unlocked && selStack.count >= 3);
-                    syn.style.marginRight = 4; syn.style.marginBottom = 4; syn.style.fontSize = 11.5f;
-                    bRow.Add(syn);
-                }
-
-                if (save.spiritFlameTier < 4)
-                {
-                    var sac = new Button(() => { engine.TrySacrificePillToFlame(selStack.realmTarget, selStack.quality); Refresh(); }) { text = "Tế Chân Hỏa" };
-                    sac.AddToClassList("btn-compact");
-                    sac.SetEnabled(unlocked);
-                    sac.style.marginRight = 4; sac.style.marginBottom = 4; sac.style.fontSize = 11.5f;
-                    bRow.Add(sac);
-                }
-
-                var tuVi1 = new Button(() => { engine.TryConsumePillForTuVi(selStack.realmTarget, selStack.quality, 1); Refresh(); }) { text = "Hấp Thu Tu Vi (x1)" };
-                tuVi1.AddToClassList("btn-compact");
-                tuVi1.style.marginRight = 4; tuVi1.style.marginBottom = 4; tuVi1.style.fontSize = 11.5f;
-                bRow.Add(tuVi1);
-
-                if (selStack.count >= 5)
-                {
-                    var tuVi5 = new Button(() => { engine.TryConsumePillForTuVi(selStack.realmTarget, selStack.quality, 5); Refresh(); }) { text = "Hấp Thu (x5)" };
-                    tuVi5.AddToClassList("btn-compact");
-                    tuVi5.style.marginRight = 4; tuVi5.style.marginBottom = 4; tuVi5.style.fontSize = 11.5f;
-                    bRow.Add(tuVi5);
-                }
-
-                var ref1 = new Button(() => { engine.TryRefinePillToLinhThach(selStack.realmTarget, selStack.quality, 1); Refresh(); }) { text = "Luyện Hóa LT (x1)" };
-                ref1.AddToClassList("btn-compact");
-                ref1.style.marginRight = 4; ref1.style.marginBottom = 4; ref1.style.fontSize = 11.5f;
-                bRow.Add(ref1);
-
-                if (selStack.count >= 5)
-                {
-                    var ref5 = new Button(() => { engine.TryRefinePillToLinhThach(selStack.realmTarget, selStack.quality, 5); Refresh(); }) { text = "Luyện Hóa (x5)" };
-                    ref5.AddToClassList("btn-compact");
-                    ref5.style.marginBottom = 4; ref5.style.fontSize = 11.5f;
-                    bRow.Add(ref5);
-                }
-
-                actBox.Add(bRow);
-                invCard.Add(actBox);
-            }
-
-            if (save.herbDust > 0 && save.spiritFlameTier < 4)
-            {
-                var dustBtn = new Button(() => { engine.TrySacrificePillToFlame(_uiAlchemyPillIdx, RemakePillQuality.PheDan); Refresh(); })
-                { text = $"Tế Dược Trần Lên Chân Hỏa ({save.herbDust})" };
-                dustBtn.AddToClassList("btn-compact");
-                dustBtn.style.marginTop = 6;
-                invCard.Add(dustBtn);
-            }
-            alcRight.Add(invCard);
+            shell.Add(stage);
+            body.Add(shell);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static string GetShortPillQuality(RemakePillQuality q) => q switch
@@ -1414,15 +1668,40 @@ namespace KhiVanChiTu.Remake
         // =========================================================
         // 4. TRANG BI — 3-COL PAPERDOLL + LIVE COMPARE + GRID BAG
         // =========================================================
-        public static void BuildEquipment(VisualElement body)
+        public static void BuildEquipment(VisualElement body) => BuildEquipment(body, null);
+
+        public static void BuildEquipment(VisualElement body, Action onOpenReforgeSubPanel)
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
 
             void Refresh()
             {
                 body.Clear();
-                BuildEquipment(body);
+                BuildEquipment(body, onOpenReforgeSubPanel);
+            }
+
+            void OpenReforgeFor(string uid)
+            {
+                if (string.IsNullOrEmpty(uid)) return;
+                if (engine.ActiveReforgePreview != null && engine.ActiveReforgePreview.itemUid != uid)
+                    engine.CancelOrKeepOldReforgePreview();
+                _reforgeTargetGearUid = uid;
+                _reforgeLockedMask = 0;
+                if (onOpenReforgeSubPanel != null)
+                {
+                    onOpenReforgeSubPanel();
+                }
+                else
+                {
+                    body.Clear();
+                    BuildEquipmentReforgeSubPanel(body, () =>
+                    {
+                        body.Clear();
+                        BuildEquipment(body, onOpenReforgeSubPanel);
+                    });
+                }
             }
 
             bool unlocked = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.EquipmentLoot, save.realmIndex, save.subStage);
@@ -1434,10 +1713,19 @@ namespace KhiVanChiTu.Remake
 
             var hdr = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 6 } };
             hdr.Add(HeadingLabel($"Tướng Tinh 6 Ô ({save.equipmentBag.Count}/40 món)", 16.5f));
-            var autoBtn = new Button(() => { engine.TryAutoEquipBestGear(); Refresh(); }) { text = "Mặc Nhanh (Tối Ưu)" };
+            var autoBtn = new Button(() =>
+            {
+                if (!unlocked)
+                {
+                    engine.Notify(RemakeNotifyCategory.Equipment, $"Trang Bị mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.EquipmentLoot)}!", true, RemakeNotifyZone.DrawerInline);
+                    return;
+                }
+                engine.TryAutoEquipBestGear();
+                Refresh();
+            }) { text = "Mặc Nhanh (Tối Ưu)" };
             autoBtn.AddToClassList("btn-primary");
             autoBtn.style.paddingTop = 5; autoBtn.style.paddingBottom = 5; autoBtn.style.paddingLeft = 18; autoBtn.style.paddingRight = 18; autoBtn.style.fontSize = 11f; autoBtn.style.minWidth = 152;
-            autoBtn.SetEnabled(unlocked && save.equipmentBag.Count > 0);
+            autoBtn.EnableInClassList("btn-unaffordable", !(unlocked && save.equipmentBag.Count > 0));
             hdr.Add(autoBtn);
             hero.Add(hdr);
 
@@ -1456,8 +1744,8 @@ namespace KhiVanChiTu.Remake
                     ApplyEquipmentQualityGlow(tile, eq.rarity, eq.tier, enh, isSlotSel, 10f);
                 else
                 {
-                    tile.style.backgroundColor = new Color(0.98f, 0.97f, 0.93f, 0.92f);
-                    SetBorderAndRadius(tile, isSlotSel ? new Color(0.92f, 0.56f, 0.08f) : new Color(0.76f, 0.78f, 0.76f), isSlotSel ? 2.2f : 1.5f, 10f);
+                    tile.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.94f);
+                    SetBorderAndRadius(tile, isSlotSel ? new Color(0.94f, 0.72f, 0.28f) : new Color(0.48f, 0.38f, 0.30f), isSlotSel ? 2.2f : 1.5f, 6f);
                 }
 
                 var iconBtn = new Button(() =>
@@ -1506,9 +1794,21 @@ namespace KhiVanChiTu.Remake
                 });
 
                 var slotActRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.Center, marginTop = 2 } };
-                var eBtn = new Button(() => { engine.TryEnhanceEquipSlot(slotIdx); Refresh(); }) { text = $"Cường({CultivationTable.GetEquipSlotEnhanceCostOre(enh)}Q)" };
+                double enhLtNeed = CultivationTable.GetEquipSlotEnhanceCostLt(enh);
+                int enhOreNeed = CultivationTable.GetEquipSlotEnhanceCostOre(enh);
+                bool canEnhSlot = unlocked && save.linhThach >= enhLtNeed && save.ore >= enhOreNeed;
+                var eBtn = new Button(() =>
+                {
+                    if (!unlocked)
+                    {
+                        engine.Notify(RemakeNotifyCategory.Equipment, $"Trang Bị mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.EquipmentLoot)}!", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    engine.TryEnhanceEquipSlot(slotIdx);
+                    Refresh();
+                }) { text = $"Cường({enhOreNeed}Q)" };
                 eBtn.AddToClassList("btn-compact");
-                eBtn.SetEnabled(unlocked);
+                eBtn.EnableInClassList("btn-unaffordable", !canEnhSlot);
                 eBtn.style.fontSize = 9f; eBtn.style.paddingTop = 2; eBtn.style.paddingBottom = 2; eBtn.style.paddingLeft = 3; eBtn.style.paddingRight = 3;
                 slotActRow.Add(eBtn);
 
@@ -1536,12 +1836,12 @@ namespace KhiVanChiTu.Remake
                 style =
                 {
                     width = 136, height = 188, marginBottom = 4,
-                    backgroundColor = new Color(0.95f, 0.97f, 0.94f, 0.92f),
+                    backgroundColor = new Color(0.09f, 0.06f, 0.06f, 0.96f),
                     alignItems = Align.Center, justifyContent = Justify.FlexEnd,
                     overflow = Overflow.Hidden
                 }
             };
-            SetBorderAndRadius(previewBox, new Color(0.84f, 0.62f, 0.16f), 1.8f, 12f);
+            SetBorderAndRadius(previewBox, new Color(0.68f, 0.52f, 0.36f), 1.8f, 6f);
 
             RenderTexture equipRt = Application.isPlaying
                 ? EquipmentCharacterPreviewStage.EnsureCreated().AcquireForGender(save.gender)
@@ -1576,8 +1876,8 @@ namespace KhiVanChiTu.Remake
                     pickingMode = PickingMode.Ignore,
                     style =
                     {
-                        fontSize = 9.5f, color = new Color(0.24f, 0.36f, 0.30f),
-                        backgroundColor = new Color(0.98f, 0.97f, 0.92f, 0.78f),
+                        fontSize = 9.5f, color = new Color(0.95f, 0.85f, 0.64f),
+                        backgroundColor = new Color(0.10f, 0.07f, 0.07f, 0.88f),
                         paddingLeft = 5, paddingRight = 5, paddingTop = 1, paddingBottom = 1,
                         marginBottom = 3, borderTopLeftRadius = 5, borderTopRightRadius = 5,
                         borderBottomLeftRadius = 5, borderBottomRightRadius = 5
@@ -1587,7 +1887,11 @@ namespace KhiVanChiTu.Remake
             else
             {
                 previewBox.AddToClassList("art-slot");
-                CodexArtLoader.ApplyIconOrPlaceholder(previewBox, CultivationTable.GetPortraitCodexKey(save.gender), "[Tu Sĩ]", "CharacterPortrait");
+                Texture2D silTex = Resources.Load<Texture2D>(save.gender == RemakeCharacterGender.Male ? "GuiParts/gp_silhouette_man" : "GuiParts/gp_silhouette_woman");
+                if (silTex != null)
+                    previewBox.style.backgroundImage = new StyleBackground(silTex);
+                else
+                    CodexArtLoader.ApplyIconOrPlaceholder(previewBox, CultivationTable.GetPortraitCodexKey(save.gender), "[Tu Sĩ]", "CharacterPortrait");
             }
             centerCol.Add(previewBox);
 
@@ -1607,7 +1911,7 @@ namespace KhiVanChiTu.Remake
             {
                 style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 11.5f, color = new Color(0.11f, 0.48f, 0.36f), marginTop = 1, unityTextAlign = TextAnchor.MiddleCenter }
             });
-            centerCol.Add(new Label($"Quặng: {save.ore} · Đá Tẩy: {save.reforgeStoneCount}") { style = { fontSize = 10.5f, color = new Color(0.32f, 0.42f, 0.37f), marginTop = 2, unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal } });
+            centerCol.Add(new Label($"Quặng: {save.ore} · Bột Tiên: {save.fairyDust}") { style = { fontSize = 10.5f, color = new Color(0.86f, 0.78f, 0.64f), marginTop = 2, unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal } });
             centerCol.Add(new Label($"Thanh Vân {engine.GetEquipSetCount(RemakeEquipSet.ThanhVan)}/6 · Huyền Vũ {engine.GetEquipSetCount(RemakeEquipSet.HuyenVu)}/6 · Đan Tông {engine.GetEquipSetCount(RemakeEquipSet.DanTong)}/6")
             {
                 style = { fontSize = 10.5f, whiteSpace = WhiteSpace.Normal, unityTextAlign = TextAnchor.MiddleCenter, marginTop = 4 }
@@ -1680,7 +1984,17 @@ namespace KhiVanChiTu.Remake
                             string suffix = slotEnh > 0 ? $" (gốc {st.value:0.#})" : "";
                             eqInspect.Add(new Label($"• {CultivationTable.GetEquipStatLabel(st.statType, effVal)}{suffix}") { style = { fontSize = 12, color = new Color(0.11f, 0.48f, 0.36f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
                         }
-                        var uRow = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 7 } };
+                        var uRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 7 } };
+                        var refEquippedBtn = new Button(() => OpenReforgeFor(eqItem.uid))
+                        {
+                            name = "btn-open-reforge-equipped",
+                            text = "Tẩy Luyện"
+                        };
+                        refEquippedBtn.AddToClassList("btn-primary");
+                        refEquippedBtn.style.marginRight = 6;
+                        refEquippedBtn.style.marginBottom = 4;
+                        uRow.Add(refEquippedBtn);
+
                         var unequipMainBtn = new Button(() =>
                         {
                             if (engine.TryUnequipGear(eqSlot))
@@ -1691,6 +2005,7 @@ namespace KhiVanChiTu.Remake
                         })
                         { name = "btn-unequip-inspected-gear", text = "Tháo Trang Bị Về Túi" };
                         unequipMainBtn.AddToClassList("btn-secondary");
+                        unequipMainBtn.style.marginBottom = 4;
                         uRow.Add(unequipMainBtn);
                         eqInspect.Add(uRow);
                     }
@@ -1751,9 +2066,18 @@ namespace KhiVanChiTu.Remake
                 }
 
                 var btns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 7 } };
-                var eqBtn = new Button(() => { engine.TryEquipGear(selectedItem.uid); Refresh(); }) { text = "Mặc" };
+                var eqBtn = new Button(() =>
+                {
+                    if (!unlocked)
+                    {
+                        engine.Notify(RemakeNotifyCategory.Equipment, $"Trang Bị mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.EquipmentLoot)}!", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    engine.TryEquipGear(selectedItem.uid);
+                    Refresh();
+                }) { text = "Mặc" };
                 eqBtn.AddToClassList("btn-primary");
-                eqBtn.SetEnabled(unlocked);
+                eqBtn.EnableInClassList("btn-unaffordable", !unlocked);
                 eqBtn.style.marginRight = 4; eqBtn.style.marginBottom = 3;
                 btns.Add(eqBtn);
 
@@ -1763,15 +2087,34 @@ namespace KhiVanChiTu.Remake
                 lockBtn.style.marginRight = 4; lockBtn.style.marginBottom = 3;
                 btns.Add(lockBtn);
 
-                var refBtn = new Button(() => { engine.TryReforgeGear(selectedItem.uid); Refresh(); }) { text = "Tẩy Luyện" };
+                var refBtn = new Button(() =>
+                {
+                    if (!unlocked)
+                    {
+                        engine.Notify(RemakeNotifyCategory.Equipment, $"Tẩy Luyện mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.EquipmentLoot)}!", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    OpenReforgeFor(selectedItem.uid);
+                }) { name = "btn-open-reforge-bag", text = "Tẩy Luyện" };
                 refBtn.AddToClassList("btn-secondary");
-                refBtn.SetEnabled(unlocked && save.reforgeStoneCount > 0);
+                int minDust = CultivationTable.GetReforgeFairyDustCost(selectedItem.rarity, 0);
+                double minLt = CultivationTable.GetReforgeLinhThachCost(selectedItem.rarity, 0);
+                refBtn.EnableInClassList("btn-unaffordable", !(unlocked && save.fairyDust >= minDust && save.linhThach >= minLt));
                 refBtn.style.marginRight = 4; refBtn.style.marginBottom = 3;
                 btns.Add(refBtn);
 
-                var disBtn = new Button(() => { engine.TryDismantleGear(selectedItem.uid); Refresh(); }) { text = selectedItem.isLocked ? "Đã Khóa" : "Phân Rã" };
+                var disBtn = new Button(() =>
+                {
+                    if (!unlocked)
+                    {
+                        engine.Notify(RemakeNotifyCategory.Equipment, $"Trang Bị mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.EquipmentLoot)}!", true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
+                    engine.TryDismantleGear(selectedItem.uid);
+                    Refresh();
+                }) { text = selectedItem.isLocked ? "Đã Khóa" : "Phân Rã" };
                 disBtn.AddToClassList("btn-compact");
-                disBtn.SetEnabled(unlocked && !selectedItem.isLocked);
+                disBtn.EnableInClassList("btn-unaffordable", !unlocked || selectedItem.isLocked);
                 disBtn.style.marginBottom = 3;
                 btns.Add(disBtn);
 
@@ -1840,6 +2183,227 @@ namespace KhiVanChiTu.Remake
                 bagCard.Add(bagGrid);
             }
             eqRight.Add(bagCard);
+            ApplyDarkThemeContrastPass(body);
+        }
+
+        public static void BuildEquipmentReforgeSubPanel(VisualElement body, Action onBackToEquipment)
+        {
+            var save = SaveService.Current;
+            var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
+
+            void Refresh()
+            {
+                body.Clear();
+                BuildEquipmentReforgeSubPanel(body, onBackToEquipment);
+            }
+
+            RemakeEquipmentItem target = null;
+            if (!string.IsNullOrEmpty(_reforgeTargetGearUid))
+            {
+                for (int i = 0; i < save.equippedGear.Count && target == null; i++)
+                    if (save.equippedGear[i] != null && save.equippedGear[i].uid == _reforgeTargetGearUid) target = save.equippedGear[i];
+                for (int i = 0; i < save.equipmentBag.Count && target == null; i++)
+                    if (save.equipmentBag[i] != null && save.equipmentBag[i].uid == _reforgeTargetGearUid) target = save.equipmentBag[i];
+            }
+            if (target == null && save.equippedGear.Count > 0) target = save.equippedGear[0];
+            if (target == null && save.equipmentBag.Count > 0) target = save.equipmentBag[0];
+
+            var topBar = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 8 } };
+            var backBtn = new Button(() => onBackToEquipment?.Invoke()) { name = "btn-reforge-back", text = "← Quay Lại Trang Bị" };
+            backBtn.AddToClassList("btn-compact");
+            topBar.Add(backBtn);
+            topBar.Add(new Label($"Bột Tiên: {save.fairyDust} · Linh Thạch: {CultivationTable.FormatNumber(save.linhThach)}")
+            {
+                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f) }
+            });
+            body.Add(topBar);
+
+            if (target == null)
+            {
+                var empty = new VisualElement();
+                empty.AddToClassList("card-light");
+                empty.Add(new Label("Chưa có Trang Bị để Tẩy Luyện. Hãy săn quái hoặc Thủ Lĩnh để nhặt pháp khí!") { style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal } });
+                body.Add(empty);
+                ApplyDarkThemeContrastPass(body);
+                return;
+            }
+
+            _reforgeTargetGearUid = target.uid;
+            int slotEnh = save.equipSlotEnhanceLevels != null ? save.equipSlotEnhanceLevels[(int)target.slot] : 0;
+            float curScore = CultivationTable.CalculateEquipItemScore(target, save.realmIndex, slotEnh);
+            var preview = engine.ActiveReforgePreview != null && engine.ActiveReforgePreview.itemUid == target.uid
+                ? engine.ActiveReforgePreview
+                : null;
+
+            // ITEM HEADER CARD
+            var hero = new VisualElement();
+            hero.AddToClassList("stage-hero-box");
+            hero.style.alignItems = Align.Stretch;
+            hero.style.marginBottom = 8;
+            var hRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
+            var ico = new VisualElement { style = { width = 52, height = 52, flexShrink = 0, marginRight = 10, alignItems = Align.Center, justifyContent = Justify.Center } };
+            CodexArtLoader.ApplyIconOrPlaceholder(ico, CultivationTable.GetRarityFrameCodexKey(target.rarity), "");
+            var innerIco = new VisualElement { style = { width = 40, height = 40 } };
+            var (ck, rk) = CultivationTable.GetEquipSlotIcons(target.slot);
+            CodexArtLoader.ApplyIconOrPlaceholder(innerIco, ck, "", rk);
+            ico.Add(innerIco);
+            hRow.Add(ico);
+
+            var hMeta = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+            string setStr = target.setId != RemakeEquipSet.None ? $" · {CultivationTable.GetEquipSetName(target.setId)}" : "";
+            hMeta.Add(HeadingLabel($"{CultivationTable.GetRarityName(target.rarity)} {CultivationTable.GetEquipSlotName(target.slot)} Bậc {target.tier}{setStr}", 16.5f));
+            hMeta.Add(new Label($"Lực TB Trang Bị: {curScore:0}  |  Lực Chiến Hiện Tại: {CultivationTable.FormatNumber(engine.GetPlayerCombatPowerEstimate())}")
+            {
+                style = { fontSize = 11.5f, color = new Color(0.46f, 0.88f, 0.66f), marginTop = 2, whiteSpace = WhiteSpace.Normal }
+            });
+            hRow.Add(hMeta);
+            hero.Add(hRow);
+            body.Add(hero);
+
+            int statCount = target.substats != null ? target.substats.Count : 0;
+            int maxLocks = CultivationTable.GetReforgeMaxLockedStats(target.rarity);
+            int curLocked = 0;
+            for (int i = 0; i < statCount; i++)
+                if ((_reforgeLockedMask & (1 << i)) != 0) curLocked++;
+
+            // 2-COLUMN COMPARISON: LEFT CURRENT STATS + LOCK TOGGLES | RIGHT NEW REFORGE PREVIEW
+            CreatePcSplit(body, out var leftCol, out var rightCol);
+
+            var curCard = new VisualElement();
+            curCard.AddToClassList("card-light");
+            curCard.style.marginBottom = 8;
+            curCard.Add(HeadingLabel($"Thuộc Tính Hiện Tại (Khóa tối đa {maxLocks} dòng)", 14.5f));
+            for (int i = 0; i < statCount; i++)
+            {
+                int capI = i;
+                var st = target.substats[i];
+                bool locked = (_reforgeLockedMask & (1 << i)) != 0;
+                var sRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginTop = 6, paddingTop = 4, paddingBottom = 4, borderBottomWidth = 1, borderBottomColor = new Color(0.32f, 0.26f, 0.22f) } };
+                sRow.Add(new Label($"• {CultivationTable.GetEquipStatLabel(st.statType, st.value)}")
+                {
+                    style = { fontSize = 12f, color = locked ? new Color(0.98f, 0.82f, 0.42f) : new Color(0.92f, 0.86f, 0.76f), flexGrow = 1, whiteSpace = WhiteSpace.Normal }
+                });
+                var lckBtn = new Button(() =>
+                {
+                    int bit = 1 << capI;
+                    if ((_reforgeLockedMask & bit) != 0)
+                        _reforgeLockedMask &= ~bit;
+                    else if (curLocked < maxLocks)
+                        _reforgeLockedMask |= bit;
+                    else
+                        engine.Notify(RemakeNotifyCategory.Equipment, $"Phẩm {CultivationTable.GetRarityName(target.rarity)} chỉ khóa tối đa {maxLocks} dòng!", true, RemakeNotifyZone.DrawerInline);
+                    Refresh();
+                })
+                {
+                    name = $"btn-reforge-lock-{i}",
+                    text = locked ? "Đang Khóa" : "Khóa Dòng"
+                };
+                lckBtn.AddToClassList("btn-compact");
+                if (locked) lckBtn.AddToClassList("selected");
+                lckBtn.style.marginLeft = 6;
+                sRow.Add(lckBtn);
+                curCard.Add(sRow);
+            }
+            leftCol.Add(curCard);
+
+            var newCard = new VisualElement();
+            newCard.AddToClassList("card-light");
+            newCard.style.marginBottom = 8;
+            if (preview != null)
+            {
+                float scoreDelta = preview.newScore - preview.oldScore;
+                string deltaTxt = scoreDelta >= 0 ? $"▲ +{scoreDelta:0}" : $"▼ {scoreDelta:0}";
+                newCard.Add(HeadingLabel($"Kết Quả Tẩy Luyện Mới ({deltaTxt} Điểm)", 14.5f, scoreDelta >= 0 ? new Color(0.46f, 0.88f, 0.66f) : new Color(0.95f, 0.70f, 0.38f)));
+                for (int i = 0; i < preview.newSubstats.Count; i++)
+                {
+                    var nst = preview.newSubstats[i];
+                    bool wasLocked = (preview.lockedMask & (1 << i)) != 0;
+                    float oldMatch = (target.substats != null && i < target.substats.Count && target.substats[i].statType == nst.statType)
+                        ? target.substats[i].value : 0f;
+                    bool improved = nst.value > oldMatch + 0.05f;
+                    newCard.Add(new Label($"• {CultivationTable.GetEquipStatLabel(nst.statType, nst.value)}{(wasLocked ? " (Giữ)" : "")}")
+                    {
+                        style =
+                        {
+                            fontSize = 12f,
+                            marginTop = 6,
+                            whiteSpace = WhiteSpace.Normal,
+                            color = wasLocked ? new Color(0.98f, 0.82f, 0.42f) : improved ? new Color(0.46f, 0.88f, 0.66f) : new Color(0.95f, 0.72f, 0.50f)
+                        }
+                    });
+                }
+            }
+            else
+            {
+                newCard.Add(HeadingLabel("Kết Quả Tẩy Luyện Mới", 14.5f));
+                newCard.Add(new Label("Chọn Khóa dòng ưng ý bên trái (tùy chọn), sau đó bấm Tẩy Luyện để gieo lại các dòng còn lại.")
+                {
+                    style = { fontSize = 12f, color = new Color(0.80f, 0.74f, 0.66f), marginTop = 6, whiteSpace = WhiteSpace.Normal }
+                });
+            }
+            rightCol.Add(newCard);
+
+            // COST & ACTION BAR
+            int dustNeed = CultivationTable.GetReforgeFairyDustCost(target.rarity, curLocked);
+            double ltNeed = CultivationTable.GetReforgeLinhThachCost(target.rarity, curLocked);
+            bool enoughDust = save.fairyDust >= dustNeed;
+            bool enoughLt = save.linhThach >= ltNeed;
+            bool canRoll = enoughDust && enoughLt;
+
+            var foot = new VisualElement();
+            foot.AddToClassList("card-light");
+            foot.Add(new Label($"Chi phí mỗi lượt ({curLocked} dòng khóa): {dustNeed} Bột Tiên (có {save.fairyDust}) · {CultivationTable.FormatNumber(ltNeed)} LT (có {CultivationTable.FormatNumber(save.linhThach)})")
+            {
+                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = canRoll ? new Color(0.95f, 0.80f, 0.44f) : new Color(0.98f, 0.50f, 0.42f), marginBottom = 6, whiteSpace = WhiteSpace.Normal }
+            });
+            if (!enoughDust || !enoughLt)
+            {
+                var missRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginBottom = 6 } };
+                if (!enoughDust) missRow.Add(MakeMissingResourceLinkButton("Thiếu Bột Tiên · Mua ở Cửa Hàng →", RemakeResourceLinkKind.FairyDust, "btn-reforge-goto-dust"));
+                if (!enoughLt) missRow.Add(MakeMissingResourceLinkButton("Thiếu Linh Thạch · Xem Nguồn LT →", RemakeResourceLinkKind.LinhThach, "btn-reforge-goto-lt"));
+                foot.Add(missRow);
+            }
+
+            var aRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd } };
+            var rollBtn = new Button(() =>
+            {
+                engine.TryRollReforgePreview(target.uid, _reforgeLockedMask);
+                Refresh();
+            })
+            {
+                name = "btn-reforge-roll",
+                text = preview != null ? "Tẩy Luyện Lại" : "Tẩy Luyện"
+            };
+            rollBtn.AddToClassList("btn-primary");
+            rollBtn.EnableInClassList("btn-unaffordable", !canRoll);
+            rollBtn.style.marginRight = 6; rollBtn.style.marginBottom = 4;
+            aRow.Add(rollBtn);
+
+            if (preview != null)
+            {
+                var keepBtn = new Button(() => { engine.CancelOrKeepOldReforgePreview(); Refresh(); })
+                {
+                    name = "btn-reforge-keep-old",
+                    text = "Giữ Dòng Cũ"
+                };
+                keepBtn.AddToClassList("btn-secondary");
+                keepBtn.style.marginRight = 6; keepBtn.style.marginBottom = 4;
+                aRow.Add(keepBtn);
+
+                var accBtn = new Button(() => { engine.TryAcceptReforgePreview(); Refresh(); })
+                {
+                    name = "btn-reforge-accept-new",
+                    text = "Nhận Dòng Mới"
+                };
+                accBtn.AddToClassList("btn-primary");
+                accBtn.style.marginBottom = 4;
+                aRow.Add(accBtn);
+            }
+
+            foot.Add(aRow);
+            body.Add(foot);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static string GetShortEquipSlot(RemakeEquipSlot slot) => slot switch
@@ -1859,6 +2423,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             bool formOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Formation1, save.realmIndex, save.subStage);
             bool subOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.FormationSubSlot, save.realmIndex, save.subStage);
 
@@ -1871,20 +2436,15 @@ namespace KhiVanChiTu.Remake
                 BuildFormation(body);
             }
 
-            var top = new VisualElement();
-            top.AddToClassList("card-light");
-            top.style.marginBottom = 8;
-            string mainName = save.activeMainFormation >= 0 ? RemakeCatalogs.Formations[save.activeMainFormation].name : "Chưa khai trận";
-            string subName = save.activeSubFormation >= 0 ? RemakeCatalogs.Formations[save.activeSubFormation].name : (subOpen ? "Chưa chọn" : "Mở ở Hóa Thần (50% hiệu lực)");
-            top.Add(new Label($"Trận Chính: {mainName}") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13, whiteSpace = WhiteSpace.Normal } });
-            top.Add(new Label($"Ô Trận Phụ: {subName}") { style = { fontSize = 12, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
-            body.Add(top);
+            var shell = new VisualElement();
+            shell.AddToClassList("wb-shell");
 
-            // 2-COLUMN GRID OF ALL 6 FORMATIONS
-            var grid = new VisualElement();
-            grid.AddToClassList("grid-wrap");
-            grid.style.justifyContent = Justify.SpaceBetween;
-            grid.style.marginBottom = 8;
+            // LEFT SELECTOR RAIL (6 compact Formation buttons)
+            var rail = new VisualElement();
+            rail.AddToClassList("wb-rail");
+            var rHead = HeadingLabel("6 Đại Trận Pháp", 14.5f, new Color(0.95f, 0.78f, 0.40f));
+            rHead.style.marginBottom = 6; rHead.style.width = Length.Percent(100);
+            rail.Add(rHead);
 
             for (int i = 0; i < RemakeCatalogs.Formations.Count; i++)
             {
@@ -1894,86 +2454,66 @@ namespace KhiVanChiTu.Remake
                 bool isSub = save.activeSubFormation == f.index;
                 bool isSel = _selectedFormationIdx == f.index;
 
-                var tile = new Button(() => { _selectedFormationIdx = f.index; Refresh(); })
-                {
-                    style =
-                    {
-                        width = Length.Percent(48.5f),
-                        minHeight = 106,
-                        marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 6,
-                        paddingTop = 7, paddingBottom = 7, paddingLeft = 6, paddingRight = 6,
-                        alignItems = Align.Center,
-                        justifyContent = Justify.FlexStart,
-                        overflow = Overflow.Hidden
-                    }
-                };
-                tile.AddToClassList("grid-tile");
-                if (isSel) tile.AddToClassList("grid-tile-selected");
-                else if (isMain || isSub)
-                {
-                    tile.style.backgroundColor = new Color(0.90f, 0.97f, 0.94f);
-                    SetBorderAndRadius(tile, new Color(0.16f, 0.58f, 0.44f), 2f, 10f);
-                }
+                var btn = new Button(() => { _selectedFormationIdx = f.index; Refresh(); });
+                btn.AddToClassList("wb-rail-item");
+                if (isSel) btn.AddToClassList("selected");
 
-                var headRow = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.Center, marginBottom = 4 } };
-                var icon = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 34, height = 34, marginRight = 6, flexShrink = 0 } };
+                var icon = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 30, height = 30, marginRight = 7, flexShrink = 0, opacity = fUnlocked ? 1f : 0.42f } };
                 icon.AddToClassList("art-slot");
                 CodexArtLoader.ApplyIconOrPlaceholder(icon, f.codexIconKey, "[Trận]", f.reusedIconKey);
-                headRow.Add(icon);
+                btn.Add(icon);
 
-                string statusTag = isMain ? "CHÍNH" : isSub ? "PHỤ 50%" : fUnlocked ? "ĐÃ MỞ" : "KHÓA";
-                Color tagBg = isMain ? new Color(0.84f, 0.56f, 0.10f) : isSub ? new Color(0.16f, 0.56f, 0.44f) : fUnlocked ? new Color(0.28f, 0.62f, 0.50f) : new Color(0.62f, 0.66f, 0.64f);
-                headRow.Add(new Label(statusTag)
-                {
-                    pickingMode = PickingMode.Ignore,
-                    style =
-                    {
-                        fontSize = 9.5f, unityFontStyleAndWeight = FontStyle.Bold, color = Color.white,
-                        backgroundColor = tagBg, paddingLeft = 6, paddingRight = 6, paddingTop = 2, paddingBottom = 2,
-                        borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5
-                    }
-                });
-                tile.Add(headRow);
-
-                var fNameLbl = CalligraphyLabel(f.name, 14.5f);
-                fNameLbl.pickingMode = PickingMode.Ignore;
-                fNameLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-                tile.Add(fNameLbl);
-                tile.Add(new Label(fUnlocked ? f.effectDesc : $"Mở: {f.realmReqText}")
-                {
-                    pickingMode = PickingMode.Ignore,
-                    style = { fontSize = 10.5f, whiteSpace = WhiteSpace.Normal, unityTextAlign = TextAnchor.MiddleCenter, color = fUnlocked ? new Color(0.24f, 0.36f, 0.32f) : new Color(0.72f, 0.28f, 0.18f), marginTop = 2 }
-                });
-                grid.Add(tile);
+                var col = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
+                col.Add(new Label(f.name) { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.90f, 0.80f), whiteSpace = WhiteSpace.Normal } });
+                string tag = isMain ? "TRẬN CHÍNH" : isSub ? "TRẬN PHỤ (50%)" : fUnlocked ? "Đã mở" : f.realmReqText;
+                col.Add(new Label(tag) { pickingMode = PickingMode.Ignore, style = { fontSize = 9.5f, color = isMain ? new Color(0.95f, 0.78f, 0.36f) : isSub ? new Color(0.46f, 0.88f, 0.65f) : fUnlocked ? new Color(0.72f, 0.66f, 0.58f) : new Color(0.95f, 0.50f, 0.42f) } });
+                btn.Add(col);
+                rail.Add(btn);
             }
-            body.Add(grid);
+            shell.Add(rail);
 
-            // SELECTED FORMATION DETAIL & ACTIVATION CARD
+            // RIGHT WORKBENCH DETAIL & ACTIVATION STAGE
             var sel = RemakeCatalogs.Formations[_selectedFormationIdx];
             bool selUnlocked = formOpen && save.realmIndex >= sel.minRealmIndex;
             bool selIsMain = save.activeMainFormation == sel.index;
             bool selIsSub = save.activeSubFormation == sel.index;
 
-            var detail = new VisualElement();
-            detail.AddToClassList("stage-hero-box");
-            detail.style.alignItems = Align.Stretch;
-            var dRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var dIco = new VisualElement { style = { width = 44, height = 44, marginRight = 8, flexShrink = 0 } };
+            var stage = new VisualElement();
+            stage.AddToClassList("wb-stage");
+
+            var topBar = new VisualElement();
+            topBar.AddToClassList("wb-tab-ribbon");
+            string mainName = save.activeMainFormation >= 0 ? RemakeCatalogs.Formations[save.activeMainFormation].name : "Chưa khai trận";
+            topBar.Add(new Label($"Trận Chính: {mainName}") { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f), whiteSpace = WhiteSpace.Normal } });
+            stage.Add(topBar);
+
+            var showRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 10 } };
+            var bigSlot = new VisualElement();
+            bigSlot.AddToClassList("wb-slot-box");
+            bigSlot.AddToClassList("result");
+            bigSlot.style.marginRight = 12;
+            var dIco = new VisualElement { style = { width = 56, height = 56 } };
             dIco.AddToClassList("art-slot");
             CodexArtLoader.ApplyIconOrPlaceholder(dIco, sel.codexIconKey, "[Trận]", sel.reusedIconKey);
-            dRow.Add(dIco);
-            var dCol = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
-            dCol.Add(CalligraphyLabel(sel.name, 17.5f));
-            dCol.Add(new Label($"{sel.effectDesc} · Yêu cầu: {sel.realmReqText}") { style = { fontSize = 12, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
-            dRow.Add(dCol);
-            detail.Add(dRow);
+            bigSlot.Add(dIco);
+            showRow.Add(bigSlot);
 
-            var dBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd, marginTop = 8 } };
+            var dCol = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+            dCol.Add(CalligraphyLabel(sel.name, 19f, new Color(0.96f, 0.84f, 0.50f)));
+            dCol.Add(new Label($"Yêu cầu: {sel.realmReqText} · Chiến Lực: {CultivationTable.FormatNumber(engine.GetPlayerCombatPowerEstimate())}")
+            { style = { fontSize = 11f, color = new Color(0.75f, 0.68f, 0.58f), marginTop = 2 } });
+            showRow.Add(dCol);
+            stage.Add(showRow);
+
+            stage.Add(new Label(sel.effectDesc)
+            { style = { fontSize = 12.5f, color = new Color(0.92f, 0.86f, 0.76f), whiteSpace = WhiteSpace.Normal, marginBottom = 12 } });
+
+            var dBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd } };
             var btnMain = new Button(() => { engine.TryActivateFormation(sel.index, false); Refresh(); })
             { text = selIsMain ? "Đang Trận Chính" : "Khai Trận Chính" };
             btnMain.AddToClassList("btn-primary");
-            btnMain.SetEnabled(selUnlocked && !selIsMain);
-            btnMain.style.marginRight = 6;
+            btnMain.EnableInClassList("btn-unaffordable", !(selUnlocked && !selIsMain));
+            btnMain.style.marginRight = 8;
             dBtns.Add(btnMain);
 
             if (subOpen)
@@ -1981,20 +2521,23 @@ namespace KhiVanChiTu.Remake
                 var btnSub = new Button(() => { engine.TryActivateFormation(sel.index, true); Refresh(); })
                 { text = selIsSub ? "Tắt Trận Phụ" : "Đặt Trận Phụ (50%)" };
                 btnSub.AddToClassList("btn-secondary");
-                btnSub.SetEnabled(selUnlocked && !selIsMain);
+                btnSub.EnableInClassList("btn-unaffordable", !(selUnlocked && !selIsMain));
                 dBtns.Add(btnSub);
             }
-            detail.Add(dBtns);
-            body.Add(detail);
+            stage.Add(dBtns);
+            shell.Add(stage);
+            body.Add(shell);
+            ApplyDarkThemeContrastPass(body);
         }
 
         // =========================================================
-        // 6. KY NANG — 2x2 GRID + DETAIL CARD
+        // 6. KY NANG — MASTER-DETAIL WORKBENCH (4 SKILLS + HARDCORE COST)
         // =========================================================
         public static void BuildSkills(VisualElement body)
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             _selectedSkillSlot = Mathf.Clamp(_selectedSkillSlot, 0, 3);
 
             void Refresh()
@@ -2002,21 +2545,6 @@ namespace KhiVanChiTu.Remake
                 body.Clear();
                 BuildSkills(body);
             }
-
-            var scrollBar = new VisualElement();
-            scrollBar.AddToClassList("card-light");
-            scrollBar.style.marginBottom = 8;
-            scrollBar.style.flexDirection = FlexDirection.Row;
-            scrollBar.style.alignItems = Align.Center;
-            var scIcon = new VisualElement { style = { width = 26, height = 26, marginRight = 8, flexShrink = 0 } };
-            scIcon.AddToClassList("art-slot");
-            CodexArtLoader.ApplyIconOrPlaceholder(scIcon, "Equipment/mat_skill_scroll", "");
-            scrollBar.Add(scIcon);
-            scrollBar.Add(new Label($"Tàn Quyển Công Pháp: {save.skillScrollCount} (ưu tiên dùng khi nâng · Thức tỉnh Lv.10 / 20 / 30)")
-            {
-                style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, flexGrow = 1, flexShrink = 1 }
-            });
-            body.Add(scrollBar);
 
             (string name, string req, string reused, string desc)[] skills =
             {
@@ -2026,11 +2554,15 @@ namespace KhiVanChiTu.Remake
                 ("4. Ấn Chưởng", "Hóa Thần Sơ Kỳ", "SkillPalm", "Đại Thủ Ấn giáng sát thương cực hạn + đẩy lùi.")
             };
 
-            // SYMMETRIC 2x2 SKILL MEDALLION GRID
-            var grid = new VisualElement();
-            grid.AddToClassList("grid-wrap");
-            grid.style.justifyContent = Justify.SpaceBetween;
-            grid.style.marginBottom = 8;
+            var shell = new VisualElement();
+            shell.AddToClassList("wb-shell");
+
+            // LEFT RAIL: 4 SKILL SELECTOR BUTTONS
+            var rail = new VisualElement();
+            rail.AddToClassList("wb-rail");
+            var rHead = HeadingLabel($"4 Đại Kỹ Năng · Quyển: {save.skillScrollCount}", 14f, new Color(0.95f, 0.78f, 0.40f));
+            rHead.style.marginBottom = 6; rHead.style.width = Length.Percent(100);
+            rail.Add(rHead);
 
             for (int s = 0; s < 4; s++)
             {
@@ -2040,105 +2572,107 @@ namespace KhiVanChiTu.Remake
                 bool autoOn = engine.GetSkillAuto(s);
                 bool isSel = _selectedSkillSlot == s;
 
-                var tile = new Button(() => { _selectedSkillSlot = slot; Refresh(); })
-                {
-                    style =
-                    {
-                        width = Length.Percent(48.8f),
-                        height = 122,
-                        marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 7,
-                        paddingTop = 8, paddingBottom = 8, paddingLeft = 8, paddingRight = 8,
-                        alignItems = Align.Center,
-                        justifyContent = Justify.Center,
-                        overflow = Overflow.Hidden
-                    }
-                };
-                tile.AddToClassList("grid-tile");
-                if (isSel) tile.AddToClassList("grid-tile-selected");
+                var btn = new Button(() => { _selectedSkillSlot = slot; Refresh(); });
+                btn.AddToClassList("wb-rail-item");
+                if (isSel) btn.AddToClassList("selected");
 
-                var medallion = new VisualElement { pickingMode = PickingMode.Ignore };
-                medallion.AddToClassList("skill-drawer-medallion");
-                var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 32, height = 32, minWidth = 32, minHeight = 32, flexShrink = 0 } };
+                var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 34, height = 34, marginRight = 8, flexShrink = 0, opacity = unlocked ? 1f : 0.42f } };
                 ico.AddToClassList("icon-fixed");
                 CodexArtLoader.ApplyIconOrPlaceholder(ico, "", "[Skill]", skills[s].reused);
-                if (!unlocked) ico.style.opacity = 0.45f;
-                medallion.Add(ico);
-                tile.Add(medallion);
+                btn.Add(ico);
 
-                var sNameLbl = CalligraphyLabel(skills[s].name, 15.5f);
-                sNameLbl.pickingMode = PickingMode.Ignore;
-                sNameLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
-                tile.Add(sNameLbl);
-
-                var statusLbl = new Label(unlocked ? $"Cấp {lv} · Auto {(autoOn ? "Bật" : "Tắt")}" : $"Mở: {skills[s].req}")
-                {
-                    pickingMode = PickingMode.Ignore,
-                    style =
-                    {
-                        fontSize = 11f,
-                        color = unlocked ? new Color(0.12f, 0.50f, 0.38f) : new Color(0.72f, 0.28f, 0.18f),
-                        marginTop = 3,
-                        unityTextAlign = TextAnchor.MiddleCenter
-                    }
-                };
-                statusLbl.AddToClassList("font-ui-semibold");
-                tile.Add(statusLbl);
-                grid.Add(tile);
+                var col = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
+                col.Add(new Label(skills[s].name) { pickingMode = PickingMode.Ignore, style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.90f, 0.80f) } });
+                col.Add(new Label(unlocked ? $"Lv.{lv} · Auto {(autoOn ? "Bật" : "Tắt")}" : skills[s].req)
+                { pickingMode = PickingMode.Ignore, style = { fontSize = 10f, color = unlocked ? new Color(0.46f, 0.88f, 0.65f) : new Color(0.95f, 0.50f, 0.42f) } });
+                btn.Add(col);
+                rail.Add(btn);
             }
-            body.Add(grid);
+            shell.Add(rail);
 
-            // SELECTED SKILL DETAIL CARD (SYMMETRIC STAT SUMMARY + EQUAL-WIDTH ACTION BUTTONS)
+            // RIGHT WORKBENCH STAGE
             int selSlot = _selectedSkillSlot;
             bool selUnlocked = engine.IsSkillUnlocked(selSlot);
             int selLv = engine.GetSkillLevel(selSlot);
             bool selAuto = engine.GetSkillAuto(selSlot);
-            double ltCost = Math.Round((180 + selSlot * 320) * Math.Pow(1.22, selLv - 1));
+            int scrollCost = CultivationTable.GetSkillUpgradeScrollCost(selLv);
+            bool enoughScrolls = save.skillScrollCount >= scrollCost;
             double awakenMult = selLv >= 30 ? 2.2 : selLv >= 20 ? 1.65 : selLv >= 10 ? 1.3 : 1.0;
-            double baseCoef = selSlot switch
-            {
-                0 => 3.2 + selLv * 0.25,
-                1 => 2.4 + selLv * 0.22,
-                2 => 4.2 + selLv * 0.32,
-                _ => 5.6 + selLv * 0.42
-            };
+            double baseCoef = selSlot switch { 0 => 3.2 + selLv * 0.25, 1 => 2.4 + selLv * 0.22, 2 => 4.2 + selLv * 0.32, _ => 5.6 + selLv * 0.42 };
             float cdSec = engine.GetSkillCooldownTotal(selSlot);
 
-            var detail = new VisualElement();
-            detail.AddToClassList("stage-hero-box");
-            detail.style.alignItems = Align.Stretch;
-            detail.style.paddingTop = 12;
-            detail.style.paddingBottom = 12;
-            detail.style.paddingLeft = 14;
-            detail.style.paddingRight = 14;
-            detail.Add(CalligraphyLabel($"{skills[selSlot].name} (Cấp {selLv}) — {(selUnlocked ? "Đã khai mở" : "Yêu cầu: " + skills[selSlot].req)}", 17.5f));
-            detail.Add(new Label(skills[selSlot].desc) { style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, marginTop = 3 } });
-            detail.Add(new Label($"Hệ số ST: {Math.Round(baseCoef * awakenMult * 100.0):0}% Công Kiếm · Hồi: {cdSec:0}s · Thức tỉnh: ×{awakenMult:0.##} · Chiến Lực: {CultivationTable.FormatNumber(engine.GetPlayerCombatPowerEstimate())}")
-            {
-                style = { fontSize = 11.5f, color = new Color(0.14f, 0.48f, 0.36f), marginTop = 4, whiteSpace = WhiteSpace.Normal }
-            });
+            var stage = new VisualElement();
+            stage.AddToClassList("wb-stage");
 
-            var acts = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Stretch, marginTop = 10 } };
-            var btnAuto = new Button(() => { engine.SetSkillAuto(selSlot, !selAuto); Refresh(); })
+            var showRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 10 } };
+            var bigSlot = new VisualElement();
+            bigSlot.AddToClassList("wb-slot-box");
+            bigSlot.AddToClassList("result");
+            bigSlot.style.marginRight = 12;
+            var sIco = new VisualElement { style = { width = 54, height = 54 } };
+            sIco.AddToClassList("icon-fixed");
+            CodexArtLoader.ApplyIconOrPlaceholder(sIco, "", "[Skill]", skills[selSlot].reused);
+            bigSlot.Add(sIco);
+            showRow.Add(bigSlot);
+
+            var sInfo = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+            sInfo.Add(CalligraphyLabel($"{skills[selSlot].name} · Cấp {selLv}", 19f, new Color(0.96f, 0.84f, 0.50f)));
+            sInfo.Add(new Label(skills[selSlot].desc) { style = { fontSize = 12f, color = new Color(0.90f, 0.84f, 0.74f), whiteSpace = WhiteSpace.Normal, marginTop = 3 } });
+            showRow.Add(sInfo);
+            stage.Add(showRow);
+
+            var statStrip = new VisualElement();
+            statStrip.AddToClassList("wb-stat-strip");
+            statStrip.Add(new Label($"Hệ số: {Math.Round(baseCoef * awakenMult * 100.0):0}% Công Kiếm") { style = { color = new Color(0.95f, 0.78f, 0.38f) } });
+            statStrip[statStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            statStrip.Add(new Label($"Hồi chiêu: {cdSec:0.#}s") { style = { color = new Color(0.55f, 0.82f, 0.98f) } });
+            statStrip[statStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            statStrip.Add(new Label($"Thức tỉnh: ×{awakenMult:0.##} (Mốc 10/20/30)") { style = { color = new Color(0.46f, 0.88f, 0.66f) } });
+            statStrip[statStrip.childCount - 1].AddToClassList("wb-stat-chip");
+            stage.Add(statStrip);
+
+            var acts = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, marginTop = 10 } };
+            var btnAuto = new Button(() =>
+            {
+                if (!selUnlocked)
+                {
+                    engine.Notify(RemakeNotifyCategory.Skill, "Chưa đủ cảnh giới mở khóa kỹ năng này!", true, RemakeNotifyZone.DrawerInline);
+                    return;
+                }
+                engine.SetSkillAuto(selSlot, !selAuto);
+                Refresh();
+            })
             {
                 text = selAuto ? "Tự Động: BẬT" : "Tự Động: TẮT",
-                style = { width = Length.Percent(48.5f), height = 38, marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0, fontSize = 12.5f }
+                style = { width = Length.Percent(46f), height = 38, fontSize = 12.5f }
             };
-            btnAuto.AddToClassList("btn-compact");
+            btnAuto.AddToClassList("btn-secondary");
             btnAuto.EnableInClassList("selected", selAuto);
-            btnAuto.SetEnabled(selUnlocked);
+            btnAuto.EnableInClassList("btn-unaffordable", !selUnlocked);
             acts.Add(btnAuto);
 
-            string upLbl = save.skillScrollCount > 0 ? "Nâng (1 Tàn Quyển)" : $"Nâng ({CultivationTable.FormatNumber(ltCost)} LT)";
+            string upLbl = $"Nâng ({scrollCost} Tàn Quyển · có {save.skillScrollCount})";
             var btnUp = new Button(() => { engine.TryUpgradeSkill(selSlot, true); Refresh(); })
             {
+                name = "btn-skill-upgrade",
                 text = upLbl,
-                style = { width = Length.Percent(48.5f), height = 38, minWidth = 100, marginLeft = 0, marginRight = 0, marginTop = 0, marginBottom = 0, paddingLeft = 10, paddingRight = 10, fontSize = 12.5f }
+                style = { width = Length.Percent(51f), height = 38, fontSize = 12f }
             };
             btnUp.AddToClassList("btn-primary");
-            btnUp.SetEnabled(selUnlocked && (save.skillScrollCount > 0 || save.linhThach >= ltCost));
+            btnUp.EnableInClassList("btn-unaffordable", !(selUnlocked && enoughScrolls));
             acts.Add(btnUp);
-            detail.Add(acts);
-            body.Add(detail);
+            stage.Add(acts);
+
+            if (selUnlocked && !enoughScrolls)
+            {
+                var missScrollRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+                missScrollRow.Add(MakeMissingResourceLinkButton($"Thiếu {scrollCost - save.skillScrollCount} Tàn Quyển · Đổi ở Tàng Bảo Các →", RemakeResourceLinkKind.SkillScroll, "btn-skill-goto-scroll"));
+                stage.Add(missScrollRow);
+            }
+
+            shell.Add(stage);
+            body.Add(shell);
+            ApplyDarkThemeContrastPass(body);
         }
 
         // =========================================================
@@ -2148,6 +2682,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             if (_uiStageTabDiff < 0) _uiStageTabDiff = save.activeDifficulty;
             if (_uiStageTabAct < 0) _uiStageTabAct = save.activeAct;
 
@@ -2247,6 +2782,14 @@ namespace KhiVanChiTu.Remake
 
                 var btn = new Button(() =>
                 {
+                    if (!unlocked)
+                    {
+                        string reason = !realmOk
+                            ? $"Chưa đủ Cảnh Giới ({reqShort}) để vào {spec.stageCode}!"
+                            : $"Hãy vượt ải trước để mở khóa {spec.stageCode}!";
+                        engine.Notify(RemakeNotifyCategory.CombatWave, reason, true, RemakeNotifyZone.DrawerInline);
+                        return;
+                    }
                     if (engine.TrySelectStage((RemakeDifficulty)_uiStageTabDiff, _uiStageTabAct, stageNum))
                     {
                         body.Clear();
@@ -2256,7 +2799,7 @@ namespace KhiVanChiTu.Remake
                 { text = btnText };
                 btn.AddToClassList("btn-secondary");
                 if (active) btn.AddToClassList("selected");
-                btn.SetEnabled(unlocked);
+                btn.EnableInClassList("btn-unaffordable", !unlocked);
                 btn.style.width = 108;
                 btn.style.minWidth = 96;
                 btn.style.height = 58;
@@ -2269,6 +2812,7 @@ namespace KhiVanChiTu.Remake
                 stageGrid.Add(btn);
             }
             body.Add(stageGrid);
+            ApplyDarkThemeContrastPass(body);
         }
 
         // =========================================================
@@ -2278,6 +2822,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
 
             void Refresh()
             {
@@ -2301,8 +2846,8 @@ namespace KhiVanChiTu.Remake
                 hero.Add(orn);
             }
             var topRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var altar = new VisualElement { style = { width = 84, height = 84, flexShrink = 0 } };
-            SetBorderAndRadius(altar, new Color(0.84f, 0.60f, 0.16f), 1.5f, 12f);
+            var altar = new VisualElement { style = { width = 76, height = 76, flexShrink = 0, paddingTop = 4, paddingBottom = 4, paddingLeft = 4, paddingRight = 4 } };
+            altar.AddToClassList("art-slot");
             CodexArtLoader.ApplyIconOrPlaceholder(altar, "Stages/stage_tribulation_altar", "[Độ Kiếp Đài]");
             topRow.Add(altar);
 
@@ -2327,13 +2872,32 @@ namespace KhiVanChiTu.Remake
 
             var helperRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginTop = 7 } };
             helperRow.Add(new Label($"Thất bại liên tiếp: {save.consecutiveBreakthroughFails} · Hộ Pháp: +{save.hoPhapBonusSteps}%") { style = { fontSize = 11.5f, color = new Color(0.32f, 0.42f, 0.37f) } });
-            var incBtn = new Button(() => { if (engine.TryUseCalmIncense()) Refresh(); })
+            var incBtn = new Button(() => { engine.TryUseCalmIncense(); Refresh(); })
             { text = $"Tĩnh Tâm Hương ({save.calmIncenseCount})" };
             incBtn.AddToClassList("btn-compact");
-            incBtn.SetEnabled(save.calmIncenseCount > 0 && save.consecutiveBreakthroughFails > 0);
+            incBtn.EnableInClassList("btn-unaffordable", !(save.calmIncenseCount > 0 && save.consecutiveBreakthroughFails > 0));
             helperRow.Add(incBtn);
             hero.Add(helperRow);
             body.Add(hero);
+
+            if (isMajor)
+            {
+                float peakBonus = CultivationTable.ComputePeakInsightBonus(save.realmIndex, save.subStage, save.peakInsightPoints, out float peakProg01);
+                float peakCap = CultivationTable.GetPeakInsightCapBonus(save.realmIndex);
+                var insightCard = new VisualElement();
+                insightCard.AddToClassList("card-light");
+                insightCard.style.marginBottom = 8;
+                insightCard.Add(HeadingLabel($"Cảm Ngộ Đỉnh Phong: +{peakBonus * 100f:0.1}% / +{peakCap * 100f:0.#}%", 14.5f, new Color(0.95f, 0.80f, 0.44f)));
+                insightCard.Add(new Label("Khi Tu Vi đạt 100% ở Tầng 10, toàn bộ Tu Vi farm thêm (treo máy & offline) sẽ tích lũy thành Cảm Ngộ Đỉnh Phong giúp tăng tỉ lệ Độ Kiếp!")
+                {
+                    style = { fontSize = 11f, color = new Color(0.84f, 0.78f, 0.68f), marginTop = 2, marginBottom = 5, whiteSpace = WhiteSpace.Normal }
+                });
+                var pTrack = new VisualElement { style = { width = Length.Percent(100), height = 8 } };
+                pTrack.AddToClassList("bar-track");
+                pTrack.Add(new VisualElement { style = { width = Length.Percent(peakProg01 * 100f), height = Length.Percent(100), backgroundColor = new Color(0.32f, 0.78f, 0.58f) } });
+                insightCard.Add(pTrack);
+                body.Add(insightCard);
+            }
 
             RemakePillQuality? selectedPill = null;
             if (isMajor)
@@ -2364,11 +2928,15 @@ namespace KhiVanChiTu.Remake
                     int cnt = opt.HasValue ? engine.GetPillCount(save.realmIndex, opt.Value) : -1;
                     bool canPick = !opt.HasValue || cnt > 0;
                     bool isSel = (!opt.HasValue && _selectedBreakthroughPill == -1) || (opt.HasValue && _selectedBreakthroughPill == (int)opt.Value);
-                    int chPct = Mathf.RoundToInt(engine.ComputeBreakthroughChance(opt) * 100f);
+                    float rawChance = engine.ComputeBreakthroughChance(opt);
 
                     var tile = new Button(() =>
                     {
-                        if (!canPick) return;
+                        if (!canPick)
+                        {
+                            engine.Notify(RemakeNotifyCategory.Breakthrough, $"Chưa có {pillName} ({GetShortPillQuality(opt.Value)})! Vào Luyện Đan hoặc Tàng Bảo Các để kiếm.", true, RemakeNotifyZone.DrawerInline);
+                            return;
+                        }
                         _selectedBreakthroughPill = opt.HasValue ? (int)opt.Value : -1;
                         Refresh();
                     })
@@ -2383,14 +2951,14 @@ namespace KhiVanChiTu.Remake
                     };
                     tile.AddToClassList("grid-tile");
                     if (isSel) tile.AddToClassList("grid-tile-selected");
-                    tile.SetEnabled(canPick);
+                    tile.EnableInClassList("btn-unaffordable", !canPick);
 
                     var pIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 30, height = 30, minWidth = 30, minHeight = 30, flexShrink = 0 } };
                     pIco.AddToClassList("icon-fixed");
                     CodexArtLoader.ApplyIconOrPlaceholder(pIco, opt.HasValue ? pillCodex : "HUD/nav_breakthrough", "[Đan]");
                     tile.Add(pIco);
                     tile.Add(new Label(opt.HasValue ? $"{GetShortPillQuality(opt.Value)} (x{cnt})" : "Vượt Chay") { pickingMode = PickingMode.Ignore, style = { fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, marginTop = 2, flexShrink = 0 } });
-                    tile.Add(new Label($"Tỉ lệ {chPct}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.11f, 0.48f, 0.36f), flexShrink = 0 } });
+                    tile.Add(new Label($"Tỉ lệ {rawChance * 100f:0.#}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.46f, 0.88f, 0.66f), flexShrink = 0 } });
                     optGrid.Add(tile);
                 }
                 gridCard.Add(optGrid);
@@ -2402,8 +2970,8 @@ namespace KhiVanChiTu.Remake
             ctaCard.AddToClassList("card-light");
             ctaCard.style.alignItems = Align.Center;
             var ctaLbl = atGate
-                ? CalligraphyLabel($"Tổng xác suất Độ Kiếp: {Mathf.RoundToInt(finalChance * 100)}%", 17.5f, new Color(0.11f, 0.48f, 0.36f))
-                : HeadingLabel("Chưa chạm bình cảnh — Tầng hiện tại sẽ tự động thăng cấp khi đủ Tu Vi!", 15f, new Color(0.11f, 0.48f, 0.36f));
+                ? CalligraphyLabel($"Tổng xác suất Độ Kiếp: {finalChance * 100f:0.#}%", 17.5f, new Color(0.46f, 0.88f, 0.66f))
+                : HeadingLabel("Chưa chạm bình cảnh — Tầng hiện tại sẽ tự động thăng cấp khi đủ Tu Vi!", 15f, new Color(0.46f, 0.88f, 0.66f));
             ctaLbl.style.marginBottom = 6;
             ctaLbl.style.unityTextAlign = TextAnchor.MiddleCenter;
             ctaCard.Add(ctaLbl);
@@ -2422,9 +2990,10 @@ namespace KhiVanChiTu.Remake
                         : "Bế Quan Đón Thiên Kiếp (15s)"
             };
             startBtn.AddToClassList("btn-primary");
-            startBtn.SetEnabled(engine.IsBreakthroughReady && !engine.IsInTribulation);
+            startBtn.EnableInClassList("btn-unaffordable", !(engine.IsBreakthroughReady && !engine.IsInTribulation));
             ctaCard.Add(startBtn);
             body.Add(ctaCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         // =========================================================
@@ -2479,6 +3048,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             var all = RemakeCatalogs.PioneerMilestones;
 
             void Refresh()
@@ -2693,13 +3263,14 @@ namespace KhiVanChiTu.Remake
                 btn.style.paddingTop = 5; btn.style.paddingBottom = 5;
                 btn.style.paddingLeft = ready ? 18 : 10; btn.style.paddingRight = ready ? 18 : 10;
                 btn.style.minWidth = ready ? 108 : 76;
-                btn.SetEnabled(ready);
+                btn.EnableInClassList("btn-unaffordable", !ready);
                 footRow.Add(btn);
                 card.Add(footRow);
 
                 grid.Add(card);
             }
             body.Add(grid);
+            ApplyDarkThemeContrastPass(body);
         }
 
         // =========================================================
@@ -2746,9 +3317,9 @@ namespace KhiVanChiTu.Remake
                     style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.11f, 0.42f, 0.32f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
                 });
                 var tfUser = new TextField("Tài khoản:") { value = "", maxLength = 20 };
-                tfUser.style.height = 30; tfUser.style.marginBottom = 4; tfUser.style.backgroundColor = Color.white;
+                tfUser.style.height = 30; tfUser.style.marginBottom = 4;
                 var tfPass = new TextField("Mật khẩu:") { value = "", maxLength = 32, isPasswordField = true };
-                tfPass.style.height = 30; tfPass.style.marginBottom = 4; tfPass.style.backgroundColor = Color.white;
+                tfPass.style.height = 30; tfPass.style.marginBottom = 4;
                 var linkMsg = new Label("") { style = { fontSize = 11f, color = new Color(0.72f, 0.16f, 0.12f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 } };
                 var btnLink = new Button(() =>
                 {
@@ -2841,23 +3412,18 @@ namespace KhiVanChiTu.Remake
             var cardGfx = new VisualElement();
             cardGfx.AddToClassList("card-light");
             cardGfx.style.marginBottom = 8;
-            var gfxHeading = HeadingLabel("Đồ Họa 3D & Tối Ưu FPS (PC WebGL / Mobile)", 16f, new Color(0.11f, 0.44f, 0.34f));
+            var gfxHeading = HeadingLabel("Đồ Họa 3D & Hiệu Năng", 16f);
             gfxHeading.style.marginBottom = 6;
             cardGfx.Add(gfxHeading);
 
             AddChoiceRow(cardGfx, "Mức tổng thể:", new[] { "Thấp", "Trung", "Cao" }, (int)g.preset, idx => svc?.ApplyPreset((RemakeGraphicsPreset)idx));
-            AddChoiceRow(cardGfx, "Render Scale:", new[] { "70%", "85%", "100%" }, g.renderScaleIndex, idx => svc?.SetRenderScaleIndex(idx));
-            AddChoiceRow(cardGfx, "Bóng đổ 3D:", new[] { "Tắt (Đĩa)", "Thấp", "Cao" }, (int)g.shadowMode, idx => svc?.SetShadowMode((RemakeShadowMode)idx));
-            AddChoiceRow(cardGfx, "Mật độ VFX:", new[] { "Tối giản", "Đầy đủ" }, (int)g.vfxDensity, idx => svc?.SetVfxDensity((RemakeVfxDensity)idx));
+            AddChoiceRow(cardGfx, "Độ phân giải 3D:", new[] { "70%", "85%", "100%" }, g.renderScaleIndex, idx => svc?.SetRenderScaleIndex(idx));
+            AddChoiceRow(cardGfx, "Bóng đổ 3D:", new[] { "Tắt", "Thấp", "Cao" }, (int)g.shadowMode, idx => svc?.SetShadowMode((RemakeShadowMode)idx));
+            AddChoiceRow(cardGfx, "Mật độ hiệu ứng:", new[] { "Tối giản", "Đầy đủ" }, (int)g.vfxDensity, idx => svc?.SetVfxDensity((RemakeVfxDensity)idx));
             AddChoiceRow(cardGfx, "Giới hạn FPS:", new[] { "30 FPS", "60 FPS" }, g.targetFps <= 35 ? 0 : 1, idx => svc?.SetTargetFps(idx == 0 ? 30 : 60));
             AddChoiceRow(cardGfx, "Hiện bộ đếm FPS:", new[] { "Tắt", "Bật" }, g.showFpsCounter ? 1 : 0, idx => svc?.SetShowFpsCounter(idx == 1));
             AddChoiceRow(cardGfx, "Giảm chớp sáng:", new[] { "Tắt", "Bật" }, g.reduceFlash ? 1 : 0, idx => svc?.SetReduceFlash(idx == 1));
 
-            string gpuName = string.IsNullOrEmpty(SystemInfo.graphicsDeviceName) ? "Không rõ" : SystemInfo.graphicsDeviceName;
-            cardGfx.Add(new Label($"Trình kết xuất GPU: {gpuName}")
-            {
-                style = { fontSize = 11.5f, color = new Color(0.28f, 0.40f, 0.36f), marginTop = 4, whiteSpace = WhiteSpace.Normal }
-            });
             if (GraphicsSettingsService.IsSoftwareWebGlRenderer())
             {
                 var warnBox = new VisualElement
@@ -2865,31 +3431,18 @@ namespace KhiVanChiTu.Remake
                     style =
                     {
                         marginTop = 6, paddingTop = 7, paddingBottom = 7, paddingLeft = 9, paddingRight = 9,
-                        backgroundColor = new Color(1.00f, 0.93f, 0.92f)
+                        backgroundColor = new Color(0.26f, 0.10f, 0.09f, 0.96f)
                     }
                 };
-                SetBorderAndRadius(warnBox, new Color(0.82f, 0.24f, 0.18f), 1.5f, 9f);
-                warnBox.Add(new Label("Cảnh báo hiệu năng PC: Trình duyệt đang chạy kết xuất phần mềm (CPU/SwiftShader) nên FPS thấp ở mọi mức đồ họa! Hãy bật 'Tăng tốc đồ họa / Hardware Acceleration' trong Cài đặt Chrome/Edge rồi mở lại trình duyệt.")
+                SetBorderAndRadius(warnBox, new Color(0.86f, 0.34f, 0.24f), 1.5f, 6f);
+                warnBox.Add(new Label("Gợi ý mượt hơn: Thiết bị đang chạy đồ họa tiết kiệm — hãy chọn mức 'Thấp' hoặc bật Tăng tốc phần cứng trong trình duyệt.")
                 {
-                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.68f, 0.14f, 0.10f), whiteSpace = WhiteSpace.Normal }
+                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(1.0f, 0.80f, 0.72f), whiteSpace = WhiteSpace.Normal }
                 });
                 cardGfx.Add(warnBox);
             }
             body.Add(cardGfx);
-
-            // 3. CODEX ASSET PROGRESS CARD
-            CodexArtLoader.GetCodexProgress(out int ready, out int total);
-            var codexCard = new VisualElement();
-            codexCard.AddToClassList("card-light");
-            codexCard.Add(new Label($"Tiến Độ Hình Ảnh Codex: {ready}/{total} ảnh đã nhận (Thư mục: Assets/_Game/Resources/CodexDrop/)")
-            {
-                style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
-            });
-            codexCard.Add(new Label("Đã tích hợp bản bake seamless & 9-slice trong BakedMaps/ cùng 47 ảnh GameIcons tái sử dụng.")
-            {
-                style = { fontSize = 11.5f, marginTop = 3, whiteSpace = WhiteSpace.Normal }
-            });
-            body.Add(codexCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildLeaderboard(VisualElement body)
@@ -3011,9 +3564,9 @@ namespace KhiVanChiTu.Remake
                 emptyCard.style.marginBottom = 8;
                 emptyCard.Add(new Label(svc != null && svc.IsConnected
                     ? "Chưa có đạo hữu nào lên bảng này — bấm Làm Mới để đồng bộ ngay!"
-                    : "Máy chủ BXH đang ngoại tuyến. Hãy khởi chạy Tools/LocalServer/server.mjs để tranh đoạt Top 1–2–3 cùng toàn server!")
+                    : "Bảng Xếp Hạng tạm thời chưa kết nối. Bấm Kết Nối để thử lại!")
                 {
-                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, color = new Color(0.24f, 0.34f, 0.30f) }
+                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
                 });
                 body.Add(emptyCard);
             }
@@ -3094,10 +3647,12 @@ namespace KhiVanChiTu.Remake
                                 width = avSize - 8, height = avSize - 8,
                                 borderTopLeftRadius = (avSize - 8) * 0.5f, borderTopRightRadius = (avSize - 8) * 0.5f,
                                 borderBottomLeftRadius = (avSize - 8) * 0.5f, borderBottomRightRadius = (avSize - 8) * 0.5f,
-                                backgroundColor = Color.white
+                                backgroundColor = new Color(0.11f, 0.08f, 0.07f),
+                                overflow = Overflow.Hidden
                             }
                         };
                         avPort.AddToClassList("art-slot");
+                        avPort.AddToClassList("art-slot-cover");
                         CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)rowData.gender), "", "CharacterPortrait");
                         var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
                         avFrame.AddToClassList("full-screen");
@@ -3198,9 +3753,10 @@ namespace KhiVanChiTu.Remake
                         var miniPort = new VisualElement
                         {
                             pickingMode = PickingMode.Ignore,
-                            style = { width = 26, height = 26, borderTopLeftRadius = 13, borderTopRightRadius = 13, borderBottomLeftRadius = 13, borderBottomRightRadius = 13, marginRight = 7, flexShrink = 0, backgroundColor = Color.white }
+                            style = { width = 26, height = 26, borderTopLeftRadius = 13, borderTopRightRadius = 13, borderBottomLeftRadius = 13, borderBottomRightRadius = 13, marginRight = 7, flexShrink = 0, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden }
                         };
                         miniPort.AddToClassList("art-slot");
+                        miniPort.AddToClassList("art-slot-cover");
                         CodexArtLoader.ApplyIconOrPlaceholder(miniPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)r.gender), "", "CharacterPortrait");
                         leftSide.Add(miniPort);
 
@@ -3247,10 +3803,10 @@ namespace KhiVanChiTu.Remake
                     alignItems = Align.Center,
                     justifyContent = Justify.SpaceBetween,
                     paddingTop = 8, paddingBottom = 8, paddingLeft = 10, paddingRight = 10,
-                    backgroundColor = new Color(0.90f, 0.98f, 0.94f)
+                    backgroundColor = new Color(0.14f, 0.10f, 0.09f, 0.96f)
                 }
             };
-            SetBorderAndRadius(myCard, new Color(0.18f, 0.60f, 0.46f), 2f, 10f);
+            SetBorderAndRadius(myCard, new Color(0.28f, 0.72f, 0.54f), 2f, 10f);
 
             string myRankText = myRow != null ? $"Hạng #{myRow.rank}" : "Chưa lọt Top 50";
             double myPwr = eng != null ? eng.GetPlayerCombatPowerEstimate() : 100;
@@ -3263,13 +3819,14 @@ namespace KhiVanChiTu.Remake
 
             myCard.Add(new Label($"Thứ Hạng Của Bạn · {save.daoName} ({myRankText})")
             {
-                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.08f, 0.42f, 0.32f), flexGrow = 1, whiteSpace = WhiteSpace.Normal }
+                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.46f, 0.88f, 0.66f), flexGrow = 1, whiteSpace = WhiteSpace.Normal }
             });
             myCard.Add(new Label(myScoreText)
             {
-                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.62f, 0.40f, 0.05f), flexShrink = 0, marginLeft = 6 }
+                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f), flexShrink = 0, marginLeft = 6 }
             });
             body.Add(myCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static void BuildPublicProfileCard(VisualElement body, RemakeOnlineService.PublicProfileCard p, RemakeOnlineService svc)
@@ -3289,8 +3846,9 @@ namespace KhiVanChiTu.Remake
             var left = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexGrow = 1 } };
 
             var avWrap = new VisualElement { style = { width = 46, height = 46, alignItems = Align.Center, justifyContent = Justify.Center, marginRight = 9, flexShrink = 0 } };
-            var avPort = new VisualElement { style = { width = 38, height = 38, borderTopLeftRadius = 19, borderTopRightRadius = 19, borderBottomLeftRadius = 19, borderBottomRightRadius = 19, backgroundColor = Color.white } };
+            var avPort = new VisualElement { style = { width = 38, height = 38, borderTopLeftRadius = 19, borderTopRightRadius = 19, borderBottomLeftRadius = 19, borderBottomRightRadius = 19, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden } };
             avPort.AddToClassList("art-slot");
+            avPort.AddToClassList("art-slot-cover");
             CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)p.gender), "", "CharacterPortrait");
             var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
             avFrame.AddToClassList("full-screen");
@@ -3343,6 +3901,55 @@ namespace KhiVanChiTu.Remake
             body.Add(card);
         }
 
+        private static string _worldChatDraft = "";
+
+        public static void RefreshWorldChatFeedOnly(VisualElement body)
+        {
+            if (body == null) return;
+            var feed = body.Q("world-chat-feed");
+            var statusLbl = body.Q<Label>("world-chat-status-lbl");
+            if (feed == null)
+            {
+                body.Clear();
+                BuildWorldChat(body);
+                return;
+            }
+            var svc = RemakeOnlineService.Instance;
+            if (statusLbl != null)
+                statusLbl.text = $"Kênh Thế Giới · {(svc != null && svc.IsConnected ? "Đang trực tuyến" : (svc != null ? svc.StatusText : "Ngoại tuyến"))}";
+            PopulateWorldChatFeed(feed, svc);
+        }
+
+        private static void PopulateWorldChatFeed(VisualElement feed, RemakeOnlineService svc)
+        {
+            feed.Clear();
+            if (svc == null || svc.WorldChat.Count == 0)
+            {
+                feed.Add(new Label("Chưa có tin nhắn thế giới. Mọi tin Đột Phá Đại Thừa, Cực Phẩm Đan Văn & Kiếm Lv.9–10 sẽ tự động thông báo tại đây!")
+                {
+                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
+                });
+                return;
+            }
+
+            int start = Mathf.Max(0, svc.WorldChat.Count - 30);
+            for (int i = start; i < svc.WorldChat.Count; i++)
+            {
+                var c = svc.WorldChat[i];
+                bool isAnnounce = c.kind == "announce";
+                var lbl = new Label(isAnnounce ? c.message : $"{c.daoName}: {c.message}")
+                {
+                    style =
+                    {
+                        fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, marginBottom = 4,
+                        color = isAnnounce ? new Color(0.95f, 0.76f, 0.34f) : new Color(0.94f, 0.90f, 0.82f),
+                        unityFontStyleAndWeight = isAnnounce ? FontStyle.Bold : FontStyle.Normal
+                    }
+                };
+                feed.Add(lbl);
+            }
+        }
+
         public static void BuildWorldChat(VisualElement body)
         {
             var svc = RemakeOnlineService.Instance;
@@ -3352,71 +3959,71 @@ namespace KhiVanChiTu.Remake
             statusCard.style.flexDirection = FlexDirection.Row;
             statusCard.style.justifyContent = Justify.SpaceBetween;
             statusCard.style.alignItems = Align.Center;
-            statusCard.Add(new Label($"Kênh Thế Giới · {(svc != null ? svc.StatusText : "Ngoại tuyến")}") { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, whiteSpace = WhiteSpace.Normal } });
-            var btnConn = new Button(() => svc?.SyncAllOnlineData()) { text = "Đồng Bộ" };
+            statusCard.Add(new Label($"Kênh Thế Giới · {(svc != null && svc.IsConnected ? "Đang trực tuyến" : (svc != null ? svc.StatusText : "Ngoại tuyến"))}")
+            {
+                name = "world-chat-status-lbl",
+                style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, whiteSpace = WhiteSpace.Normal }
+            });
+            var btnConn = new Button(() => svc?.SyncAllOnlineData()) { text = "Làm Mới" };
             btnConn.AddToClassList("btn-compact");
             statusCard.Add(btnConn);
             body.Add(statusCard);
 
-            var feed = new VisualElement();
+            var feed = new VisualElement { name = "world-chat-feed" };
             feed.AddToClassList("card-light");
             feed.style.minHeight = 200;
             feed.style.marginBottom = 8;
-            if (svc == null || svc.WorldChat.Count == 0)
-            {
-                feed.Add(new Label("Chưa có tin nhắn thế giới. Mọi tin Đột Phá Đại Thừa, Cực Phẩm Đan Văn & Kiếm Lv.9–10 sẽ tự động thông báo tại đây!")
-                {
-                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
-                });
-            }
-            else
-            {
-                int start = Mathf.Max(0, svc.WorldChat.Count - 25);
-                for (int i = start; i < svc.WorldChat.Count; i++)
-                {
-                    var c = svc.WorldChat[i];
-                    bool isAnnounce = c.kind == "announce";
-                    var lbl = new Label(isAnnounce ? c.message : $"{c.daoName}: {c.message}")
-                    {
-                        style =
-                        {
-                            fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, marginBottom = 4,
-                            color = isAnnounce ? new Color(0.68f, 0.40f, 0.04f) : new Color(0.16f, 0.24f, 0.22f),
-                            unityFontStyleAndWeight = isAnnounce ? FontStyle.Bold : FontStyle.Normal
-                        }
-                    };
-                    feed.Add(lbl);
-                }
-            }
+            PopulateWorldChatFeed(feed, svc);
             body.Add(feed);
 
-            var inputCard = new VisualElement();
+            var inputCard = new VisualElement { name = "world-chat-input-bar" };
             inputCard.AddToClassList("card-light");
-            inputCard.Add(new Label("Nội quy: Hệ thống tự động lọc từ ngữ không phù hợp · Giãn cách 2,5 giây mỗi tin.")
+            inputCard.Add(new Label("Nội quy: Lọc từ ngữ không phù hợp · Giãn cách 2,5 giây mỗi tin.")
             {
-                style = { fontSize = 10.5f, color = new Color(0.32f, 0.44f, 0.40f), marginBottom = 5, whiteSpace = WhiteSpace.Normal }
+                style = { fontSize = 10.5f, marginBottom = 5, whiteSpace = WhiteSpace.Normal }
             });
             var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var tf = new TextField { value = "", maxLength = 160 };
-            tf.style.flexGrow = 1; tf.style.height = 32; tf.style.marginRight = 6; tf.style.backgroundColor = Color.white;
-            row.Add(tf);
-
-            var btnTelex = new Button(() =>
-            {
-                BootOverlayController.Instance?.PromptTextInput("Chat Thế Giới (Telex iOS / Web)", tf.value, 160, txt => svc?.SendWorldChat(txt));
-            }) { text = "Telex" };
-            btnTelex.AddToClassList("btn-compact");
-            btnTelex.style.marginRight = 4;
-            row.Add(btnTelex);
-
-            float cdRem = svc != null ? svc.ChatCooldownRemaining : 0f;
-            var btnSend = new Button(() =>
+            var tf = new TextField { name = "world-chat-input", value = _worldChatDraft, maxLength = 160 };
+            tf.style.flexGrow = 1; tf.style.height = 34; tf.style.marginRight = 6;
+            tf.RegisterValueChangedCallback(evt => _worldChatDraft = evt.newValue ?? "");
+            void SubmitChat()
             {
                 if (string.IsNullOrWhiteSpace(tf.value)) return;
-                svc?.SendWorldChat(tf.value);
-                tf.value = "";
-            })
+                string toSend = tf.value;
+                svc?.SendWorldChat(toSend);
+                _worldChatDraft = "";
+                tf.SetValueWithoutNotify("");
+            }
+            tf.RegisterCallback<KeyDownEvent>(evt =>
             {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    SubmitChat();
+                    evt.StopPropagation();
+                }
+            });
+            row.Add(tf);
+
+            var btnNativeInput = new Button(() =>
+            {
+                BootOverlayController.Instance?.PromptTextInput("Nhập Tin Nhắn Thế Giới", tf.value, 160, txt =>
+                {
+                    if (!string.IsNullOrWhiteSpace(txt))
+                    {
+                        svc?.SendWorldChat(txt);
+                        _worldChatDraft = "";
+                        tf.SetValueWithoutNotify("");
+                    }
+                });
+            }) { text = "Gõ TV" };
+            btnNativeInput.AddToClassList("btn-compact");
+            btnNativeInput.style.marginRight = 4;
+            row.Add(btnNativeInput);
+
+            float cdRem = svc != null ? svc.ChatCooldownRemaining : 0f;
+            var btnSend = new Button(SubmitChat)
+            {
+                name = "btn-world-chat-send",
                 text = cdRem > 0.1f ? $"Đợi {cdRem:0.0}s" : "Gửi"
             };
             btnSend.AddToClassList("btn-primary");
@@ -3424,6 +4031,7 @@ namespace KhiVanChiTu.Remake
             row.Add(btnSend);
             inputCard.Add(row);
             body.Add(inputCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildFriends(VisualElement body)
@@ -3434,11 +4042,11 @@ namespace KhiVanChiTu.Remake
             var meCard = new VisualElement();
             meCard.AddToClassList("card-light");
             meCard.style.marginBottom = 8;
-            meCard.Add(new Label($"Mã Tài Khoản LAN: {(svc != null && !string.IsNullOrEmpty(svc.MyUsername) ? svc.MyUsername : "(Chưa kết nối)")}") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal } });
+            meCard.Add(new Label($"Mã Đạo Hữu: {(svc != null && !string.IsNullOrEmpty(svc.MyUsername) ? svc.MyUsername : "(Chưa kết nối)")}") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal } });
             meCard.Add(new Label($"Hộ Pháp đang chờ hỗ trợ đột phá: +{save.hoPhapBonusSteps}/3% · Dùng Truyền Công +5% Tu Vi 1 lần/ngày.") { style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
             var addRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
             var tfFriend = new TextField { value = "" };
-            tfFriend.style.flexGrow = 1; tfFriend.style.height = 30; tfFriend.style.marginRight = 6; tfFriend.style.backgroundColor = Color.white;
+            tfFriend.style.flexGrow = 1; tfFriend.style.height = 32; tfFriend.style.marginRight = 6;
             addRow.Add(tfFriend);
             var btnAdd = new Button(() => svc?.AddFriendByUsernameOrId(tfFriend.value)) { text = "Kết Bạn" };
             btnAdd.AddToClassList("btn-compact");
@@ -3453,7 +4061,7 @@ namespace KhiVanChiTu.Remake
 
             if (svc == null || svc.Friends.Count == 0)
             {
-                listCard.Add(new Label("Chưa có bạn bè nào. Nhập Username bạn cùng mạng LAN để kết bạn, Truyền Công, Hộ Pháp hoặc Nhắn Riêng!")
+                listCard.Add(new Label("Chưa có Đạo Hữu nào. Nhập tên tài khoản của bạn bè để kết bạn, Truyền Công, Hộ Pháp hoặc Nhắn Riêng!")
                 {
                     style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
                 });
@@ -3496,7 +4104,7 @@ namespace KhiVanChiTu.Remake
 
                 var dmRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
                 var tfDm = new TextField { value = "" };
-                tfDm.style.flexGrow = 1; tfDm.style.height = 30; tfDm.style.marginRight = 6; tfDm.style.backgroundColor = Color.white;
+                tfDm.style.flexGrow = 1; tfDm.style.height = 30; tfDm.style.marginRight = 6;
                 dmRow.Add(tfDm);
                 var btnDmSend = new Button(() => { svc.SendDm(svc.ActiveDmFriendId, tfDm.value); tfDm.value = ""; }) { text = "Gửi DM" };
                 btnDmSend.AddToClassList("btn-compact");
@@ -3504,18 +4112,22 @@ namespace KhiVanChiTu.Remake
                 dmCard.Add(dmRow);
                 body.Add(dmCard);
             }
+            ApplyDarkThemeContrastPass(body);
         }
 
-        public static void BuildImmortalGate(VisualElement body, Action onOpenPvpPreview)
+        public static void BuildImmortalGate(VisualElement body, Action onOpenPvpPreview) => BuildDemonTower(body);
+
+        public static void BuildDemonTower(VisualElement body)
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             engine.EnsureDailyChallengeReset();
 
             void Refresh()
             {
                 body.Clear();
-                BuildImmortalGate(body, onOpenPvpPreview);
+                BuildDemonTower(body);
             }
 
             bool towerOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.ImmortalTower, save.realmIndex, save.subStage);
@@ -3526,42 +4138,74 @@ namespace KhiVanChiTu.Remake
             towerCard.AddToClassList("stage-hero-box");
             towerCard.style.alignItems = Align.Stretch;
             var tTop = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var tArt = new VisualElement { style = { width = 72, height = 72, flexShrink = 0 } };
-            SetBorderAndRadius(tArt, new Color(0.84f, 0.60f, 0.16f), 1.5f, 10f);
+            var tArt = new VisualElement { style = { width = 68, height = 68, flexShrink = 0, paddingTop = 3, paddingBottom = 3, paddingLeft = 3, paddingRight = 3 } };
+            tArt.AddToClassList("art-slot");
             CodexArtLoader.ApplyIconOrPlaceholder(tArt, "Stages/mode_demon_tower", "[Vạn Yêu Tháp]");
             tTop.Add(tArt);
+
             var tMeta = new VisualElement { style = { flexGrow = 1, marginLeft = 10, flexShrink = 1 } };
-            tMeta.Add(CalligraphyLabel($"Vạn Yêu Tháp · Tầng {save.demonTowerHighestFloor}/100", 17.5f, new Color(0.11f, 0.32f, 0.26f)));
+            tMeta.Add(CalligraphyLabel($"Vạn Yêu Tháp · Tầng {save.demonTowerHighestFloor}/100", 17.5f, new Color(0.95f, 0.80f, 0.44f)));
             tMeta.Add(new Label(towerOpen
-                ? $"Thử thách Tầng {nextFloor} ({GameplayEngine.DemonTowerTimeLimit:0}s) · Thưởng +{CultivationTable.FormatNumber(tSpec.rewardLt)} LT & Đá Tẩy Luyện"
+                ? $"Thử thách Tầng {nextFloor} ({GameplayEngine.DemonTowerTimeLimit:0}s) · HP Quái: {CultivationTable.FormatNumber(tSpec.hp)} · Thưởng +{CultivationTable.FormatNumber(tSpec.rewardLt)} LT & Đá Tẩy"
                 : $"Mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.ImmortalTower)}")
             {
-                style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2, color = towerOpen ? new Color(0.20f, 0.28f, 0.24f) : new Color(0.78f, 0.25f, 0.14f) }
+                style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2, color = towerOpen ? new Color(0.86f, 0.80f, 0.68f) : new Color(0.98f, 0.50f, 0.42f) }
             });
             tTop.Add(tMeta);
             towerCard.Add(tTop);
 
-            var tBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd, marginTop = 7 } };
+            var tBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.FlexEnd, marginTop = 8 } };
             var autoClimbBtn = new Button(() => { engine.SetAutoClimbDemonTower(!save.autoClimbDemonTower); Refresh(); })
             {
                 text = save.autoClimbDemonTower ? "Tự Leo Tầng Kế: BẬT" : "Tự Leo Tầng Kế: TẮT"
             };
             autoClimbBtn.AddToClassList("btn-compact");
             if (save.autoClimbDemonTower) autoClimbBtn.AddToClassList("selected");
-            autoClimbBtn.style.marginRight = 6;
+            autoClimbBtn.style.marginRight = 6; autoClimbBtn.style.marginBottom = 4;
             tBtns.Add(autoClimbBtn);
 
-            var salBtn = new Button(() => { engine.TryClaimTowerDailySalary(); Refresh(); }) { text = "Nhận Bổng Lộc Ngày" };
+            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
+            bool canClaimSalary = towerOpen && save.demonTowerHighestFloor > 0 && save.lastTowerSalaryDayUtc != todayKey;
+            var salBtn = new Button(() => { engine.TryClaimTowerDailySalary(); Refresh(); }) { text = save.lastTowerSalaryDayUtc == todayKey ? "Đã Nhận Bổng Lộc" : "Nhận Bổng Lộc Ngày" };
             salBtn.AddToClassList("btn-secondary");
-            salBtn.SetEnabled(towerOpen && save.demonTowerHighestFloor > 0);
-            salBtn.style.marginRight = 6;
+            salBtn.EnableInClassList("btn-unaffordable", !canClaimSalary);
+            salBtn.style.marginRight = 6; salBtn.style.marginBottom = 4;
             tBtns.Add(salBtn);
-            var enterTowerBtn = new Button(() => { if (engine.TryStartDemonTowerFloor(nextFloor)) OnRequestCloseDrawer?.Invoke(); }) { text = $"Khiêu Chiến Tầng {nextFloor}" };
+
+            var enterTowerBtn = new Button(() => { if (engine.TryStartDemonTowerFloor(nextFloor)) OnRequestCloseDrawer?.Invoke(); })
+            {
+                name = "btn-tower-challenge",
+                text = $"Khiêu Chiến Tầng {nextFloor}"
+            };
             enterTowerBtn.AddToClassList("btn-primary");
-            enterTowerBtn.SetEnabled(towerOpen);
+            enterTowerBtn.EnableInClassList("btn-unaffordable", !towerOpen);
+            enterTowerBtn.style.marginBottom = 4;
             tBtns.Add(enterTowerBtn);
             towerCard.Add(tBtns);
             body.Add(towerCard);
+
+            var milestoneCard = new VisualElement();
+            milestoneCard.AddToClassList("card-light");
+            milestoneCard.Add(HeadingLabel("Mốc Thưởng Tháp Quan Trọng (Boss Mốc 5/10):", 15f));
+            milestoneCard.Add(new Label("• Mỗi Tầng Thường: Linh Thạch tăng lũy tiến + Đá Tẩy Luyện.") { style = { fontSize = 11.5f, marginTop = 4, whiteSpace = WhiteSpace.Normal } });
+            milestoneCard.Add(new Label("• Mỗi Tầng Mốc 5 (5, 15, 25...): Thủ Lĩnh Tháp (HP ×2.8) rơi +Bột Tiên, Thảo Dược & 10% Tàn Hồn Yêu Vương.") { style = { fontSize = 11.5f, marginTop = 3, color = new Color(0.46f, 0.88f, 0.66f), whiteSpace = WhiteSpace.Normal } });
+            milestoneCard.Add(new Label("• Mỗi Tầng Mốc 10 (10, 20, 30...): +1 Điểm Đạo Vận + 1 Tàn Quyển Công Pháp + +2 Đá Tẩy Luyện.") { style = { fontSize = 11.5f, marginTop = 3, color = new Color(0.95f, 0.80f, 0.44f), whiteSpace = WhiteSpace.Normal } });
+            body.Add(milestoneCard);
+            ApplyDarkThemeContrastPass(body);
+        }
+
+        public static void BuildSecretRealm(VisualElement body)
+        {
+            var save = SaveService.Current;
+            var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
+            engine.EnsureDailyChallengeReset();
+
+            void Refresh()
+            {
+                body.Clear();
+                BuildSecretRealm(body);
+            }
 
             bool realmOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SecretRealm, save.realmIndex, save.subStage);
             var kind = (RemakeSecretRealmKind)_uiSecretRealmKind;
@@ -3572,27 +4216,27 @@ namespace KhiVanChiTu.Remake
             realmCard.AddToClassList("stage-hero-box");
             realmCard.style.alignItems = Align.Stretch;
             var rTop = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var rArt = new VisualElement { style = { width = 72, height = 72, flexShrink = 0 } };
-            SetBorderAndRadius(rArt, new Color(0.18f, 0.56f, 0.44f), 1.5f, 10f);
+            var rArt = new VisualElement { style = { width = 68, height = 68, flexShrink = 0, paddingTop = 3, paddingBottom = 3, paddingLeft = 3, paddingRight = 3 } };
+            rArt.AddToClassList("art-slot");
             CodexArtLoader.ApplyIconOrPlaceholder(rArt, "Stages/mode_secret_realm", "[Thái Hư Bí Cảnh]");
             rTop.Add(rArt);
             var rMeta = new VisualElement { style = { flexGrow = 1, marginLeft = 10, flexShrink = 1 } };
-            rMeta.Add(CalligraphyLabel($"Thái Hư Bí Cảnh · Lượt hôm nay: {save.secretRealmDailyRemaining}/3", 17.5f, new Color(0.11f, 0.32f, 0.26f)));
+            rMeta.Add(CalligraphyLabel($"Thái Hư Bí Cảnh · Lượt hôm nay: {save.secretRealmDailyRemaining}/3", 17.5f, new Color(0.95f, 0.80f, 0.44f)));
             rMeta.Add(new Label(realmOpen
-                ? $"{rSpec.title} · Chọn Cổng & Độ Khó T1–T5 (Càn Quét khi đã vượt)"
+                ? $"{rSpec.title} · Chọn Cổng, Tầng T1–T5 & Lối Đánh trước khi vào"
                 : $"Mở khóa tại {CultivationTable.GetFeatureUnlockRequirementText(RemakeFeatureId.SecretRealm)}")
             {
-                style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2, color = realmOpen ? new Color(0.20f, 0.28f, 0.24f) : new Color(0.78f, 0.25f, 0.14f) }
+                style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2, color = realmOpen ? new Color(0.86f, 0.80f, 0.68f) : new Color(0.98f, 0.50f, 0.42f) }
             });
             rTop.Add(rMeta);
             realmCard.Add(rTop);
 
-            var gateRow = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 6 } };
+            var gateRow = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 8 } };
             string[] gateNames = { "Kiếm Mộ Cổ", "Bách Thảo Viên", "Tinh Thiết Động" };
             for (int g = 0; g < 3; g++)
             {
                 int capG = g;
-                var gb = new Button(() => { _uiSecretRealmKind = capG; Refresh(); }) { text = gateNames[g] };
+                var gb = new Button(() => { _uiSecretRealmKind = capG; Refresh(); }) { name = $"btn-secret-gate-{g}", text = gateNames[g] };
                 gb.AddToClassList("btn-compact");
                 if (_uiSecretRealmKind == g) gb.AddToClassList("selected");
                 gb.style.flexGrow = 1; gb.style.marginRight = g < 2 ? 4 : 0; gb.style.fontSize = 11f; gb.style.paddingLeft = 4; gb.style.paddingRight = 4;
@@ -3612,36 +4256,29 @@ namespace KhiVanChiTu.Remake
             }
             realmCard.Add(tierRow);
 
-            // 3 Distinctive Secret Realm Pre-Entry Choices (Section 5)
             var realmOptionBox = new VisualElement
             {
                 style =
                 {
-                    marginTop = 6, paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8,
-                    backgroundColor = new Color(0.95f, 0.98f, 0.96f, 0.92f)
+                    marginTop = 8, paddingTop = 8, paddingBottom = 8, paddingLeft = 9, paddingRight = 9,
+                    backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.94f)
                 }
             };
-            SetBorderAndRadius(realmOptionBox, new Color(0.18f, 0.56f, 0.44f, 0.42f), 1f, 8f);
+            SetBorderAndRadius(realmOptionBox, new Color(0.55f, 0.42f, 0.28f), 1.2f, 8f);
             if (kind == RemakeSecretRealmKind.SwordTomb)
             {
                 realmOptionBox.Add(new Label("Cổ Kiếm Mục Tiêu (nhấn chọn 1 trong 2 thanh trước khi vào):")
-                {
-                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
-                });
+                { style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f), marginBottom = 4, whiteSpace = WhiteSpace.Normal } });
                 var cRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
                 var c0 = new Button(() => { save.secretSwordCoffinIndex = 0; SaveService.Save(); Refresh(); })
-                {
-                    text = $"Thanh Phong Cổ Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier, 1, 5)} · Hộ Mộ Nhanh"
-                };
+                { text = $"Thanh Phong Cổ Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier, 1, 5)} · Hộ Mộ Nhanh" };
                 c0.AddToClassList("btn-compact");
                 if (save.secretSwordCoffinIndex == 0) c0.AddToClassList("selected");
                 c0.style.flexGrow = 1; c0.style.marginRight = 5; c0.style.fontSize = 10.5f; c0.style.whiteSpace = WhiteSpace.Normal;
                 cRow.Add(c0);
 
                 var c1 = new Button(() => { save.secretSwordCoffinIndex = 1; SaveService.Save(); Refresh(); })
-                {
-                    text = $"Huyền Thiết Trọng Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier + 1, 1, 6)} · Hộ Mộ Giáp Dày"
-                };
+                { text = $"Huyền Thiết Trọng Kiếm\nPhôi Lv.{Mathf.Clamp(_uiSecretRealmTier + 1, 1, 6)} · Hộ Mộ Giáp Dày" };
                 c1.AddToClassList("btn-compact");
                 if (save.secretSwordCoffinIndex == 1) c1.AddToClassList("selected");
                 c1.style.flexGrow = 1; c1.style.fontSize = 10.5f; c1.style.whiteSpace = WhiteSpace.Normal;
@@ -3650,10 +4287,8 @@ namespace KhiVanChiTu.Remake
             }
             else if (kind == RemakeSecretRealmKind.HerbGarden)
             {
-                realmOptionBox.Add(new Label("Chế Độ Thu Hoạch (Chạm vào yêu thú mang dấu lá để ưu tiên tiêu diệt):")
-                {
-                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
-                });
+                realmOptionBox.Add(new Label("Chế Độ Thu Hoạch Bách Thảo Viên (bảo hộ Linh Chi Tầng 1–3):")
+                { style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.46f, 0.88f, 0.66f), marginBottom = 4, whiteSpace = WhiteSpace.Normal } });
                 var hRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
                 var h0 = new Button(() => { save.secretHerbGuardMode = 0; SaveService.Save(); Refresh(); }) { text = "Thu Hoạch Thường\n(Tự động an toàn)" };
                 h0.AddToClassList("btn-compact");
@@ -3670,12 +4305,10 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                realmOptionBox.Add(new Label("Quyết Định Cuối Đợt 2 (Đào sâu gặp Tinh Anh Đợt 3, thưởng thêm Quặng & Đá Tẩy):")
-                {
-                    style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.36f, 0.30f), marginBottom = 4, whiteSpace = WhiteSpace.Normal }
-                });
+                realmOptionBox.Add(new Label($"Tinh Thiết Động (Rơi +Bột Tiên & Quặng Tầng {_uiSecretRealmTier}) · Quyết định cuối Đợt 2:")
+                { style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.80f, 0.44f), marginBottom = 4, whiteSpace = WhiteSpace.Normal } });
                 var oRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
-                string[] oLabels = { "Hỏi Cuối Đợt 2", "Tự Mang Ra", "Tự Đào Sâu" };
+                string[] oLabels = { "Hỏi Cuối Đợt 2", "Tự Mang Ra", "Tự Đào Sâu (+Bột Tiên)" };
                 for (int oi = 0; oi < 3; oi++)
                 {
                     int capOi = oi;
@@ -3689,50 +4322,30 @@ namespace KhiVanChiTu.Remake
             }
             realmCard.Add(realmOptionBox);
 
-            var rBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd, marginTop = 7 } };
-            var sweepBtn = new Button(() => { engine.TrySweepSecretRealm(kind, _uiSecretRealmTier); Refresh(); }) { text = "Càn Quét Nhanh" };
+            var rBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd, marginTop = 8 } };
+            bool canSweep = realmOpen && save.secretRealmDailyRemaining > 0 && clearedTier >= _uiSecretRealmTier;
+            var sweepBtn = new Button(() => { engine.TrySweepSecretRealm(kind, _uiSecretRealmTier); Refresh(); })
+            {
+                name = "btn-secret-sweep",
+                text = "Càn Quét Nhanh"
+            };
             sweepBtn.AddToClassList("btn-secondary");
-            sweepBtn.SetEnabled(realmOpen && save.secretRealmDailyRemaining > 0 && clearedTier >= _uiSecretRealmTier);
+            sweepBtn.EnableInClassList("btn-unaffordable", !canSweep);
             sweepBtn.style.marginRight = 6;
             rBtns.Add(sweepBtn);
-            var enterBtn = new Button(() => { if (engine.TryEnterSecretRealm(kind, _uiSecretRealmTier)) OnRequestCloseDrawer?.Invoke(); }) { text = "Vào Bí Cảnh" };
+
+            bool canEnter = realmOpen && save.secretRealmDailyRemaining > 0 && engine.ActiveArenaMode == RemakeArenaMode.Campaign;
+            var enterBtn = new Button(() => { if (engine.TryEnterSecretRealm(kind, _uiSecretRealmTier)) OnRequestCloseDrawer?.Invoke(); })
+            {
+                name = "btn-secret-enter",
+                text = "Vào Bí Cảnh"
+            };
             enterBtn.AddToClassList("btn-primary");
-            enterBtn.SetEnabled(realmOpen && save.secretRealmDailyRemaining > 0 && engine.ActiveArenaMode == RemakeArenaMode.Campaign);
+            enterBtn.EnableInClassList("btn-unaffordable", !canEnter);
             rBtns.Add(enterBtn);
             realmCard.Add(rBtns);
             body.Add(realmCard);
-
-            bool pvpOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.PvpArena, save.realmIndex, save.subStage);
-            engine.EnsureDailyPvpReset();
-            var pvpCard = new VisualElement();
-            pvpCard.AddToClassList("card-light");
-            pvpCard.style.flexDirection = FlexDirection.Row;
-            pvpCard.style.alignItems = Align.Center;
-            var pArt = new VisualElement { style = { width = 62, height = 62, flexShrink = 0 } };
-            SetBorderAndRadius(pArt, new Color(0.84f, 0.56f, 0.14f), 1.5f, 10f);
-            CodexArtLoader.ApplyIconOrPlaceholder(pArt, "Stages/mode_pvp_arena", "[Luận Kiếm Đài]");
-            pvpCard.Add(pArt);
-
-            var pMeta = new VisualElement { style = { flexGrow = 1, marginLeft = 10, flexShrink = 1 } };
-            var pTitleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center } };
-            var pvpLbl = CalligraphyLabel("Luận Kiếm Đài · Liên Đấu", 16.5f, new Color(0.11f, 0.32f, 0.26f));
-            pvpLbl.style.marginRight = 6;
-            pTitleRow.Add(pvpLbl);
-            var stBadge = new Label(pvpOpen ? $"LƯỢT: {save.pvpDailyRemaining}/5" : "NGUYÊN ANH T5");
-            stBadge.AddToClassList("diary-status-badge");
-            stBadge.AddToClassList(pvpOpen ? "ready" : "locked");
-            pTitleRow.Add(stBadge);
-            pMeta.Add(pTitleRow);
-            pMeta.Add(new Label(pvpOpen
-                ? $"Kiếm Vọng: {save.swordPrestigePoints} · Chiến thắng: {save.pvpWins} · Đổi Khung Avatar & Nguyên Liệu!"
-                : "Mở ở Nguyên Anh T5 · So tài Phi Kiếm Bất Đồng Bộ qua Nakama.")
-            { style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
-            pvpCard.Add(pMeta);
-
-            var pvBtn = new Button(() => onOpenPvpPreview?.Invoke()) { text = pvpOpen ? "Vào Đài" : "Xem Trước" };
-            pvBtn.AddToClassList(pvpOpen ? "btn-primary" : "btn-compact");
-            pvpCard.Add(pvBtn);
-            body.Add(pvpCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildKyNgo(VisualElement body, Action onClose)
@@ -3771,6 +4384,7 @@ namespace KhiVanChiTu.Remake
             b1.AddToClassList("btn-secondary");
             c1.Add(b1);
             body.Add(c1);
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildPvpPreview(VisualElement body) => BuildPvpArena(body);
@@ -3779,6 +4393,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             engine.EnsureDailyPvpReset();
             bool unlocked = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.PvpArena, save.realmIndex, save.subStage);
             double myPower = engine.GetPlayerCombatPowerEstimate();
@@ -3800,85 +4415,111 @@ namespace KhiVanChiTu.Remake
             var hMeta = new VisualElement { style = { flexGrow = 1, marginLeft = 10, flexShrink = 1 } };
             hMeta.Add(CalligraphyLabel($"Luận Kiếm Đài · Chiến Lực: {CultivationTable.FormatNumber(myPower)}", 17.5f));
             hMeta.Add(new Label($"Lượt hôm nay: {save.pvpDailyRemaining}/5 · Thắng: {save.pvpWins} · Điểm Kiếm Vọng: {save.swordPrestigePoints}")
-            { style = { fontSize = 12.5f, color = new Color(0.14f, 0.48f, 0.36f), unityFontStyleAndWeight = FontStyle.Bold, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            { style = { fontSize = 12.5f, color = new Color(0.46f, 0.88f, 0.66f), unityFontStyleAndWeight = FontStyle.Bold, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
             if (!unlocked)
-                hMeta.Add(new Label("Mở khóa khiêu chiến tại Nguyên Anh Tầng 5!") { style = { fontSize = 12, color = new Color(0.78f, 0.24f, 0.16f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+                hMeta.Add(new Label("Mở khóa khiêu chiến tại Nguyên Anh Tầng 5!") { style = { fontSize = 12, color = new Color(0.98f, 0.50f, 0.42f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
             hRow.Add(hMeta);
             hero.Add(hRow);
             body.Add(hero);
 
-            // Rivals List (Pull from live Nakama Leaderboard if connected, otherwise generate balanced Xianxia rivals)
-            var rivalCard = new VisualElement();
-            rivalCard.AddToClassList("card-light");
-            rivalCard.style.marginBottom = 8;
-            rivalCard.Add(new Label("Đối Thủ Luận Kiếm Hôm Nay (Bất Đồng Bộ):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6 } });
+            var tabRow = new VisualElement { style = { flexDirection = FlexDirection.Row, marginBottom = 8 } };
+            var tabDuel = new Button(() => { _uiPvpTab = 0; Refresh(); }) { name = "btn-pvp-tab-duel", text = "Thách Đấu Liên Đấu" };
+            var tabShop = new Button(() => { _uiPvpTab = 1; Refresh(); }) { name = "btn-pvp-tab-shop", text = $"Tiệm Kiếm Vọng ({save.swordPrestigePoints})" };
+            tabDuel.AddToClassList("btn-compact");
+            tabShop.AddToClassList("btn-compact");
+            tabDuel.EnableInClassList("selected", _uiPvpTab == 0);
+            tabShop.EnableInClassList("selected", _uiPvpTab == 1);
+            tabDuel.style.flexGrow = 1; tabDuel.style.marginRight = 6;
+            tabShop.style.flexGrow = 1;
+            tabRow.Add(tabDuel); tabRow.Add(tabShop);
+            body.Add(tabRow);
 
-            var rivals = new List<(string name, string realm, double power)>();
-            var online = RemakeOnlineService.Instance;
-            if (online != null && online.IsConnected && online.Leaderboards.TryGetValue("thien_kieu", out var lbRows))
+            if (_uiPvpTab == 0)
             {
-                for (int i = 0; i < lbRows.Count && rivals.Count < 4; i++)
+                var rivalCard = new VisualElement();
+                rivalCard.AddToClassList("card-light");
+                rivalCard.style.marginBottom = 8;
+                rivalCard.Add(new Label("Đối Thủ Luận Kiếm Hôm Nay (Bất Đồng Bộ):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6 } });
+
+                var rivals = new List<(string name, string realm, double power)>();
+                var online = RemakeOnlineService.Instance;
+                if (online != null && online.IsConnected && online.Leaderboards.TryGetValue("thien_kieu", out var lbRows))
                 {
-                    if (lbRows[i].ownerId == online.MyUserId) continue;
-                    rivals.Add((lbRows[i].displayName, lbRows[i].realmMeta, Math.Max(100, lbRows[i].subscore)));
+                    for (int i = 0; i < lbRows.Count && rivals.Count < 4; i++)
+                    {
+                        if (lbRows[i].ownerId == online.MyUserId) continue;
+                        rivals.Add((lbRows[i].displayName, lbRows[i].realmMeta, Math.Max(100, lbRows[i].subscore)));
+                    }
                 }
-            }
-            if (rivals.Count == 0)
-            {
-                string rName = CultivationTable.RealmNames[Mathf.Clamp(save.realmIndex, 0, 8)];
-                rivals.Add(("Bạch Ngọc Kiếm Khách", $"{rName} T4", Math.Round(myPower * 0.82)));
-                rivals.Add(("Thanh Phong Đạo Quân", $"{rName} T6", Math.Round(myPower * 0.96)));
-                rivals.Add(("Tử Tiêu Chân Nhân", $"{rName} T8", Math.Round(myPower * 1.12)));
-                rivals.Add(("Thái Hư Kiếm Chủ", $"{rName} T10", Math.Round(myPower * 1.32)));
-            }
-
-            foreach (var rv in rivals)
-            {
-                var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.86f, 0.89f, 0.86f) } };
-                var left = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
-                left.Add(new Label($"{rv.name} [{rv.realm}]") { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold } });
-                left.Add(new Label($"Lực chiến ước tính: {CultivationTable.FormatNumber(rv.power)}") { style = { fontSize = 11.5f, color = new Color(0.36f, 0.44f, 0.40f) } });
-                row.Add(left);
-                var fightBtn = new Button(() => { engine.TryChallengePvpOpponent(rv.name, rv.power); Refresh(); }) { text = "Tỷ Thí" };
-                fightBtn.AddToClassList("btn-primary");
-                fightBtn.style.paddingLeft = 16; fightBtn.style.paddingRight = 16; fightBtn.style.paddingTop = 5; fightBtn.style.paddingBottom = 5;
-                fightBtn.SetEnabled(unlocked && save.pvpDailyRemaining > 0);
-                row.Add(fightBtn);
-                rivalCard.Add(row);
-            }
-            body.Add(rivalCard);
-
-            // Prestige Exchange Shop (including Terra 6.1 Avatar Frames!)
-            var shopCard = new VisualElement();
-            shopCard.AddToClassList("card-light");
-            shopCard.Add(new Label($"Tiệm Kiếm Vọng (Hiện có: {save.swordPrestigePoints} điểm):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6 } });
-            var items = new (string title, string codex, string reused, int cost, int idx, int frameId)[]
-            {
-                ("+2 Phù Rèn Kiếm (+10%)", "Equipment/mat_forge_talisman", "RouteMerge", 120, 0, -1),
-                ("+3 Đá Tẩy Luyện Trang Bị", "Equipment/mat_reforge_stone", "Ore", 140, 1, -1),
-                ("+1 Tĩnh Tâm Hương (Trấn Tâm)", "Equipment/mat_calm_incense", "RouteAlchemy", 180, 2, -1),
-                ("Khung Avatar: Kiếm Thánh", "HUD/frame_sword_saint", "RouteAchievements", 350, 3, 1),
-                ("Khung Avatar: Thiên Đạo Chí Tôn", "HUD/frame_heavenly_dao", "RouteAchievements", 600, 4, 2)
-            };
-            foreach (var it in items)
-            {
-                bool ownedFrame = it.frameId > 0 && (save.unlockedFramesMask & (1 << it.frameId)) != 0;
-                bool equippedFrame = it.frameId > 0 && save.equippedAvatarFrame == it.frameId;
-                var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 5 } };
-                var ico = new VisualElement { style = { width = 28, height = 28, marginRight = 8, flexShrink = 0 } };
-                CodexArtLoader.ApplyIconOrPlaceholder(ico, it.codex, "", it.reused);
-                row.Add(ico);
-                row.Add(new Label(it.title) { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, whiteSpace = WhiteSpace.Normal } });
-                var btn = new Button(() => { engine.TryBuyPvpReward(it.idx); Refresh(); })
+                if (rivals.Count == 0)
                 {
-                    text = equippedFrame ? "Đang Đeo" : ownedFrame ? "Trang Bị" : $"{it.cost} ĐKV"
-                };
-                btn.AddToClassList(ownedFrame ? "btn-secondary" : "btn-compact");
-                btn.SetEnabled(!equippedFrame && (ownedFrame || save.swordPrestigePoints >= it.cost));
-                row.Add(btn);
-                shopCard.Add(row);
+                    string rName = CultivationTable.RealmNames[Mathf.Clamp(save.realmIndex, 0, 8)];
+                    rivals.Add(("Bạch Ngọc Kiếm Khách", $"{rName} T4", Math.Round(myPower * 0.82)));
+                    rivals.Add(("Thanh Phong Đạo Quân", $"{rName} T6", Math.Round(myPower * 0.96)));
+                    rivals.Add(("Tử Tiêu Chân Nhân", $"{rName} T8", Math.Round(myPower * 1.12)));
+                    rivals.Add(("Thái Hư Kiếm Chủ", $"{rName} T10", Math.Round(myPower * 1.32)));
+                }
+
+                foreach (var rv in rivals)
+                {
+                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.32f, 0.26f, 0.22f) } };
+                    var left = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+                    left.Add(new Label($"{rv.name} [{rv.realm}]") { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold } });
+                    left.Add(new Label($"Lực chiến ước tính: {CultivationTable.FormatNumber(rv.power)}") { style = { fontSize = 11.5f, color = new Color(0.76f, 0.70f, 0.60f) } });
+                    row.Add(left);
+                    var fightBtn = new Button(() => { engine.TryChallengePvpOpponent(rv.name, rv.power); Refresh(); }) { text = "Tỷ Thí" };
+                    fightBtn.AddToClassList("btn-primary");
+                    fightBtn.style.paddingLeft = 16; fightBtn.style.paddingRight = 16; fightBtn.style.paddingTop = 5; fightBtn.style.paddingBottom = 5;
+                    fightBtn.EnableInClassList("btn-unaffordable", !(unlocked && save.pvpDailyRemaining > 0));
+                    row.Add(fightBtn);
+                    rivalCard.Add(row);
+                }
+                body.Add(rivalCard);
             }
-            body.Add(shopCard);
+            else
+            {
+                var shopCard = new VisualElement();
+                shopCard.AddToClassList("card-light");
+                shopCard.Add(new Label($"Tiệm Kiếm Vọng (Hiện có: {save.swordPrestigePoints} điểm):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6 } });
+                var items = new (string title, string codex, string reused, int cost, int idx, int frameId)[]
+                {
+                    ("+2 Phù Rèn Kiếm (+10%)", "Equipment/mat_forge_talisman", "RouteMerge", 120, 0, -1),
+                    ("+3 Đá Tẩy Luyện Trang Bị", "Equipment/mat_reforge_stone", "Ore", 140, 1, -1),
+                    ("+1 Tĩnh Tâm Hương (Trấn Tâm)", "Equipment/mat_calm_incense", "RouteAlchemy", 180, 2, -1),
+                    ("Khung Avatar: Kiếm Thánh", "HUD/frame_sword_saint", "RouteAchievements", 350, 3, 1),
+                    ("Khung Avatar: Thiên Đạo Chí Tôn", "HUD/frame_heavenly_dao", "RouteAchievements", 600, 4, 2)
+                };
+                foreach (var it in items)
+                {
+                    bool ownedFrame = it.frameId > 0 && (save.unlockedFramesMask & (1 << it.frameId)) != 0;
+                    bool equippedFrame = it.frameId > 0 && save.equippedAvatarFrame == it.frameId;
+                    bool canBuyOrEq = !equippedFrame && (ownedFrame || save.swordPrestigePoints >= it.cost);
+                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 5 } };
+                    var ico = new VisualElement { style = { width = 28, height = 28, marginRight = 8, flexShrink = 0 } };
+                    CodexArtLoader.ApplyIconOrPlaceholder(ico, it.codex, "", it.reused);
+                    row.Add(ico);
+                    row.Add(new Label(it.title) { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, whiteSpace = WhiteSpace.Normal } });
+                    var btn = new Button(() =>
+                    {
+                        if (equippedFrame)
+                        {
+                            engine.Notify(RemakeNotifyCategory.ImmortalGate, "Bạn đang trang bị khung Avatar này rồi!", false, RemakeNotifyZone.DrawerInline);
+                            return;
+                        }
+                        engine.TryBuyPvpReward(it.idx);
+                        Refresh();
+                    })
+                    {
+                        text = equippedFrame ? "Đang Đeo" : ownedFrame ? "Trang Bị" : $"{it.cost} ĐKV"
+                    };
+                    btn.AddToClassList(ownedFrame ? "btn-secondary" : "btn-compact");
+                    btn.EnableInClassList("btn-unaffordable", !canBuyOrEq);
+                    row.Add(btn);
+                    shopCard.Add(row);
+                }
+                body.Add(shopCard);
+            }
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildOfflineSummary(VisualElement body, Action onClose)
@@ -3906,6 +4547,7 @@ namespace KhiVanChiTu.Remake
                 emptyOff.style.marginTop = 8;
                 hero.Add(emptyOff);
                 body.Add(hero);
+                ApplyDarkThemeContrastPass(body);
                 return;
             }
             int mins = Mathf.Max(1, Mathf.FloorToInt((float)(sum.elapsedSeconds / 60.0)));
@@ -3932,7 +4574,7 @@ namespace KhiVanChiTu.Remake
             };
             bonusBtn.AddToClassList("btn-secondary");
             bonusBtn.style.flexGrow = 1; bonusBtn.style.marginRight = 6;
-            bonusBtn.SetEnabled(!sum.bonusClaimed && save.coDuyen >= 10);
+            bonusBtn.EnableInClassList("btn-unaffordable", sum.bonusClaimed || save.coDuyen < 10);
             btns.Add(bonusBtn);
 
             var okBtn = new Button(() => onClose?.Invoke()) { text = "Tiếp Tục Tu Luyện" };
@@ -3940,12 +4582,14 @@ namespace KhiVanChiTu.Remake
             okBtn.style.minWidth = 130;
             btns.Add(okBtn);
             body.Add(btns);
+            ApplyDarkThemeContrastPass(body);
         }
 
         public static void BuildCodexCollection(VisualElement body)
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
 
             void Refresh()
             {
@@ -3981,7 +4625,7 @@ namespace KhiVanChiTu.Remake
                     text = claimed ? $"{req} ✓" : ready ? $"Nhận ({req})" : $"{req} mục"
                 };
                 b.AddToClassList(ready ? "btn-primary" : "btn-compact");
-                b.SetEnabled(ready);
+                b.EnableInClassList("btn-unaffordable", !ready);
                 b.style.marginRight = 4; b.style.marginBottom = 4; b.style.fontSize = 11.5f;
                 msRow.Add(b);
             }
@@ -4041,6 +4685,7 @@ namespace KhiVanChiTu.Remake
             }
             bpCard.Add(bpGrid);
             body.Add(bpCard);
+            ApplyDarkThemeContrastPass(body);
         }
 
 
@@ -4048,6 +4693,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             bool unlocked = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Companions, save.realmIndex, save.subStage);
 
             void Refresh()
@@ -4056,62 +4702,105 @@ namespace KhiVanChiTu.Remake
                 BuildCompanions(body);
             }
 
-            var hero = new VisualElement();
-            hero.AddToClassList("stage-hero-box");
-            hero.style.alignItems = Align.Stretch;
-            hero.Add(HeadingLabel("Linh Thú Hộ Đạo · Cực Hiếm Mùa Ra Mắt", 17f, new Color(0.11f, 0.42f, 0.32f)));
-            hero.Add(new Label(unlocked
-                ? "Linh Thú KHÔNG bán bằng Linh Thạch! Chỉ nhận từ Trứng Linh Thú Huyền Thoại (0.15% rơi từ Thủ Lĩnh hoặc đổi trong Sự Kiện Truyền Thừa)."
-                : "Mở khóa tại Trúc Cơ Tầng 7 · Linh Thú cực hiếm chỉ nở từ Trứng Linh Thú Huyền Thoại!")
-            { style = { fontSize = 11.5f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-
-            var eggRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginTop = 8 } };
-            eggRow.Add(new Label($"Trứng Linh Thú Huyền Thoại đang có: {save.companionEggCount}")
-            { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.76f, 0.44f, 0.04f) } });
-            var hatchBtn = new Button(() => { engine.TryHatchCompanionEgg(); Refresh(); })
-            { name = "btn-hatch-companion-egg", text = save.companionEggCount > 0 ? $"Ấp Trứng Ngay ({save.companionEggCount})" : "Chưa có Trứng" };
-            hatchBtn.AddToClassList("btn-primary");
-            hatchBtn.SetEnabled(unlocked);
-            eggRow.Add(hatchBtn);
-            hero.Add(eggRow);
-            body.Add(hero);
-
             RemakeCompanionId[] ids = { RemakeCompanionId.AzureCrane, RemakeCompanionId.WhiteFox, RemakeCompanionId.JadeTurtle, RemakeCompanionId.ThunderSpirit };
+            _selectedCompanionIdx = Mathf.Clamp(_selectedCompanionIdx, 0, ids.Length - 1);
+
+            int ownedCount = 0;
+            for (int i = 0; i < ids.Length; i++)
+                if ((save.unlockedCompanionsMask & (1 << (int)ids[i])) != 0) ownedCount++;
+
+            var shell = new VisualElement();
+            shell.AddToClassList("wb-shell");
+
+            // LEFT RAIL: 4 SPIRIT PET SELECTORS + EGG HATCH BAR
+            var rail = new VisualElement();
+            rail.AddToClassList("wb-rail");
+            var rHead = HeadingLabel($"Linh Thú ({ownedCount}/4) · Trứng: {save.companionEggCount}", 13.5f, new Color(0.95f, 0.78f, 0.40f));
+            rHead.style.marginBottom = 6; rHead.style.width = Length.Percent(100);
+            rail.Add(rHead);
+
             for (int i = 0; i < ids.Length; i++)
             {
+                int capI = i;
                 var cid = ids[i];
                 var spec = CultivationTable.GetCompanionSpec(cid);
                 bool owned = (save.unlockedCompanionsMask & (1 << (int)cid)) != 0;
                 bool active = save.activeCompanionId == (int)cid;
 
-                var card = new VisualElement();
-                card.AddToClassList("card-light");
-                card.style.flexDirection = FlexDirection.Row;
-                card.style.alignItems = Align.Center;
-                card.style.marginBottom = 8;
-                if (active) SetBorderAndRadius(card, new Color(0.86f, 0.60f, 0.12f), 2.2f, 12f);
+                var btn = new Button(() => { _selectedCompanionIdx = capI; Refresh(); });
+                btn.AddToClassList("wb-rail-item");
+                if (i == _selectedCompanionIdx) btn.AddToClassList("selected");
 
-                var ico = new VisualElement { style = { width = 62, height = 62, marginRight = 10, flexShrink = 0, opacity = owned ? 1f : 0.45f } };
-                SetBorderAndRadius(ico, active ? new Color(0.86f, 0.60f, 0.12f) : new Color(0.22f, 0.58f, 0.46f), 1.5f, 12f);
+                var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 34, height = 34, marginRight = 7, flexShrink = 0, opacity = owned ? 1f : 0.40f } };
+                ico.AddToClassList("art-slot");
                 CodexArtLoader.ApplyIconOrPlaceholder(ico, spec.codexKey, "[Linh Thú]", "SpiritLotus");
-                card.Add(ico);
+                btn.Add(ico);
 
-                var info = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
-                info.Add(HeadingLabel(spec.name, 16f));
-                info.Add(new Label(spec.desc) { style = { fontSize = 11.5f, color = new Color(0.14f, 0.48f, 0.36f), whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
-                info.Add(new Label(owned ? "Trạng thái: Đã sở hữu (Cực Hiếm)" : "Nguồn sở hữu: Ấp Trứng Linh Thú Huyền Thoại (Thủ Lĩnh 0.15% / Truyền Thừa)")
-                { style = { fontSize = 10.5f, color = owned ? new Color(0.11f, 0.52f, 0.38f) : new Color(0.68f, 0.38f, 0.10f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-                card.Add(info);
-
-                var btn = new Button(() => { engine.TryUnlockOrSelectCompanion(active ? RemakeCompanionId.None : cid); Refresh(); })
-                {
-                    text = active ? "Thu Hồi" : owned ? "Xuất Chiến" : "Chưa Sở Hữu"
-                };
-                btn.AddToClassList(active ? "btn-secondary" : owned ? "btn-primary" : "btn-compact");
-                btn.SetEnabled(unlocked);
-                card.Add(btn);
-                body.Add(card);
+                var col = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
+                col.Add(new Label(spec.name) { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.90f, 0.80f) } });
+                col.Add(new Label(active ? "ĐANG XUẤT CHIẾN" : owned ? "Đã sở hữu" : "Chưa mở")
+                { pickingMode = PickingMode.Ignore, style = { fontSize = 9.5f, color = active ? new Color(0.95f, 0.78f, 0.36f) : owned ? new Color(0.46f, 0.88f, 0.65f) : new Color(0.70f, 0.62f, 0.54f) } });
+                btn.Add(col);
+                rail.Add(btn);
             }
+
+            var hatchBtn = new Button(() => { engine.TryHatchCompanionEgg(); Refresh(); })
+            { name = "btn-hatch-companion-egg", text = save.companionEggCount > 0 ? $"Ấp Trứng ({save.companionEggCount})" : "Chưa có Trứng" };
+            hatchBtn.AddToClassList("btn-primary");
+            hatchBtn.style.width = Length.Percent(100);
+            hatchBtn.style.marginTop = 6;
+            hatchBtn.EnableInClassList("btn-unaffordable", !(unlocked && save.companionEggCount > 0));
+            rail.Add(hatchBtn);
+            shell.Add(rail);
+
+            // RIGHT WORKBENCH STAGE
+            var selCid = ids[_selectedCompanionIdx];
+            var selSpec = CultivationTable.GetCompanionSpec(selCid);
+            bool selOwned = (save.unlockedCompanionsMask & (1 << (int)selCid)) != 0;
+            bool selActive = save.activeCompanionId == (int)selCid;
+
+            var stage = new VisualElement();
+            stage.AddToClassList("wb-stage");
+
+            var passiveBar = new VisualElement();
+            passiveBar.AddToClassList("wb-tab-ribbon");
+            passiveBar.Add(new Label($"Nội Tại Sưu Tầm ({ownedCount}/4): +{ownedCount * 5}% Công Kiếm & +{ownedCount * 5}% Khí Huyết")
+            { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.48f, 0.88f, 0.66f) } });
+            stage.Add(passiveBar);
+
+            var showRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 10 } };
+            var bigSlot = new VisualElement();
+            bigSlot.AddToClassList("wb-slot-box");
+            bigSlot.AddToClassList("result");
+            bigSlot.style.marginRight = 12;
+            var pIco = new VisualElement { style = { width = 62, height = 62, opacity = selOwned ? 1f : 0.42f } };
+            pIco.AddToClassList("art-slot");
+            CodexArtLoader.ApplyIconOrPlaceholder(pIco, selSpec.codexKey, "[Linh Thú]", "SpiritLotus");
+            bigSlot.Add(pIco);
+            showRow.Add(bigSlot);
+
+            var pInfo = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
+            pInfo.Add(CalligraphyLabel(selSpec.name, 19.5f, new Color(0.96f, 0.84f, 0.50f)));
+            string extraWhiteFox = selCid == RemakeCompanionId.WhiteFox ? " · +6% Bạo Kích" : "";
+            pInfo.Add(new Label(selSpec.desc + extraWhiteFox) { style = { fontSize = 12f, color = new Color(0.92f, 0.86f, 0.76f), whiteSpace = WhiteSpace.Normal, marginTop = 3 } });
+            pInfo.Add(new Label(unlocked ? "Nguồn: Ấp Trứng Linh Thú Huyền Thoại (Thủ Lĩnh / Truyền Thừa)" : "Mở khóa tại Trúc Cơ Tầng 7")
+            { style = { fontSize = 10.5f, color = new Color(0.76f, 0.68f, 0.58f), marginTop = 4 } });
+            showRow.Add(pInfo);
+            stage.Add(showRow);
+
+            var btnSelect = new Button(() => { engine.TryUnlockOrSelectCompanion(selActive ? RemakeCompanionId.None : selCid); Refresh(); })
+            {
+                text = selActive ? "Thu Hồi Linh Thú" : selOwned ? "Xuất Chiến Ngay" : "Chưa Sở Hữu"
+            };
+            btnSelect.AddToClassList(selActive ? "btn-secondary" : selOwned ? "btn-primary" : "btn-compact");
+            btnSelect.style.alignSelf = Align.FlexEnd;
+            btnSelect.style.minWidth = 148;
+            btnSelect.EnableInClassList("btn-unaffordable", !unlocked);
+            stage.Add(btnSelect);
+
+            shell.Add(stage);
+            body.Add(shell);
+            ApplyDarkThemeContrastPass(body);
         }
 
 
@@ -4119,6 +4808,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var engine = GameplayEngine.Instance;
+            if (engine == null) { ApplyDarkThemeContrastPass(body); return; }
             if (engine == null) return;
 
             double reqTuVi = engine.GetRequiredTuViForCurrent();
@@ -4135,8 +4825,9 @@ namespace KhiVanChiTu.Remake
 
             var topRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
             var avWrap = new VisualElement { style = { width = 76, height = 76, minWidth = 76, minHeight = 76, marginRight = 12, alignItems = Align.Center, justifyContent = Justify.Center, flexShrink = 0 } };
-            var avPort = new VisualElement { style = { width = 64, height = 64, borderTopLeftRadius = 32, borderTopRightRadius = 32, borderBottomLeftRadius = 32, borderBottomRightRadius = 32, backgroundColor = new Color(0.99f, 0.98f, 0.95f) } };
+            var avPort = new VisualElement { style = { width = 64, height = 64, borderTopLeftRadius = 32, borderTopRightRadius = 32, borderBottomLeftRadius = 32, borderBottomRightRadius = 32, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden } };
             avPort.AddToClassList("art-slot");
+            avPort.AddToClassList("art-slot-cover");
             CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey(save.gender), "", "CharacterPortrait");
             var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
             avFrame.AddToClassList("full-screen");
@@ -4287,6 +4978,7 @@ namespace KhiVanChiTu.Remake
             AddNavBtn("Đạo Vận", "daovan");
             AddNavBtn("Đổi Nhân Vật (3 Ô)", "charselect", true);
             body.Add(navRow);
+            ApplyDarkThemeContrastPass(body);
         }
 
         private static void SetBorderAndRadius(VisualElement ve, Color c, float w, float r)
@@ -4373,7 +5065,7 @@ namespace KhiVanChiTu.Remake
         private static void AddChoiceRow(VisualElement parent, string title, string[] labels, int selectedIdx, Action<int> onPick)
         {
             var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6 } };
-            var lbl = new Label(title) { style = { fontSize = 12f, width = 130, flexShrink = 0 } };
+            var lbl = new Label(title) { style = { fontSize = 11.5f, minWidth = 86, maxWidth = 122, flexShrink = 0, marginRight = 6 } };
             lbl.AddToClassList("font-ui-semibold");
             row.Add(lbl);
             var btnGroup = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, flexGrow = 1, justifyContent = Justify.FlexEnd } };
@@ -4383,8 +5075,9 @@ namespace KhiVanChiTu.Remake
                 var b = new Button(() => onPick?.Invoke(idx)) { text = labels[i] };
                 b.AddToClassList("btn-compact");
                 if (i == selectedIdx) b.AddToClassList("selected");
-                b.style.marginLeft = 4; b.style.marginBottom = 2;
-                b.style.fontSize = 11f;
+                b.style.marginLeft = 3; b.style.marginBottom = 2;
+                b.style.paddingLeft = 7; b.style.paddingRight = 7;
+                b.style.fontSize = 10.5f;
                 btnGroup.Add(b);
             }
             row.Add(btnGroup);

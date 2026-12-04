@@ -1,10 +1,10 @@
 * {
     -unity-font-definition: resource("RemakeFontSDF");
-    color: #1F2B29;
+    color: #F2E7D3;
 }
 
 /* =========================================================
-   XIANXIA TYPOGRAPHY ROLES (Cormorant / Be Vietnam Pro / Charm / Babylonica)
+   XIANXIA TYPOGRAPHY ROLES (Be Vietnam Pro / Cormorant / Charm)
    ========================================================= */
 .font-ui-regular {
     -unity-font-definition: resource("RemakeFontSDF");
@@ -22,7 +22,7 @@
 }
 
 .font-calligraphy {
-    -unity-font-definition: resource("Fonts/RemakeFont_CharmBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
     -unity-font-style: normal;
     padding-top: 1px;
     padding-bottom: 1px;
@@ -44,36 +44,38 @@
 }
 
 /* =========================================================
-   LIGHT SUNLIT XIANXIA SURFACES (Bạch Ngọc / Giấy Tuyên Sáng)
+   GUI_PARTS DARK-BRONZE / CRIMSON RPG SURFACES
    ========================================================= */
 .panel-light {
-    background-image: resource("BakedMaps/hud_panel_light_9slice");
-    -unity-slice-scale: 0.20;
-    background-color: transparent;
+    background-image: resource("GuiParts/gp_panel_dark");
+    -unity-slice-scale: 0.42px;
+    background-color: rgba(18, 13, 12, 0.96);
     border-width: 0;
     padding: 20px;
 }
 
 .panel-compact {
-    background-color: rgba(247, 243, 232, 0.95);
-    border-width: 1.5px;
-    border-color: #C89B3C;
-    border-radius: 13px;
+    background-image: resource("GuiParts/gp_card_dark");
+    -unity-slice-scale: 0.32px;
+    background-color: rgba(20, 14, 13, 0.94);
+    border-width: 1px;
+    border-color: rgba(140, 109, 86, 0.65);
+    border-radius: 6px;
 }
 
 .card-light {
-    background-image: resource("BakedMaps/hud_card_light_9slice");
-    -unity-slice-scale: 0.16;
-    background-color: transparent;
+    background-image: resource("GuiParts/gp_card_dark");
+    -unity-slice-scale: 0.34px;
+    background-color: rgba(24, 17, 15, 0.92);
     border-width: 0;
     padding: 12px 14px;
 }
 
 .pill-light {
-    background-color: rgba(248, 245, 236, 0.90);
+    background-color: rgba(22, 15, 14, 0.92);
     border-width: 1.5px;
-    border-color: rgba(200, 155, 60, 0.65);
-    border-radius: 999px;
+    border-color: #8B6E54;
+    border-radius: 8px;
     padding: 4px 10px;
     flex-direction: row;
     align-items: center;
@@ -81,90 +83,145 @@
 
 .text-title {
     -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
-    font-size: 24px;
+    font-size: 23px;
     -unity-font-style: normal;
-    letter-spacing: 0.4px;
-    color: #182725;
+    letter-spacing: 0.5px;
+    color: #F6E6C6;
 }
 
 .text-section {
     -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
     font-size: 17px;
     -unity-font-style: normal;
-    color: #1B745C;
+    color: #E8C06B;
 }
 
 .text-body {
     -unity-font-definition: resource("RemakeFontSDF");
     font-size: 13px;
     -unity-font-style: normal;
-    color: #2A3A37;
+    color: #EDE1CC;
 }
 
 .text-muted {
     -unity-font-definition: resource("RemakeFontSDF");
     font-size: 11.5px;
     -unity-font-style: normal;
-    color: #5A6E6A;
+    color: #B9A791;
 }
 
 .text-gold {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    color: #A06D10;
+    color: #F0C461;
     -unity-font-style: normal;
 }
 
 .text-danger {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    color: #B83226;
+    color: #FF7868;
     -unity-font-style: normal;
 }
 
 /* =========================================================
-   BUTTONS (Be Vietnam Pro SemiBold — Larger & Crisp Fit)
+   TEXTFIELD / SCROLLBAR DARK-BRONZE STYLING
+   ========================================================= */
+.unity-base-field__label {
+    color: #E8D9BE;
+    background-color: rgba(0, 0, 0, 0);
+    padding-left: 4px;
+    padding-right: 8px;
+}
+
+.unity-base-text-field__input {
+    background-color: #140E0D;
+    border-width: 1.5px;
+    border-color: #7D634E;
+    border-radius: 5px;
+    color: #F5EBD8;
+    padding: 4px 8px;
+    --unity-cursor-color: #F0C461;
+    --unity-selection-color: rgba(180, 72, 52, 0.45);
+}
+
+.unity-base-text-field__input:focus {
+    border-color: #E2B354;
+}
+
+.unity-scroller__low-button,
+.unity-scroller__high-button {
+    background-color: #2A1D19;
+    border-color: #6B5544;
+}
+
+.unity-scroller--vertical .unity-base-slider__tracker {
+    background-color: #16100E;
+    border-color: #544235;
+}
+
+.unity-scroller--vertical .unity-base-slider__dragger {
+    background-color: #6F5644;
+    border-radius: 3px;
+}
+
+/* =========================================================
+   GUI_PARTS BUTTONS (CRIMSON-BRONZE BEVELED)
    ========================================================= */
 .btn-primary {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-image: resource("BakedMaps/hud_btn_primary_9slice");
-    -unity-slice-scale: 0.22;
+    background-image: resource("GuiParts/gp_btn_primary");
+    -unity-slice-scale: 0.40px;
     background-color: transparent;
     border-width: 0;
-    padding: 9px 22px;
-    min-width: 116px;
-    color: #4A2703;
+    padding: 9px 20px;
+    min-width: 110px;
+    color: #FBF0D9;
     -unity-font-style: normal;
-    font-size: 13.5px;
+    font-size: 13px;
     -unity-text-align: middle-center;
     transition-property: scale, -unity-background-image-tint-color;
-    transition-duration: 0.12s;
+    transition-duration: 0.10s;
 }
 
 .btn-primary:hover {
-    -unity-background-image-tint-color: #FFF4D4;
+    -unity-background-image-tint-color: #FFD9C8;
 }
 
 .btn-primary:active {
     scale: 0.96 0.96;
 }
 
+.btn-primary:disabled {
+    opacity: 0.48;
+}
+
+.btn-unaffordable {
+    opacity: 0.74;
+    -unity-background-image-tint-color: #9A8478;
+}
+
+.btn-unaffordable:hover {
+    opacity: 0.88;
+    -unity-background-image-tint-color: #C79B86;
+}
+
 .btn-secondary {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-image: resource("BakedMaps/hud_btn_secondary_9slice");
-    -unity-slice-scale: 0.20;
+    background-image: resource("GuiParts/gp_btn_secondary");
+    -unity-slice-scale: 0.38px;
     background-color: transparent;
     border-width: 0;
-    padding: 8px 15px;
-    min-width: 84px;
-    color: #12483A;
+    padding: 8px 14px;
+    min-width: 82px;
+    color: #E6D6BE;
     -unity-font-style: normal;
     font-size: 12.5px;
     -unity-text-align: middle-center;
     transition-property: scale, -unity-background-image-tint-color;
-    transition-duration: 0.12s;
+    transition-duration: 0.10s;
 }
 
 .btn-secondary:hover {
-    -unity-background-image-tint-color: #ECFAF4;
+    -unity-background-image-tint-color: #E5D4C2;
 }
 
 .btn-secondary:active {
@@ -172,25 +229,26 @@
 }
 
 .btn-secondary.selected {
-    -unity-background-image-tint-color: #7ED4B4;
-    color: #07291F;
+    background-image: resource("GuiParts/gp_btn_primary");
+    color: #FFF4DC;
 }
 
 .btn-compact {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-color: #DDF0E7;
+    background-color: #2A1C18;
     border-width: 1.5px;
-    border-color: #26876F;
-    border-radius: 9px;
+    border-color: #826751;
+    border-radius: 5px;
     padding: 5px 9px;
-    color: #165B4A;
+    color: #ECDDC5;
     -unity-font-style: normal;
     font-size: 11.5px;
     -unity-text-align: middle-center;
 }
 
 .btn-compact:hover {
-    background-color: #CCE7DB;
+    background-color: #3D2721;
+    border-color: #BA966F;
 }
 
 .btn-compact:active {
@@ -198,30 +256,218 @@
 }
 
 .btn-compact.selected {
-    background-color: #22886F;
-    color: #FFFFFF;
-    border-color: #155948;
+    background-color: #6B1E18;
+    color: #FFF3D6;
+    border-color: #DFAD52;
 }
 
 .btn-danger {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-color: #C94436;
+    background-color: #7D1E18;
     border-width: 1.5px;
-    border-color: #93271D;
-    border-radius: 10px;
+    border-color: #C4503C;
+    border-radius: 6px;
     padding: 7px 12px;
-    color: #FFFFFF;
+    color: #FFF5E8;
     -unity-font-style: normal;
     font-size: 12.5px;
     -unity-text-align: middle-center;
 }
 
 .btn-danger:hover {
-    background-color: #B4372A;
+    background-color: #9A261E;
+}
+
+.gp-close-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    margin: 0;
+    background-image: resource("GuiParts/gp_btn_close");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-color: transparent;
+    border-width: 0;
+    color: transparent;
+    font-size: 1px;
+    transition-property: scale;
+    transition-duration: 0.10s;
+}
+
+.gp-close-btn:hover {
+    scale: 1.07 1.07;
+}
+
+.gp-close-btn:active {
+    scale: 0.92 0.92;
 }
 
 /* =========================================================
-   CODEX ART PLACEHOLDERS (NEVER USE EMOJI / VECTOR TEXT)
+   MASTER-DETAIL WORKBENCH LAYOUT (REUSABLE ACROSS ALL PANELS)
+   ========================================================= */
+.wb-shell {
+    flex-direction: column;
+    width: 100%;
+}
+
+.desktop-wide .wb-shell {
+    flex-direction: row;
+    align-items: flex-start;
+}
+
+.wb-rail {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    padding: 8px;
+    background-color: rgba(16, 11, 10, 0.86);
+    border-width: 1.5px;
+    border-color: #6E5643;
+    border-radius: 6px;
+}
+
+.desktop-wide .wb-rail {
+    width: 34%;
+    max-width: 290px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    margin-right: 12px;
+    margin-bottom: 0;
+}
+
+.wb-rail-item {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 8px;
+    margin: 2px;
+    background-color: #211614;
+    border-width: 1.5px;
+    border-color: #5E4A3A;
+    border-radius: 5px;
+    min-width: 118px;
+    flex-grow: 1;
+    transition-property: scale, border-color;
+    transition-duration: 0.10s;
+}
+
+.desktop-wide .wb-rail-item {
+    width: 100%;
+    margin: 0 0 5px 0;
+    flex-grow: 0;
+}
+
+.wb-rail-item:hover {
+    border-color: #B4906A;
+    background-color: #2C1D19;
+}
+
+.wb-rail-item.selected {
+    background-color: #4A1914;
+    border-width: 2px;
+    border-color: #E3B559;
+}
+
+.wb-rail-item-center-mobile {
+    justify-content: center;
+}
+
+.wb-rail-item-center-mobile .wb-rail-col-center {
+    flex-grow: 0;
+    align-items: center;
+}
+
+.desktop-wide .wb-rail-item-center-mobile {
+    justify-content: flex-start;
+}
+
+.desktop-wide .wb-rail-item-center-mobile .wb-rail-col-center {
+    flex-grow: 1;
+    align-items: flex-start;
+}
+
+.wb-stage {
+    flex-grow: 1;
+    flex-shrink: 1;
+    width: 100%;
+    background-image: resource("GuiParts/gp_card_dark");
+    -unity-slice-scale: 0.36px;
+    background-color: rgba(20, 14, 13, 0.94);
+    padding: 14px;
+    border-radius: 6px;
+}
+
+.wb-slot-box {
+    width: 68px;
+    height: 68px;
+    background-color: rgba(16, 11, 10, 0.92);
+    border-width: 1.5px;
+    border-color: #7D6450;
+    border-radius: 8px;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    position: relative;
+}
+
+.wb-slot-box.selected {
+    border-color: #E8BA5A;
+    background-color: rgba(74, 24, 18, 0.78);
+}
+
+.wb-slot-box.result {
+    width: 82px;
+    height: 82px;
+    border-width: 2px;
+    border-color: #E2B354;
+    border-radius: 10px;
+    background-color: rgba(24, 16, 14, 0.96);
+}
+
+.wb-arrow {
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    font-size: 20px;
+    color: #E2B354;
+    margin-left: 8px;
+    margin-right: 8px;
+    -unity-text-align: middle-center;
+}
+
+.wb-stat-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
+
+.wb-stat-chip {
+    background-color: rgba(16, 11, 10, 0.85);
+    border-width: 1px;
+    border-color: #6B5442;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin-right: 6px;
+    margin-bottom: 5px;
+    font-size: 11.5px;
+    color: #EFE2CC;
+}
+
+.wb-tab-ribbon {
+    background-image: resource("GuiParts/gp_name_bar2");
+    -unity-slice-scale: 0.35px;
+    padding: 5px 14px;
+    margin-bottom: 8px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* =========================================================
+   CODEX ART SLOTS (NEVER USE EMOJI / VECTOR TEXT)
    ========================================================= */
 .art-slot {
     background-size: contain;
@@ -238,37 +484,37 @@
 }
 
 .art-slot-placeholder {
-    background-color: #E7F1EA;
+    background-color: #241916;
     border-width: 1px;
-    border-color: rgba(34, 136, 111, 0.55);
-    border-radius: 12px;
+    border-color: #7D6450;
+    border-radius: 8px;
     overflow: hidden;
 }
 
 .art-placeholder-text {
-    font-size: 7px;
+    font-size: 7.5px;
     -unity-font-style: bold;
-    color: #1E6D59;
+    color: #D8B474;
     -unity-text-align: middle-center;
     white-space: normal;
     padding: 1px;
 }
 
 /* =========================================================
-   CIRCULAR HUD BUTTONS (56px TOUCH TARGETS)
+   CIRCULAR HUD BUTTONS (GUI_PARTS BRONZE RINGS)
    ========================================================= */
 .circle-btn-wrap {
-    width: 74px;
+    width: 72px;
     align-items: center;
     margin: 2px;
     transition-property: scale, opacity;
-    transition-duration: 0.16s;
+    transition-duration: 0.14s;
 }
 
 .circle-btn {
-    width: 56px;
-    height: 56px;
-    background-image: resource("CodexDrop/HUD/hud_circle_btn_idle");
+    width: 54px;
+    height: 54px;
+    background-image: resource("GuiParts/gp_round_btn");
     background-size: contain;
     background-position: center;
     background-repeat: no-repeat;
@@ -278,12 +524,12 @@
     justify-content: center;
     padding: 8px;
     transition-property: scale;
-    transition-duration: 0.12s;
+    transition-duration: 0.10s;
 }
 
 .circle-btn:hover,
 .circle-btn.active {
-    background-image: resource("CodexDrop/HUD/hud_circle_btn_active");
+    background-image: resource("GuiParts/gp_round_btn_on");
 }
 
 .circle-btn:active {
@@ -291,45 +537,200 @@
 }
 
 .circle-btn.locked {
-    background-image: resource("CodexDrop/HUD/hud_circle_btn_locked");
+    background-image: resource("GuiParts/gp_round_bg");
     background-color: transparent;
     border-width: 0;
-    opacity: 0.92;
+    opacity: 0.62;
 }
 
 .circle-btn.locked .circle-btn-icon {
-    opacity: 0.42;
+    opacity: 0.35;
+}
+
+.circle-btn.dash-cooldown {
+    opacity: 0.92;
+    -unity-background-image-tint-color: #C7B29B;
 }
 
 .circle-btn-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    overflow: hidden;
+    background-color: transparent;
+    border-width: 0;
+}
+
+/* =========================================================
+   COMPACT HUD AUTO-BATTLE TOGGLE PILL
+   ========================================================= */
+.hud-auto-pill {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 8px;
+    margin: 0 4px 0 0;
+    border-radius: 12px;
+    border-width: 1.5px;
+    background-color: rgba(28, 19, 17, 0.94);
+    border-color: #7D6450;
+    transition-property: scale, border-color, background-color;
+    transition-duration: 0.12s;
+}
+
+.hud-auto-pill:hover {
+    border-color: #D9AC54;
+}
+
+.hud-auto-pill:active {
+    scale: 0.94 0.94;
+}
+
+.hud-auto-pill.on {
+    background-color: rgba(18, 42, 32, 0.96);
+    border-color: #46D993;
+}
+
+.hud-auto-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    margin-right: 5px;
+    background-color: #826956;
+    flex-shrink: 0;
+}
+
+.hud-auto-pill.on .hud-auto-dot {
+    background-color: #5CF2A8;
+}
+
+.hud-auto-label {
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    font-size: 10.5px;
+    color: #C7B69E;
+    margin: 0;
+    padding: 0;
+}
+
+.hud-auto-pill.on .hud-auto-label {
+    color: #B8FCD9;
+}
+
+.hud-auto-hotkey {
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    display: none;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 3px;
+    font-size: 9px;
+    color: #F5E0B0;
+    background-color: rgba(14, 10, 9, 0.80);
+    border-width: 1px;
+    border-color: rgba(160, 128, 86, 0.55);
+}
+
+.desktop-wide .hud-auto-hotkey {
+    display: flex;
+}
+
+.hud-afk-btn {
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    margin: 0;
+}
+
+.hud-settings-button {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    padding: 6px;
+}
+
+.hud-settings-icon {
+    width: 24px;
+    height: 24px;
+}
+
+.hud-chat-btn {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    padding: 5px;
+    margin-left: 4px;
+    justify-content: center;
+    align-items: center;
+}
+
+.hud-chat-icon {
+    width: 21px;
+    height: 21px;
+}
+
+.hud-dock-trigger-wrap {
+    width: 60px;
+    margin: 0;
+}
+
+.hud-dock-trigger {
+    width: 56px;
+    height: 56px;
+    padding: 8px;
+}
+
+.hud-dock-trigger-icon {
     width: 38px;
     height: 38px;
-    border-radius: 19px;
+}
+
+.desktop-wide .hud-dock-trigger-wrap {
+    width: 68px;
+}
+
+.desktop-wide .hud-dock-trigger {
+    width: 64px;
+    height: 64px;
+    padding: 9px;
+}
+
+.desktop-wide .hud-dock-trigger-icon {
+    width: 44px;
+    height: 44px;
 }
 
 .circle-btn-label {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     margin-top: 2px;
-    font-size: 11px;
+    font-size: 10.5px;
     -unity-font-style: normal;
-    color: #1E2E2B;
-    background-color: rgba(250, 247, 238, 0.88);
-    border-radius: 6px;
+    color: #F4E7CF;
+    background-color: rgba(18, 12, 11, 0.88);
+    border-width: 1px;
+    border-color: rgba(138, 108, 84, 0.55);
+    border-radius: 4px;
     padding: 1px 5px;
     white-space: nowrap;
     -unity-text-align: middle-center;
 }
 
+/* =========================================================
+   BOTTOM-LEFT SKILL BAR (CLEAN CIRCULAR MEDALLIONS + COOLDOWN RING)
+   ========================================================= */
 .hud-skills-bar {
     flex-direction: row;
     align-items: flex-end;
+    background-color: rgba(16, 11, 10, 0.68);
+    border-width: 1px;
+    border-color: rgba(138, 108, 82, 0.55);
+    border-radius: 14px;
+    padding: 5px 8px 4px 8px;
 }
 
 .hud-skill-slot {
-    width: 82px;
+    width: 56px;
     align-items: center;
     justify-content: flex-end;
-    margin-right: 6px;
+    margin-right: 4px;
 }
 
 .hud-skill-slot-last {
@@ -337,96 +738,157 @@
 }
 
 .desktop-wide .hud-skill-slot {
-    width: 90px;
+    width: 70px;
     margin-right: 8px;
 }
 
 .hud-skill-cd-host {
     position: relative;
-    width: 56px;
-    height: 56px;
+    width: 48px;
+    height: 48px;
     align-items: center;
     justify-content: center;
+    overflow: visible;
+}
+
+.desktop-wide .hud-skill-cd-host {
+    width: 56px;
+    height: 56px;
 }
 
 .hud-skill-btn {
-    width: 50px;
-    height: 50px;
+    width: 46px;
+    height: 46px;
+    padding: 6px;
+    background-image: resource("GuiParts/gp_round_btn");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-color: transparent;
+    border-width: 0;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    transition-property: scale;
+    transition-duration: 0.10s;
+}
+
+.desktop-wide .hud-skill-btn {
+    width: 54px;
+    height: 54px;
     padding: 7px;
 }
 
+.hud-skill-btn:hover {
+    background-image: resource("GuiParts/gp_round_btn_on");
+}
+
+.hud-skill-btn:active {
+    scale: 0.93 0.93;
+}
+
 .hud-skill-icon {
-    width: 32px;
-    height: 32px;
-    border-radius: 16px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    overflow: hidden;
+}
+
+.desktop-wide .hud-skill-icon {
+    width: 36px;
+    height: 36px;
 }
 
 .hud-skill-auto-pill {
     position: absolute;
-    right: -3px;
-    bottom: -2px;
-    width: 21px;
-    height: 21px;
+    right: -6px;
+    bottom: -4px;
+    width: 19px;
+    height: 19px;
     padding: 0;
     margin: 0;
-    font-size: 9.5px;
-    border-radius: 11px;
+    font-size: 9px;
+    border-radius: 10px;
     border-width: 1.5px;
     -unity-text-align: middle-center;
 }
 
+.hud-skill-hotkey {
+    right: -6px;
+    top: -6px;
+    min-width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    padding: 0 4px;
+    -unity-text-align: middle-center;
+}
+
 .skill-name-label {
-    -unity-font-definition: resource("Fonts/RemakeFont_CharmBoldSDF");
-    width: 78px;
-    margin-top: 3px;
-    font-size: 12.5px;
-    -unity-font-style: normal;
-    color: #17302B;
-    background-color: rgba(250, 247, 238, 0.92);
-    border-width: 1px;
-    border-color: rgba(200, 155, 60, 0.45);
-    border-radius: 7px;
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    width: 62px;
+    margin-top: 6px;
     padding: 1px 4px;
+    background-color: rgba(16, 11, 10, 0.82);
+    border-radius: 4px;
+    font-size: 9.5px;
+    -unity-font-style: normal;
+    color: #EFE0C4;
+    border-width: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     -unity-text-align: middle-center;
 }
 
 .desktop-wide .skill-name-label {
-    width: 86px;
-    font-size: 13px;
+    width: 70px;
+    font-size: 10.5px;
 }
 
-/* Symmetric Skill Medallion Frame inside Skills Drawer */
 .skill-drawer-medallion {
     width: 48px;
     height: 48px;
     min-width: 48px;
     min-height: 48px;
-    border-radius: 24px;
-    background-color: #FFFBF0;
+    border-radius: 5px;
+    background-color: #16100E;
     border-width: 2px;
-    border-color: #C89B3C;
+    border-color: #856953;
     align-items: center;
     justify-content: center;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
     flex-shrink: 0;
 }
 
 .grid-tile-selected .skill-drawer-medallion {
-    border-color: #D8890E;
-    background-color: #FFF4CE;
+    border-color: #E7B959;
+    background-color: #3D1712;
 }
 
 .hud-camera-button {
-    width: 46px;
-    height: 46px;
+    width: 40px;
+    height: 40px;
     flex-shrink: 0;
-    padding: 7px;
+    padding: 6px;
+    margin-right: 3px;
 }
 
 .hud-camera-icon {
-    width: 27px;
-    height: 27px;
+    width: 24px;
+    height: 24px;
+}
+
+.desktop-wide .hud-camera-button,
+.desktop-wide .hud-settings-button {
+    width: 44px;
+    height: 44px;
+    padding: 7px;
+}
+
+.desktop-wide .hud-camera-icon,
+.desktop-wide .hud-settings-icon {
+    width: 26px;
+    height: 26px;
 }
 
 .hud-mini-camera-button {
@@ -448,9 +910,9 @@
     width: 12px;
     height: 12px;
     border-radius: 6px;
-    background-color: #D83B2D;
+    background-color: #E03528;
     border-width: 1.5px;
-    border-color: #FFFFFF;
+    border-color: #FFF4DC;
 }
 
 .badge-dot.badge-count {
@@ -504,10 +966,12 @@
 }
 
 .cluster-panel {
-    background-image: resource("BakedMaps/hud_panel_light_9slice");
-    -unity-slice-scale: 0.16;
-    background-color: transparent;
-    border-width: 0;
+    background-image: resource("GuiParts/gp_panel_dark");
+    -unity-slice-scale: 0.34px;
+    background-color: rgba(18, 12, 11, 0.96);
+    border-width: 1.5px;
+    border-color: #846853;
+    border-radius: 6px;
     padding: 10px 10px 8px 10px;
 }
 
@@ -521,17 +985,17 @@
 .cluster-section-heading {
     -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
     -unity-font-style: normal;
-    font-size: 13px;
-    color: #1B6B55;
+    font-size: 13.5px;
+    color: #EBC16B;
     margin-left: 4px;
-    margin-bottom: 3px;
+    margin-bottom: 4px;
     padding: 0;
 }
 
 .cluster-divider {
     height: 1px;
     width: 100%;
-    background-color: rgba(200, 155, 60, 0.42);
+    background-color: rgba(145, 112, 86, 0.45);
     margin-top: 5px;
     margin-bottom: 5px;
 }
@@ -549,10 +1013,10 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    background-color: rgba(248, 245, 236, 0.93);
+    background-color: rgba(20, 14, 13, 0.95);
     border-width: 1.5px;
-    border-color: #C89B3C;
-    border-radius: 14px;
+    border-color: #8D7057;
+    border-radius: 8px;
     padding: 6px 10px;
     width: 100%;
 }
@@ -566,7 +1030,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(24, 38, 35, 0.34);
+    background-color: rgba(8, 5, 5, 0.58);
     align-items: center;
     justify-content: center;
     padding: 14px;
@@ -574,31 +1038,33 @@
 
 .drawer-sheet {
     width: 100%;
-    max-width: 492px;
-    max-height: 86%;
-    -unity-slice-scale: 0.24;
+    max-width: 520px;
+    max-height: 88%;
+    -unity-slice-scale: 0.42px;
     padding: 18px 20px;
 }
 
 .desktop-wide .drawer-sheet {
-    max-width: 640px;
+    max-width: 780px;
 }
 
 .bar-track {
-    height: 7px;
-    border-radius: 4px;
-    background-color: #DCE5DF;
+    height: 9px;
+    border-radius: 3px;
+    background-color: #120B0A;
+    border-width: 1px;
+    border-color: #6E5643;
     overflow: hidden;
 }
 
 .bar-fill-hp {
     height: 100%;
-    background-color: #2FA86E;
+    background-color: #C42B22;
 }
 
 .bar-fill-mp {
     height: 100%;
-    background-color: #3B8FD4;
+    background-color: #D28A20;
 }
 
 .bar-fill-tuvi {
@@ -608,12 +1074,12 @@
 
 .bar-fill-boss {
     height: 100%;
-    background-color: #D9483B;
+    background-color: #D9382C;
 }
 
-.fps-good { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #197B56; -unity-font-style: normal; }
-.fps-warn { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #B4740C; -unity-font-style: normal; }
-.fps-low { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #C0352B; -unity-font-style: normal; }
+.fps-good { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #67DE9E; -unity-font-style: normal; }
+.fps-warn { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #F0B642; -unity-font-style: normal; }
+.fps-low  { -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF"); color: #FF6B5B; -unity-font-style: normal; }
 
 /* =========================================================
    TUTORIAL POINTER HIGHLIGHT RING
@@ -621,22 +1087,22 @@
 .tutorial-pointer-box {
     position: absolute;
     border-width: 3px;
-    border-color: #E59B1A;
+    border-color: #F0B840;
     border-radius: 32px;
-    background-color: rgba(255, 224, 130, 0.14);
+    background-color: rgba(240, 184, 64, 0.16);
 }
 
 .tutorial-tip-pill {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     position: absolute;
-    background-color: #FFF9E6;
+    background-color: rgba(26, 17, 15, 0.96);
     border-width: 2px;
-    border-color: #D48D15;
-    border-radius: 12px;
+    border-color: #E2AE46;
+    border-radius: 8px;
     padding: 6px 12px;
     font-size: 12.5px;
     -unity-font-style: normal;
-    color: #5D3C04;
+    color: #FCEBC9;
 }
 
 .damage-popup-label {
@@ -664,35 +1130,37 @@
 }
 
 /* =========================================================
-   V2 STAGES, PAPERDOLL, COMPARISON & COMING SOON BADGES
+   STAGES, PAPERDOLL & STAT DIFFS (DARK-BRONZE)
    ========================================================= */
 .stage-hero-box {
-    background-color: rgba(255, 252, 244, 0.94);
+    background-image: resource("GuiParts/gp_card_dark");
+    -unity-slice-scale: 0.34px;
+    background-color: rgba(24, 16, 14, 0.95);
     border-width: 1.5px;
-    border-color: rgba(200, 155, 60, 0.72);
-    border-radius: 14px;
-    padding: 10px;
+    border-color: #8D6E52;
+    border-radius: 6px;
+    padding: 10px 12px;
     margin-bottom: 8px;
     align-items: center;
 }
 
 .stat-up {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    color: #167D52;
+    color: #6CE0A2;
     -unity-font-style: normal;
 }
 
 .stat-down {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    color: #C73E1D;
+    color: #FF7868;
     -unity-font-style: normal;
 }
 
 .coming-soon-badge {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-color: #D98E1F;
-    color: #FFFFFF;
-    border-radius: 6px;
+    background-color: #A86416;
+    color: #FFF5E2;
+    border-radius: 4px;
     padding: 2px 7px;
     font-size: 8.5px;
     -unity-font-style: normal;
@@ -702,30 +1170,30 @@
     width: 54px;
     height: 54px;
     border-radius: 27px;
-    background-color: rgba(255, 250, 232, 0.95);
+    background-color: rgba(34, 21, 16, 0.95);
     border-width: 2.5px;
-    border-color: #E2A220;
+    border-color: #E8B442;
     align-items: center;
     justify-content: center;
     padding: 0;
 }
 
 /* =========================================================
-   JUICY NOTIFICATION BANNERS, RED ! BADGE, GRIDS & TRIBULATION
+   NOTIFICATION BANNERS (ALWAYS HIGH-CONTRAST ABOVE MODALS!)
    ========================================================= */
 .toast-container-host {
     align-items: center;
     justify-content: flex-start;
-    padding-top: 134px;
+    padding-top: 138px;
 }
 
 .desktop-wide .toast-container-host {
-    padding-top: 72px;
+    padding-top: 68px;
 }
 
 .toast-stack {
     width: 92%;
-    max-width: 440px;
+    max-width: 460px;
     align-items: center;
 }
 
@@ -733,37 +1201,37 @@
     flex-direction: row;
     align-items: center;
     max-width: 100%;
-    padding: 7px 13px;
-    margin-bottom: 5px;
-    border-radius: 13px;
+    padding: 5px 12px;
+    margin-bottom: 4px;
+    border-radius: 8px;
     border-width: 2px;
     transition-property: scale, opacity;
     transition-duration: 0.16s;
 }
 
 .toast-gold {
-    background-color: rgba(255, 249, 226, 0.98);
-    border-color: #D89416;
+    background-color: rgba(34, 22, 14, 0.97);
+    border-color: #E6B344;
 }
 
 .toast-jade {
-    background-color: rgba(238, 252, 245, 0.98);
-    border-color: #1F8A6B;
+    background-color: rgba(16, 29, 25, 0.97);
+    border-color: #3DB98E;
 }
 
 .toast-azure {
-    background-color: rgba(233, 244, 252, 0.98);
-    border-color: #2578B5;
+    background-color: rgba(16, 25, 36, 0.97);
+    border-color: #4EA1DB;
 }
 
 .toast-violet {
-    background-color: rgba(245, 238, 253, 0.98);
-    border-color: #7B46BA;
+    background-color: rgba(29, 18, 38, 0.97);
+    border-color: #A26CE0;
 }
 
 .toast-danger {
-    background-color: rgba(255, 240, 238, 0.98);
-    border-color: #D13D2E;
+    background-color: rgba(46, 15, 14, 0.97);
+    border-color: #E55342;
 }
 
 .toast-icon {
@@ -771,13 +1239,13 @@
     height: 20px;
     min-width: 20px;
     margin-right: 6px;
-    border-radius: 5px;
+    border-radius: 4px;
     flex-shrink: 0;
 }
 
 .toast-tag {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 2px 7px;
     margin-right: 8px;
     font-size: 10px;
@@ -786,25 +1254,11 @@
     flex-shrink: 0;
 }
 
-.toast-gold .toast-tag {
-    background-color: #D18710;
-}
-
-.toast-jade .toast-tag {
-    background-color: #1A7F62;
-}
-
-.toast-azure .toast-tag {
-    background-color: #1F6CA6;
-}
-
-.toast-violet .toast-tag {
-    background-color: #6A39A6;
-}
-
-.toast-danger .toast-tag {
-    background-color: #C83425;
-}
+.toast-gold .toast-tag   { background-color: #B87912; }
+.toast-jade .toast-tag   { background-color: #1F7F60; }
+.toast-azure .toast-tag  { background-color: #1E6A9E; }
+.toast-violet .toast-tag { background-color: #6B3AA8; }
+.toast-danger .toast-tag { background-color: #B82A1E; }
 
 .toast-msg {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
@@ -815,38 +1269,23 @@
 }
 
 .toast-calligraphy .toast-msg {
-    -unity-font-definition: resource("Fonts/RemakeFont_CharmBoldSDF");
-    font-size: 15px;
+    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    font-size: 14px;
     -unity-font-style: normal;
     padding-top: 1px;
     padding-bottom: 1px;
 }
 
-.toast-gold .toast-msg {
-    color: #6B3F03;
-}
+.toast-gold .toast-msg   { color: #FBE4AA; }
+.toast-jade .toast-msg   { color: #C5F5E3; }
+.toast-azure .toast-msg  { color: #CBE6FA; }
+.toast-violet .toast-msg { color: #E5D1FC; }
+.toast-danger .toast-msg { color: #FFD2CC; }
 
-.toast-jade .toast-msg {
-    color: #104939;
-}
-
-.toast-azure .toast-msg {
-    color: #11456E;
-}
-
-.toast-violet .toast-msg {
-    color: #442073;
-}
-
-.toast-danger .toast-msg {
-    color: #8A1E14;
-}
-
-/* Zone 2: Compact Combat & Rare Loot Ticker above Bottom-Left Skills */
 .combat-ticker-stack {
     position: absolute;
     left: 12px;
-    bottom: 98px;
+    bottom: 104px;
     max-width: 344px;
     align-items: flex-start;
 }
@@ -857,38 +1296,23 @@
     max-width: 100%;
     padding: 4px 10px;
     margin-top: 4px;
-    border-radius: 10px;
+    border-radius: 6px;
     border-width: 1.5px;
     transition-property: scale, opacity;
     transition-duration: 0.14s;
 }
 
-.combat-ticker-pill .toast-icon {
-    width: 16px;
-    height: 16px;
-    min-width: 16px;
-    margin-right: 5px;
-    border-radius: 4px;
-}
+.combat-ticker-pill .toast-icon { width: 16px; height: 16px; min-width: 16px; margin-right: 5px; border-radius: 3px; }
+.combat-ticker-pill .toast-tag  { padding: 1px 5px; margin-right: 6px; font-size: 9px; }
+.combat-ticker-pill .toast-msg  { font-size: 11px; }
 
-.combat-ticker-pill .toast-tag {
-    padding: 1px 5px;
-    margin-right: 6px;
-    font-size: 9px;
-}
-
-.combat-ticker-pill .toast-msg {
-    font-size: 11px;
-}
-
-/* Zone 3: Drawer Inline Feedback Bar inside modal-sheet */
 .drawer-inline-toast {
     flex-direction: row;
     align-items: center;
     width: 100%;
-    padding: 6px 11px;
+    padding: 7px 12px;
     margin-top: 8px;
-    border-radius: 11px;
+    border-radius: 6px;
     border-width: 1.5px;
     flex-shrink: 0;
     transition-property: opacity;
@@ -903,9 +1327,9 @@
     width: 22px;
     height: 22px;
     border-radius: 11px;
-    background-color: #E02B1E;
+    background-color: #D92B1E;
     border-width: 2px;
-    border-color: #FFFFFF;
+    border-color: #FFF4DC;
     color: #FFFFFF;
     font-size: 13px;
     -unity-font-style: normal;
@@ -915,22 +1339,22 @@
 
 .hud-collapse-pill {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    background-color: rgba(248, 244, 233, 0.94);
+    background-color: rgba(24, 16, 14, 0.92);
     border-width: 1.5px;
-    border-color: #C89B3C;
-    border-radius: 999px;
+    border-color: #846852;
+    border-radius: 6px;
     padding: 4px 10px;
     font-size: 11px;
     -unity-font-style: normal;
-    color: #1B5E4A;
+    color: #F0DFC2;
     margin-bottom: 5px;
 }
 
 .tribulation-hud-panel {
-    background-color: rgba(255, 249, 230, 0.97);
-    border-width: 2.5px;
-    border-color: #D98E14;
-    border-radius: 14px;
+    background-color: rgba(28, 17, 15, 0.96);
+    border-width: 2px;
+    border-color: #DF9E28;
+    border-radius: 8px;
     padding: 9px 15px;
     width: 336px;
     max-width: 94%;
@@ -938,15 +1362,8 @@
     margin-top: 4px;
 }
 
-.bar-fill-tribulation {
-    height: 100%;
-    background-color: #8A46D9;
-}
-
-.bar-fill-alchemy {
-    height: 100%;
-    background-color: #E07D1E;
-}
+.bar-fill-tribulation { height: 100%; background-color: #9A5CE6; }
+.bar-fill-alchemy     { height: 100%; background-color: #E07D1E; }
 
 .grid-wrap {
     flex-direction: row;
@@ -963,10 +1380,10 @@
 }
 
 .grid-tile {
-    background-color: rgba(253, 250, 242, 0.96);
+    background-color: rgba(18, 12, 11, 0.94);
     border-width: 1.5px;
-    border-color: rgba(190, 165, 110, 0.65);
-    border-radius: 10px;
+    border-color: #705846;
+    border-radius: 7px;
     align-items: center;
     justify-content: center;
     padding: 4px;
@@ -975,18 +1392,18 @@
 }
 
 .grid-tile-selected {
-    background-color: rgba(255, 246, 214, 0.98);
-    border-width: 2.5px;
-    border-color: #D89416;
+    background-color: rgba(74, 24, 18, 0.96);
+    border-width: 2px;
+    border-color: #E8BA5A;
 }
 
 .fifa-main-slot {
     width: 84px;
     height: 90px;
-    background-color: rgba(255, 246, 216, 0.98);
-    border-width: 2.5px;
-    border-color: #D98D14;
-    border-radius: 12px;
+    background-color: rgba(30, 18, 15, 0.96);
+    border-width: 2px;
+    border-color: #E3B04B;
+    border-radius: 8px;
     align-items: center;
     justify-content: center;
     padding: 3px;
@@ -995,12 +1412,12 @@
 }
 
 .fifa-fodder-slot {
-    width: 66px;
-    height: 78px;
-    background-color: rgba(242, 248, 244, 0.95);
+    width: 64px;
+    height: 76px;
+    background-color: rgba(20, 14, 12, 0.94);
     border-width: 1.5px;
-    border-color: #469982;
-    border-radius: 10px;
+    border-color: #7E6450;
+    border-radius: 7px;
     align-items: center;
     justify-content: center;
     margin: 0 4px 4px 0;
@@ -1014,7 +1431,7 @@
     right: -3px;
     top: -3px;
     bottom: -3px;
-    border-radius: 12px;
+    border-radius: 6px;
     border-width: 2.5px;
 }
 
@@ -1024,20 +1441,20 @@
     right: 1px;
     top: 1px;
     bottom: 1px;
-    border-radius: 8px;
+    border-radius: 4px;
     border-width: 1px;
 }
 
 .fifa-fodder-slot-empty {
-    background-color: rgba(235, 240, 237, 0.72);
-    border-color: rgba(130, 155, 146, 0.65);
+    background-color: rgba(16, 12, 11, 0.72);
+    border-color: rgba(110, 88, 70, 0.55);
 }
 
 .dao-chip-btn {
-    background-color: #DDF0E7;
+    background-color: #241815;
     border-width: 1.5px;
-    border-color: #26876F;
-    border-radius: 9px;
+    border-color: #7A604B;
+    border-radius: 5px;
     padding: 4px 10px;
     margin: 0 5px 5px 0;
     flex-direction: row;
@@ -1047,12 +1464,12 @@
 }
 
 .dao-chip-btn.selected {
-    background-color: #22886F;
-    border-color: #155948;
+    background-color: #6E1E17;
+    border-color: #E6B754;
 }
 
 .dao-chip-btn.selected Label {
-    color: #FFFFFF;
+    color: #FFF4DC;
 }
 
 /* =========================================================
@@ -1098,7 +1515,7 @@
     margin-right: 22px;
     padding-right: 18px;
     border-right-width: 1.5px;
-    border-right-color: rgba(200, 155, 60, 0.35);
+    border-right-color: rgba(145, 112, 86, 0.45);
 }
 
 .desktop-wide .menu-form-col {
@@ -1128,10 +1545,11 @@
     overflow: visible;
 }
 
-#cluster-cultivation-drawer {
+#cluster-cultivation-drawer,
+#cluster-world-drawer {
     position: absolute;
     right: 0;
-    bottom: 72px;
+    bottom: 66px;
     margin-bottom: 0;
 }
 
@@ -1140,7 +1558,8 @@
     align-items: flex-end;
 }
 
-.desktop-wide #cluster-cultivation-drawer {
+.desktop-wide #cluster-cultivation-drawer,
+.desktop-wide #cluster-world-drawer {
     position: relative;
     right: auto;
     bottom: auto;
@@ -1158,8 +1577,8 @@
 
 .desktop-wide .drawer-sheet {
     width: 92%;
-    max-width: 960px;
-    max-height: 86%;
+    max-width: 980px;
+    max-height: 88%;
     padding: 18px 22px;
 }
 
@@ -1168,13 +1587,8 @@
     width: 100%;
 }
 
-.pc-split-left {
-    width: 100%;
-}
-
-.pc-split-right {
-    width: 100%;
-}
+.pc-split-left  { width: 100%; }
+.pc-split-right { width: 100%; }
 
 .desktop-wide .pc-split-row {
     flex-direction: row;
@@ -1184,29 +1598,30 @@
 .desktop-wide .pc-split-left {
     width: 45%;
     flex-shrink: 0;
-    margin-right: 14px;
+    margin-right: 10px;
 }
 
 .desktop-wide .pc-split-right {
-    width: 53%;
+    width: auto;
     flex-grow: 1;
     flex-shrink: 1;
+    min-width: 0;
 }
 
 .pc-hotkey-badge {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     display: none;
     position: absolute;
-    left: -2px;
-    top: -2px;
-    background-color: rgba(24, 39, 37, 0.85);
-    color: #FFF7D6;
-    font-size: 8.5px;
+    right: -3px;
+    top: -3px;
+    background-color: rgba(18, 12, 10, 0.94);
+    color: #F8E5BC;
+    font-size: 9px;
     -unity-font-style: normal;
-    border-radius: 5px;
+    border-radius: 4px;
     padding: 1px 4px;
     border-width: 1px;
-    border-color: rgba(212, 162, 52, 0.8);
+    border-color: #8E7056;
 }
 
 .desktop-wide .pc-hotkey-badge {
@@ -1214,7 +1629,7 @@
 }
 
 /* =========================================================
-   CLEAN TOP HUD HEADER (ZERO OVERLAP PORTRAIT + LANDSCAPE)
+   TOP HUD HEADER (GUI_PARTS HERO PORTRAIT + BARS)
    ========================================================= */
 .hud-header-stack {
     width: 100%;
@@ -1223,50 +1638,57 @@
 }
 
 .hud-avatar-host {
-    width: 54px;
-    height: 54px;
+    width: 60px;
+    height: 60px;
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
+    background-image: resource("GuiParts/gp_round_big");
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
 }
 
 .hud-avatar-portrait {
-    width: 38px;
-    height: 38px;
-    border-radius: 19px;
-    background-color: #FFFDF8;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    overflow: hidden;
+    background-size: cover;
+    background-position: center;
+    background-color: #1A1210;
 }
 
 .desktop-wide .hud-avatar-host {
-    width: 60px;
-    height: 60px;
+    width: 66px;
+    height: 66px;
 }
 
 .desktop-wide .hud-avatar-portrait {
-    width: 42px;
-    height: 42px;
-    border-radius: 21px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
 }
 
 .hud-hero-card {
-    margin-left: 5px;
-    padding: 5px 10px;
-    min-width: 142px;
-    max-width: 196px;
+    margin-left: -6px;
+    padding: 5px 10px 5px 12px;
+    min-width: 146px;
+    max-width: 186px;
     justify-content: center;
 }
 
 .desktop-wide .hud-hero-card {
-    min-width: 170px;
-    max-width: 242px;
-    padding: 6px 11px;
+    min-width: 186px;
+    max-width: 252px;
+    padding: 6px 14px 7px 14px;
 }
 
 .hud-hero-name {
     -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
     -unity-font-style: normal;
     font-size: 15.5px;
-    color: #182725;
+    color: #F7EAD0;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -1274,15 +1696,13 @@
     white-space: nowrap;
 }
 
-.desktop-wide .hud-hero-name {
-    font-size: 16.5px;
-}
+.desktop-wide .hud-hero-name { font-size: 16.5px; }
 
 .hud-hero-realm {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
-    font-size: 13.5px;
-    color: #9A650B;
+    font-size: 11.5px;
+    color: #F0C461;
     margin: 1px 0 0 0;
     padding: 0;
     overflow: hidden;
@@ -1290,9 +1710,7 @@
     white-space: nowrap;
 }
 
-.desktop-wide .hud-hero-realm {
-    font-size: 14.5px;
-}
+.desktop-wide .hud-hero-realm { font-size: 12px; }
 
 .hud-top-right-wrap {
     align-items: flex-end;
@@ -1319,42 +1737,52 @@
 }
 
 .hud-stage-pill {
-    padding: 5px 14px;
-    border-color: rgba(200, 155, 60, 0.85);
+    background-image: resource("GuiParts/gp_name_bar2");
+    -unity-slice-scale: 0.34px;
+    background-color: rgba(24, 15, 14, 0.94);
+    border-width: 0;
+    padding: 6px 18px;
 }
 
 .hud-stage-label {
     -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
     -unity-font-style: normal;
-    font-size: 14px;
-    color: #182725;
+    font-size: 14.5px;
+    color: #F7E8C9;
     margin: 0;
     padding: 0;
 }
 
-.desktop-wide .hud-stage-label {
-    font-size: 15.5px;
-}
+.desktop-wide .hud-stage-label { font-size: 16px; }
 
 .hud-stage-label.font-calligraphy {
-    -unity-font-definition: resource("Fonts/RemakeFont_CharmBoldSDF");
-    font-size: 14.5px;
-    color: #155948;
+    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    font-size: 15px;
+    color: #F4C96A;
 }
 
 .desktop-wide .hud-stage-center-wrap {
     position: absolute;
-    left: 306px;
-    right: 256px;
+    left: 316px;
+    right: 280px;
     top: 3px;
     width: auto;
     margin-top: 0;
 }
 
+.compact-landscape .hud-stage-center-wrap {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    width: 100%;
+    margin-top: 4px;
+}
+
 .hud-breakthrough-wrap {
     position: absolute;
     left: 2px;
-    top: 60px;
+    top: 66px;
     margin: 0;
     width: auto;
     flex-direction: row;
@@ -1371,14 +1799,11 @@
     flex-direction: column;
 }
 
-/* =========================================================
-   RESPAWN COUNTDOWN BANNER (LIGHT CRIMSON XIANXIA)
-   ========================================================= */
 .respawn-hud-panel {
-    background-color: rgba(255, 245, 242, 0.97);
+    background-color: rgba(40, 14, 13, 0.96);
     border-width: 2px;
-    border-color: #C94A38;
-    border-radius: 14px;
+    border-color: #D84A38;
+    border-radius: 8px;
     padding: 9px 15px;
     width: 336px;
     max-width: 94%;
@@ -1386,17 +1811,11 @@
     margin-top: 5px;
 }
 
-.bar-fill-respawn {
-    height: 100%;
-    background-color: #D9483B;
-}
+.bar-fill-respawn { height: 100%; background-color: #E04434; }
 
-/* =========================================================
-   WIDER MODAL SHEET & REDESIGNED NHAT KY TIEN LO (PIONEER DIARY)
-   ========================================================= */
 .drawer-sheet-wide {
     width: 98%;
-    max-width: 530px;
+    max-width: 550px;
     max-height: 90%;
     padding: 15px 16px;
 }
@@ -1409,10 +1828,10 @@
 }
 
 .diary-hero-banner {
-    background-color: rgba(255, 252, 242, 0.97);
+    background-color: rgba(26, 18, 15, 0.96);
     border-width: 2px;
-    border-color: #D29A2B;
-    border-radius: 16px;
+    border-color: #C29548;
+    border-radius: 8px;
     padding: 12px 14px;
     margin-bottom: 10px;
 }
@@ -1425,110 +1844,69 @@
     padding: 6px 4px 2px 4px;
 }
 
-.diary-step-node {
-    align-items: center;
-    flex-grow: 1;
-}
+.diary-step-node { align-items: center; flex-grow: 1; }
 
 .diary-step-dot {
     width: 26px;
     height: 26px;
     border-radius: 13px;
     border-width: 2px;
-    border-color: #C4B89B;
-    background-color: #F4EFE2;
+    border-color: #7D6450;
+    background-color: #1D1412;
     align-items: center;
     justify-content: center;
 }
 
-.diary-step-dot.done {
-    background-color: #1F8A6B;
-    border-color: #14634C;
-}
-
-.diary-step-dot.ready {
-    background-color: #E5A11A;
-    border-color: #9E6304;
-}
-
-.diary-step-dot.active {
-    background-color: #FFF7DF;
-    border-color: #D98E14;
-    border-width: 2.5px;
-}
+.diary-step-dot.done   { background-color: #248866; border-color: #6CE0B3; }
+.diary-step-dot.ready  { background-color: #C88416; border-color: #FFE08A; }
+.diary-step-dot.active { background-color: #541D16; border-color: #E6B54E; border-width: 2.5px; }
 
 .diary-spotlight {
-    background-color: rgba(255, 248, 224, 0.98);
+    background-color: rgba(42, 22, 16, 0.97);
     border-width: 2px;
-    border-color: #DA981A;
-    border-radius: 16px;
+    border-color: #DFAA44;
+    border-radius: 8px;
     padding: 12px 14px;
     margin-bottom: 12px;
 }
 
 .diary-card {
     width: 100%;
-    background-color: rgba(253, 250, 242, 0.97);
+    background-color: rgba(24, 17, 15, 0.96);
     border-width: 1.5px;
-    border-color: rgba(196, 165, 102, 0.72);
-    border-radius: 14px;
+    border-color: #725946;
+    border-radius: 7px;
     padding: 10px 12px;
     margin-bottom: 8px;
     overflow: hidden;
 }
 
-.desktop-wide .diary-card {
-    width: 49%;
-}
-
-.diary-card.ready {
-    background-color: rgba(255, 249, 228, 0.99);
-    border-width: 2px;
-    border-color: #DF9918;
-}
-
-.diary-card.claimed {
-    background-color: rgba(240, 249, 244, 0.92);
-    border-color: rgba(45, 148, 114, 0.60);
-}
+.desktop-wide .diary-card { width: 49%; }
+.diary-card.ready   { background-color: rgba(46, 24, 16, 0.98); border-width: 2px; border-color: #E6B244; }
+.diary-card.claimed { background-color: rgba(18, 30, 25, 0.92); border-color: #369874; }
 
 .diary-status-badge {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
-    border-radius: 999px;
+    border-radius: 4px;
     padding: 2px 9px;
     font-size: 10px;
     -unity-font-style: normal;
     flex-shrink: 0;
 }
 
-.diary-status-badge.done {
-    background-color: #D4F1E5;
-    color: #11624A;
-}
-
-.diary-status-badge.ready {
-    background-color: #FBE4A4;
-    color: #7D4902;
-}
-
-.diary-status-badge.active {
-    background-color: #DFF0FA;
-    color: #165985;
-}
-
-.diary-status-badge.locked {
-    background-color: #E8E6DC;
-    color: #6A7570;
-}
+.diary-status-badge.done   { background-color: #1A5C46; color: #C9F7E4; }
+.diary-status-badge.ready  { background-color: #9C620E; color: #FFF1CC; }
+.diary-status-badge.active { background-color: #1B4E73; color: #D4ECFF; }
+.diary-status-badge.locked { background-color: #2B221E; color: #9E8E7C; }
 
 .reward-chip {
     flex-direction: row;
     align-items: center;
-    background-color: rgba(247, 243, 232, 0.95);
+    background-color: rgba(18, 12, 11, 0.92);
     border-width: 1px;
-    border-color: rgba(198, 162, 88, 0.55);
-    border-radius: 8px;
-    padding: 2px 6px;
+    border-color: #7D644E;
+    border-radius: 5px;
+    padding: 2px 7px;
     margin-right: 5px;
     margin-bottom: 4px;
 }
@@ -1539,16 +1917,13 @@
     margin-right: 12px;
 }
 
-/* =========================================================
-   CHARACTER SELECT 2D SHOWCASE & FLOATING UTILITY DRAWER
-   ========================================================= */
 .cs-2d-showcase-ring {
     width: 214px;
     height: 214px;
     border-radius: 107px;
     border-width: 3px;
-    border-color: rgba(212, 162, 52, 0.92);
-    background-color: rgba(255, 252, 244, 0.92);
+    border-color: #D9A84A;
+    background-color: rgba(20, 14, 13, 0.92);
     align-items: center;
     justify-content: center;
     padding: 8px;
@@ -1567,17 +1942,11 @@
     border-radius: 999px;
 }
 
-.hud-profile-trigger {
-    border-radius: 14px;
-}
-
-.hud-profile-trigger:hover .hud-hero-card {
-    border-color: #D89B22;
-    background-color: rgba(255, 252, 240, 0.99);
-}
+.hud-profile-trigger { border-radius: 8px; }
+.hud-profile-trigger:hover .hud-hero-card { border-color: #E3B559; }
 
 /* =========================================================
-   SETTINGS AUDIO VOLUME SLIDERS (LIGHT SUNLIT XIANXIA)
+   SETTINGS AUDIO VOLUME SLIDERS (DARK-BRONZE)
    ========================================================= */
 .volume-slider-row {
     flex-direction: row;
@@ -1595,22 +1964,20 @@
     margin-bottom: 0;
 }
 
-.volume-slider .unity-base-slider__input {
-    align-items: center;
-}
+.volume-slider .unity-base-slider__input { align-items: center; }
 
 .volume-slider .unity-base-slider__tracker {
     height: 8px;
     top: 50%;
     margin-top: -4px;
     border-radius: 4px;
-    background-color: #DCE5DF;
+    background-color: #140E0C;
     border-width: 1px;
-    border-color: rgba(180, 150, 90, 0.58);
+    border-color: #7D6450;
 }
 
 .volume-slider .unity-base-slider__fill {
-    background-color: #22886F;
+    background-color: #C03828;
     border-radius: 4px;
 }
 
@@ -1620,14 +1987,14 @@
     top: 50%;
     margin-top: -9px;
     border-radius: 9px;
-    background-color: #FFF8E1;
+    background-color: #F3D184;
     border-width: 2px;
-    border-color: #C89B3C;
+    border-color: #6B4A22;
 }
 
 .volume-slider .unity-base-slider__dragger:hover {
-    background-color: #FFE7A0;
-    border-color: #A87412;
+    background-color: #FFE4A3;
+    border-color: #E3B559;
 }
 
 .volume-step-btn {
@@ -1636,7 +2003,7 @@
     padding: 0;
     margin: 0;
     font-size: 13px;
-    border-radius: 7px;
+    border-radius: 5px;
     flex-shrink: 0;
 }
 
@@ -1644,7 +2011,7 @@
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     width: 44px;
     font-size: 12px;
-    color: #165B4A;
+    color: #F0C66B;
     -unity-text-align: middle-right;
     margin-left: 4px;
     flex-shrink: 0;

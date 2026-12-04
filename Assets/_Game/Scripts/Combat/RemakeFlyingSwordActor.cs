@@ -364,7 +364,9 @@ namespace KhiVanChiTu.Remake
 
             var engine = GameplayEngine.Instance;
             // Balanced support share (~55% per flying sword alongside 3-Hit Hand Sword Melee Combo!)
-            double swordBase = CultivationTable.CalculateSwordDamage(_swordLevel) * 0.56;
+            // Include equipment & slot-enhancement FlatSwordAtk distributed evenly across active flying swords!
+            double flatShare = engine != null ? engine.GetFlatSwordAttackBonus() / Mathf.Max(1, engine.GetActiveEquippedSwordCount()) : 0.0;
+            double swordBase = (CultivationTable.CalculateSwordDamage(_swordLevel) + flatShare) * 0.56;
             double dmg = swordBase * (engine != null ? engine.GetSwordDamageMultiplier() : 1f);
             dmg *= Random.Range(0.90f, 1.10f);
 

@@ -15,14 +15,18 @@ namespace KhiVanChiTu.Remake
     public sealed class RemakePlayerActionController : MonoBehaviour
     {
         public const float ArenaWalkableRadius = RemakeArenaBounds.OuterWalkableRadius;
-        public const float MoveSpeed = 5.6f;
-        public const float SprintSpeed = 8.8f; // GAM202 Khinh Cong sprint after >3.0s continuous run
+        public const float MoveSpeed = 3.5f;
+        public const float SprintSpeed = 4.6f; // Smooth, natural on-foot sprint after >3.0s continuous run
+        public const float SwordRidingBaseSpeedMult = 1.32f; // Flying Sword glides noticeably faster than walking
         public const float AutoResumeDelaySec = 2.0f;
         public const float DashDurationSec = 0.22f;
         public const float DashInvulnDurationSec = 0.30f;
         public const float DashCooldownSec = 2.8f;
         public const float DashDistance = 4.6f;
         public const float MeleeEngageRange = 2.25f;
+        public const float SwordRidingAttackRange = 2.85f;
+        public const float AutoOrbitPreferredRadius = 6.2f;
+        public const float AutoThreatDangerRadius = 4.6f;
         public const float CloudSitSeatOffsetY = 0.64f;
         public const float SwordMountSitOffsetDeltaY = 0.02f;
         public const float FemaleStandingOffsetY = 0.24f;
@@ -66,7 +70,9 @@ namespace KhiVanChiTu.Remake
         }
 
         public static RemakePlayerActionController Instance { get; private set; }
+        public static event System.Action<bool> OnAutoBattleChanged;
 
+        public bool IsAutoBattleEnabled => SaveService.Current != null ? SaveService.Current.autoBattleEnabled : _autoBattleFallback;
         public bool IsManualControlActive => _manualIdleTimer > 0f;
         public float ManualIdleRemaining => _manualIdleTimer;
         public bool IsDashing => _dashTimer > 0f;
@@ -78,6 +84,27 @@ namespace KhiVanChiTu.Remake
         public bool IsSwordDrawn => _swordDrawn;
         public bool IsSheathingSword => _sheatheTimer > 0f;
         public string ActiveAnimatorState => _currentAnimState;
+
+        public void SetAutoBattleEnabled(bool enabled)
+        {
+            _autoBattleFallback = enabled;
+            if (SaveService.Current != null)
+                SaveService.Current.autoBattleEnabled = enabled;
+            if (enabled)
+            {
+                _manualIdleTimer = 0f;
+                _autoStuckSamplePos = transform.position;
+                _autoStuckTimer = 0f;
+            }
+            OnAutoBattleChanged?.Invoke(enabled);
+        }
+
+        public bool ToggleAutoBattle()
+        {
+            bool next = !IsAutoBattleEnabled;
+            SetAutoBattleEnabled(next);
+            return next;
+        }
 
         public Transform GetVisualTransformForGender(RemakeCharacterGender gender)
         {
@@ -105,6 +132,11 @@ namespace KhiVanChiTu.Remake
         public bool IsSwordRidingVisualActive => _mountSwordGo != null && _mountSwordGo.activeSelf;
 
         // Input & AI state
+        private bool _autoBattleFallback = true;
+        private float _autoOrbitSign = 1f;
+        private float _autoFlipCooldown;
+        private float _autoStuckTimer;
+        private Vector3 _autoStuckSamplePos;
         private Vector2 _hudMoveInput;
         private bool _hudSlashQueued;
         private bool _hudDashQueued;
@@ -270,7 +302,7 @@ namespace KhiVanChiTu.Remake
             bool afkSit = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.afkDimMode;
 
             int latestBestLv = engine != null ? engine.GetHighestEquippedSwordLevel() : 1;
-            if (latestBestLv != _boundSwordLevel)
+            if (!respawning && latestBestLv != _boundSwordLevel)
                 RefreshGenderAndSwordVisual();
 
             if (_dashCooldownTimer > 0f) _dashCooldownTimer -= dt;
@@ -332,16 +364,18 @@ namespace KhiVanChiTu.Remake
             if (_cloudCushion != null && _cloudCushion.gameObject.activeSelf)
                 _cloudCushion.gameObject.SetActive(false);
 
-            bool ridingActive = engine != null && engine.IsSwordRidingActive;
+            bool ridingActive = engine != null
+                ? engine.IsSwordRidingActive
+                : (SaveService.Current != null && SaveService.Current.swordRidingUnlocked && SaveService.Current.swordRidingActive && SaveService.Current.swordRidingLevel > 0);
             SetMountSwordVisible(ridingActive);
-            float rideBobY = ridingActive ? (0.48f + Mathf.Sin(Time.time * 3.2f) * 0.045f) : 0f;
+            float rideBobY = ridingActive ? (0.46f + Mathf.Sin(Time.time * 3.2f) * 0.045f) : 0f;
             if (_femaleVisual != null)
-                _femaleVisual.localPosition = new Vector3(0f, ridingActive ? (rideBobY + SwordMountSitOffsetDeltaY) : FemaleStandingOffsetY, 0f);
+                _femaleVisual.localPosition = new Vector3(0f, ridingActive ? (rideBobY + FemaleStandingOffsetY * 0.75f) : FemaleStandingOffsetY, 0f);
             if (_maleVisual != null)
                 _maleVisual.localPosition = new Vector3(0f, ridingActive ? (rideBobY + SwordMountSitOffsetDeltaY) : 0f, 0f);
             if (_mountSwordGo != null && ridingActive)
             {
-                _mountSwordGo.transform.localPosition = new Vector3(0f, rideBobY - 0.10f, 0f);
+                _mountSwordGo.transform.localPosition = new Vector3(0f, rideBobY - 0.12f, 0f);
                 _mountSwordGo.transform.localRotation = Quaternion.Euler(0f, 180f, Mathf.Sin(Time.time * 2.8f) * 2.5f);
             }
 
@@ -351,18 +385,14 @@ namespace KhiVanChiTu.Remake
                 if (_activeRig.animator.enabled != shouldEnableAnim)
                     _activeRig.animator.enabled = shouldEnableAnim;
             }
-            if (ridingActive)
-            {
-                _attackTimer = 0f;
-                _attackHitApplied = false;
-                SetHandSwordTrailEmitting(false);
-            }
-            UpdateSwordAttachmentVisibility(forceHideAll: ridingActive);
+            UpdateSwordAttachmentVisibility(forceHideAll: ridingActive && _attackTimer <= 0f && _skillAnimTimer <= 0f);
 
-            // 1. Poll PC Keyboard / Mouse Input (including F hotkey for Sword Riding toggle!)
-            Vector2 kbMove = PollKeyboardMove(out bool kbSlash, out bool kbDash, out bool kbRideToggle);
+            // 1. Poll PC Keyboard / Mouse Input (F = Sword Riding toggle, G = Auto-Battle toggle)
+            Vector2 kbMove = PollKeyboardMove(out bool kbSlash, out bool kbDash, out bool kbRideToggle, out bool kbAutoToggle);
             if (kbRideToggle && engine != null && engine.IsSwordRidingFeatureUnlocked())
                 engine.ToggleSwordRiding();
+            if (kbAutoToggle)
+                ToggleAutoBattle();
             bool miniMode = BootOverlayController.Instance != null && BootOverlayController.Instance.IsMiniModeActive;
             if (!miniMode && (kbMove.sqrMagnitude > 0.01f || kbSlash || kbDash))
                 _manualIdleTimer = AutoResumeDelaySec;
@@ -389,35 +419,101 @@ namespace KhiVanChiTu.Remake
                 desiredMoveWorld = Vector3.ClampMagnitude(camRight * rawMove.x + camFwd * rawMove.y, 1f);
             }
 
-            // 2. Smart Auto-Combat AI when idle >= 2.0s (or Mini-Mode), paused cleanly during 2.0s stage intro/outro!
+            // 2. Smart Anti-Corner Auto-Orbit Kiting AI (when Auto ON & idle >= 2.0s or Mini-Mode)
             var arena = RemakeArenaController.Instance;
             bool pacingPaused = arena != null && arena.IsCombatPausedByPacing;
+            if (_autoFlipCooldown > 0f) _autoFlipCooldown = Mathf.Max(0f, _autoFlipCooldown - dt);
+
             if (pacingPaused)
             {
                 wantSlash = false;
             }
-            else if (!IsManualControlActive && arena != null)
+            else if (arena != null)
             {
-                if (arena.TryGetActiveBossHazardEvadeDir(transform.position, out Vector3 evadeDir))
+                bool autoActive = (IsAutoBattleEnabled || miniMode) && !IsManualControlActive;
+                if (autoActive)
                 {
-                    desiredMoveWorld = evadeDir;
-                    if (_dashCooldownTimer <= 0.01f)
-                        wantDash = true;
-                }
-                else if (arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 targetPos))
-                {
-                    Vector3 toMonster = targetPos - transform.position;
-                    toMonster.y = 0f;
-                    float dist = toMonster.magnitude;
-                    if (dist > MeleeEngageRange)
+                    if (arena.TryGetActiveBossHazardEvadeDir(transform.position, out Vector3 evadeDir))
                     {
-                        desiredMoveWorld = toMonster / Mathf.Max(0.01f, dist);
+                        Vector3 safeEvade = evadeDir + ComputeArenaSafetySteer(transform.position) * 0.85f;
+                        safeEvade.y = 0f;
+                        desiredMoveWorld = safeEvade.sqrMagnitude > 0.01f ? safeEvade.normalized : evadeDir;
+                        if (_dashCooldownTimer <= 0.01f)
+                            wantDash = true;
                     }
                     else
                     {
-                        if (toMonster.sqrMagnitude > 0.001f)
-                            SmoothFaceDirection(toMonster.normalized, dt);
-                        wantSlash = true;
+                        bool hasThreat = arena.AnalyzeNearbyThreats(
+                            transform.position,
+                            AutoThreatDangerRadius,
+                            out Vector3 repulsionDir,
+                            out int nearbyCount,
+                            out float nearestDist,
+                            out Vector3 nearestPos);
+
+                        // Anti-stuck detector: if wedged near edge/pillar or boxed in, flip orbit direction smoothly
+                        _autoStuckTimer += dt;
+                        if (_autoStuckTimer >= 0.65f)
+                        {
+                            float movedSq = (transform.position - _autoStuckSamplePos).sqrMagnitude;
+                            _autoStuckSamplePos = transform.position;
+                            _autoStuckTimer = 0f;
+                            if (movedSq < 0.30f * 0.30f && _autoFlipCooldown <= 0f)
+                            {
+                                _autoOrbitSign = -_autoOrbitSign;
+                                _autoFlipCooldown = 2.0f;
+                            }
+                        }
+
+                        // Flip orbit direction if the forward arc is blocked by a dense swarm
+                        Vector3 curOrbit = ComputeArenaOrbitDirection(transform.position, _autoOrbitSign);
+                        if (nearbyCount >= 3 && repulsionDir.sqrMagnitude > 0.01f &&
+                            Vector3.Dot(curOrbit, -repulsionDir) > 0.52f && _autoFlipCooldown <= 0f)
+                        {
+                            _autoOrbitSign = -_autoOrbitSign;
+                            _autoFlipCooldown = 2.2f;
+                        }
+
+                        desiredMoveWorld = ComputeSmartAutoMoveDirection(
+                            transform.position,
+                            hasThreat,
+                            nearestPos,
+                            nearestDist,
+                            repulsionDir,
+                            nearbyCount,
+                            _autoOrbitSign,
+                            ridingActive);
+
+                        // Auto Khinh Cong Dash escape if heavily surrounded by 5+ monsters within 3.0m
+                        if (nearbyCount >= 5 && nearestDist <= 3.0f && _dashCooldownTimer <= 0.01f && desiredMoveWorld.sqrMagnitude > 0.05f)
+                            wantDash = true;
+
+                        // Weave melee slashes when a target is within strike range (even while orbiting/kiting!)
+                        float strikeRange = ridingActive ? SwordRidingAttackRange : (MeleeEngageRange + 0.25f);
+                        if (hasThreat && nearestDist <= strikeRange)
+                        {
+                            Vector3 toTarget = nearestPos - transform.position;
+                            toTarget.y = 0f;
+                            if (toTarget.sqrMagnitude > 0.001f)
+                                SmoothFaceDirection(toTarget.normalized, dt);
+                            wantSlash = true;
+                        }
+                    }
+                }
+                else if (ridingActive && !wantSlash)
+                {
+                    // Even in manual Sword Riding mode: stay poised in Idle while flying,
+                    // and automatically Attack whenever a monster comes close!
+                    if (arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 nearPos))
+                    {
+                        Vector3 toM = nearPos - transform.position;
+                        toM.y = 0f;
+                        if (toM.sqrMagnitude <= SwordRidingAttackRange * SwordRidingAttackRange)
+                        {
+                            if (toM.sqrMagnitude > 0.001f)
+                                SmoothFaceDirection(toM.normalized, dt);
+                            wantSlash = true;
+                        }
                     }
                 }
             }
@@ -438,8 +534,7 @@ namespace KhiVanChiTu.Remake
                 return;
             }
 
-            // 4. Melee 3-Hit Combo execution (disabled while seated on Flying Sword — orbiting Flying Swords auto-kill!)
-            if (ridingActive) wantSlash = false;
+            // 4. Melee 3-Hit Combo execution (also enabled on Flying Sword when monsters get close!)
             if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f)
             {
                 BeginNextComboSlash(arena);
@@ -450,15 +545,16 @@ namespace KhiVanChiTu.Remake
                 _attackTimer -= dt;
                 float prog = 1f - Mathf.Clamp01(_attackTimer / Mathf.Max(0.05f, _attackDuration));
 
-                // Subtle forward lunge during early slash swing
-                if (prog < 0.35f)
+                // While kiting on Auto or Riding, glide along safe movement vector instead of lunging into corners!
+                if (desiredMoveWorld.sqrMagnitude > 0.05f)
                 {
-                    float lungeSpd = _comboStep == 3 ? 2.6f : 1.6f;
-                    MoveWithinArena(_attackForward * (lungeSpd * dt));
+                    float glideSpeed = (ridingActive ? MoveSpeed * 0.75f : MoveSpeed * 0.58f) * (engine != null ? engine.GetMoveSpeedMultiplier() : 1f);
+                    MoveWithinArena(desiredMoveWorld * (glideSpeed * dt));
                 }
-                else if (desiredMoveWorld.sqrMagnitude > 0.05f)
+                else if (prog < 0.35f)
                 {
-                    MoveWithinArena(desiredMoveWorld * (MoveSpeed * 0.45f * dt));
+                    float lungeSpd = _comboStep == 3 ? 2.2f : 1.3f;
+                    MoveWithinArena(_attackForward * (lungeSpd * dt));
                 }
 
                 if (!_attackHitApplied && prog >= _attackImpactNormalized)
@@ -485,7 +581,7 @@ namespace KhiVanChiTu.Remake
             if (desiredMoveWorld.sqrMagnitude > 0.01f)
             {
                 _moveContinuousTimer += dt;
-                float rideSpeedMult = engine != null ? engine.GetMoveSpeedMultiplier() : 1f;
+                float rideSpeedMult = (engine != null ? engine.GetMoveSpeedMultiplier() : 1f) * (ridingActive ? SwordRidingBaseSpeedMult : 1f);
                 float activeSpeed = (_moveContinuousTimer >= 3.0f ? SprintSpeed : MoveSpeed) * rideSpeedMult;
                 _velocity = Vector3.Lerp(_velocity, desiredMoveWorld * activeSpeed, 1f - Mathf.Exp(-16f * dt));
                 MoveWithinArena(_velocity * dt);
@@ -522,16 +618,18 @@ namespace KhiVanChiTu.Remake
             if (_activeRig == null || !_activeRig.useAnimatorClips) return;
 
             _sheatheTimer = 0f;
-            _swordDrawn = !ridingActive;
-            UpdateSwordAttachmentVisibility(forceHideAll: ridingActive);
+            bool showHandSword = !ridingActive || _attackTimer > 0f || _skillAnimTimer > 0f;
+            _swordDrawn = showHandSword;
+            UpdateSwordAttachmentVisibility(forceHideAll: !showHandSword);
 
             string targetState;
             if (_skillAnimTimer > 0f)
                 targetState = _skillAnimState;
-            else if (ridingActive)
-                targetState = "Sitting";
             else if (_attackTimer > 0f)
                 targetState = _comboStep == 3 ? "Attack3" : (_comboStep == 2 ? "Attack2" : "Attack1");
+            else if (ridingActive)
+                // Riding the Flying Sword: stay poised in Idle (never Sitting/Walk) until a monster gets close -> Attack!
+                targetState = "Idle";
             else if (_dashTimer > 0f || _velocity.sqrMagnitude > 0.15f)
                 targetState = "Walk";
             else
@@ -657,10 +755,23 @@ namespace KhiVanChiTu.Remake
 
         private void MoveWithinArena(Vector3 delta)
         {
-            Vector3 next = transform.position + delta;
-            next.y = 0f;
-            // Hard terrain obstacles: blocks Northern River, Mountains & Jade Lantern Pillars!
-            transform.position = RemakeArenaBounds.ClampAndSlide(next, 0.45f);
+            Vector3 prev = transform.position;
+            prev.y = 0f;
+            Vector3 resolved = RemakeArenaBounds.SlideMove(prev, delta, 0.45f);
+            resolved.y = 0f;
+            transform.position = resolved;
+
+            // Project velocity onto actual slid displacement to eliminate collider ramming jitter
+            float dt = Time.deltaTime;
+            if (dt > 0.0001f && delta.sqrMagnitude > 0.00001f)
+            {
+                Vector3 actual = resolved - prev;
+                if (actual.sqrMagnitude < delta.sqrMagnitude * 0.65f)
+                {
+                    Vector3 slidVel = actual / dt;
+                    _velocity = Vector3.Lerp(_velocity, slidVel, 0.75f);
+                }
+            }
         }
 
         private void SmoothFaceDirection(Vector3 flatDir, float dtOrFactor)
@@ -672,11 +783,12 @@ namespace KhiVanChiTu.Remake
             transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, maxDeg);
         }
 
-        private Vector2 PollKeyboardMove(out bool slashPressed, out bool dashPressed, out bool rideTogglePressed)
+        private Vector2 PollKeyboardMove(out bool slashPressed, out bool dashPressed, out bool rideTogglePressed, out bool autoTogglePressed)
         {
             slashPressed = false;
             dashPressed = false;
             rideTogglePressed = false;
+            autoTogglePressed = false;
             Vector2 move = Vector2.zero;
 
             var kb = Keyboard.current;
@@ -691,11 +803,137 @@ namespace KhiVanChiTu.Remake
                     slashPressed = true;
                 if (kb.fKey.wasPressedThisFrame)
                     rideTogglePressed = true;
+                if (kb.gKey.wasPressedThisFrame)
+                    autoTogglePressed = true;
                 if (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)
                     dashPressed = true;
             }
 
             return Vector2.ClampMagnitude(move, 1f);
+        }
+
+        // =========================================================
+        // SMART ANTI-CORNER AUTO-ORBIT KITING STEERING (TESTABLE)
+        // =========================================================
+        public static Vector3 ComputeArenaSafetySteer(Vector3 pos)
+        {
+            Vector3 steer = Vector3.zero;
+            Vector3 flatPos = new Vector3(pos.x, 0f, pos.z);
+            float r = flatPos.magnitude;
+
+            // Strong inward ramp before OuterWalkableRadius (13.2m) so Auto never hugs outer cliffs/corners
+            const float softOuterR = 8.4f;
+            const float hardOuterR = 11.4f;
+            if (r > softOuterR && r > 0.01f)
+            {
+                float t = Mathf.Clamp01((r - softOuterR) / (hardOuterR - softOuterR));
+                steer += (-flatPos / r) * (0.85f + 2.4f * t * t);
+            }
+
+            // North Spirit River (RiverNorthMaxZ = 11.4) & South Cliff (SouthCliffMinZ = -12.6)
+            if (pos.z > 7.6f)
+            {
+                float t = Mathf.Clamp01((pos.z - 7.6f) / 3.0f);
+                steer.z -= (0.8f + 2.2f * t * t);
+            }
+            else if (pos.z < -8.6f)
+            {
+                float t = Mathf.Clamp01((-8.6f - pos.z) / 3.2f);
+                steer.z += (0.8f + 2.2f * t * t);
+            }
+
+            // Solid Jade Lantern Pillars & Flanking Mountain Boulders
+            for (int i = 0; i < RemakeArenaBounds.SolidObstacles.Length; i++)
+            {
+                var ob = RemakeArenaBounds.SolidObstacles[i];
+                float dx = pos.x - ob.x;
+                float dz = pos.z - ob.z;
+                float avoidR = ob.radius + 2.5f;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < avoidR * avoidR)
+                {
+                    float d = Mathf.Sqrt(Mathf.Max(0.001f, dSq));
+                    float t = Mathf.Clamp01((avoidR - d) / avoidR);
+                    Vector3 away = new Vector3(dx / d, 0f, dz / d);
+                    Vector3 tang = new Vector3(-away.z, 0f, away.x);
+                    steer += away * (1.8f * t) + tang * (0.75f * t);
+                }
+            }
+
+            steer.y = 0f;
+            return steer;
+        }
+
+        public static Vector3 ComputeArenaOrbitDirection(Vector3 pos, float orbitSign)
+        {
+            Vector3 flat = new Vector3(pos.x, 0f, pos.z);
+            float r = flat.magnitude;
+            if (r < 0.35f)
+            {
+                // Start cleanly moving out toward the open patrol ring
+                return new Vector3(orbitSign >= 0f ? 0.85f : -0.85f, 0f, 0.52f).normalized;
+            }
+
+            Vector3 radialOut = flat / r;
+            float sign = orbitSign >= 0f ? 1f : -1f;
+            Vector3 tangent = new Vector3(-radialOut.z * sign, 0f, radialOut.x * sign);
+
+            // Gentle spring pull toward AutoOrbitPreferredRadius (6.2m) so player smoothly circles the open arena
+            float radialErr = Mathf.Clamp((AutoOrbitPreferredRadius - r) / 4.2f, -1f, 1f);
+            Vector3 combined = tangent * 1.15f + radialOut * (radialErr * 0.72f);
+            combined.y = 0f;
+            return combined.sqrMagnitude > 0.001f ? combined.normalized : tangent;
+        }
+
+        public static Vector3 ComputeSmartAutoMoveDirection(
+            Vector3 playerPos,
+            bool hasThreat,
+            Vector3 nearestPos,
+            float nearestDist,
+            Vector3 repulsionDir,
+            int nearbyCount,
+            float orbitSign,
+            bool ridingActive)
+        {
+            Vector3 safety = ComputeArenaSafetySteer(playerPos);
+            Vector3 orbit = ComputeArenaOrbitDirection(playerPos, orbitSign);
+
+            // Always keep patrolling the open arena even between waves or when monsters are far away
+            if (!hasThreat)
+            {
+                Vector3 patrol = orbit + safety;
+                patrol.y = 0f;
+                return patrol.sqrMagnitude > 0.001f ? patrol.normalized : orbit;
+            }
+
+            Vector3 toNearest = nearestPos - playerPos;
+            toNearest.y = 0f;
+            Vector3 towardDir = toNearest.sqrMagnitude > 0.001f ? toNearest.normalized : orbit;
+
+            // Crowded / Sword Riding / Close-swarm -> active open-space kiting (never stops in corner!)
+            bool shouldKite = ridingActive || nearbyCount >= 3 || (nearbyCount >= 2 && nearestDist < 3.0f);
+            if (shouldKite)
+            {
+                Vector3 rep = repulsionDir.sqrMagnitude > 0.001f ? repulsionDir : -towardDir;
+                Vector3 kite = rep * 1.35f + orbit * 1.10f + safety * 1.65f;
+                // Keep loose engagement radius so monsters don't drop off-screen when far away
+                if (nearestDist > 7.5f)
+                    kite += towardDir * 0.65f;
+                kite.y = 0f;
+                return kite.sqrMagnitude > 0.001f ? kite.normalized : orbit;
+            }
+
+            // Light engagement (1-2 monsters): sweep toward target while continuously orbiting & avoiding walls!
+            Vector3 sweep;
+            if (nearestDist > 5.5f)
+                sweep = towardDir * 0.95f + orbit * 0.65f + safety * 1.40f;
+            else if (nearestDist < 1.9f)
+                sweep = orbit * 1.25f - towardDir * 0.45f + safety * 1.50f;
+            else
+                sweep = orbit * 1.10f + towardDir * 0.35f + safety * 1.45f;
+
+            sweep.y = 0f;
+            return sweep.sqrMagnitude > 0.001f ? sweep.normalized : orbit;
         }
 
         private void EnsureMountSwordVisual()
@@ -878,12 +1116,12 @@ namespace KhiVanChiTu.Remake
 
             if (cache.rightHand != null)
             {
-                float parentScale = Mathf.Max(0.001f, cache.rightHand.lossyScale.x);
+                float parentScale = ComputeStaticHandBoneScale(cache.rightHand, visualRoot);
                 var sock = new GameObject("RightHandSword_3D");
                 sock.transform.SetParent(cache.rightHand, false);
                 sock.transform.localPosition = new Vector3(0f, 0.06f / parentScale, 0.02f / parentScale);
                 sock.transform.localRotation = Quaternion.Euler(85f, 0f, 0f);
-                sock.transform.localScale = Vector3.one * (0.72f / parentScale);
+                sock.transform.localScale = Vector3.one * Mathf.Clamp(0.72f / parentScale, 0.001f, 3.0f);
 
                 cache.handSwordMf = sock.AddComponent<MeshFilter>();
                 cache.handSwordMr = sock.AddComponent<MeshRenderer>();
@@ -913,6 +1151,38 @@ namespace KhiVanChiTu.Remake
             return cache;
         }
 
+        private static float ComputeStaticHandBoneScale(Transform handBone, Transform visualRoot)
+        {
+            if (handBone == null) return 1.25f;
+            float accum = 1f;
+            Transform cur = handBone;
+            int guard = 0;
+            while (cur != null && cur != visualRoot && guard++ < 32)
+            {
+                Vector3 ls = cur.localScale;
+                float mag = Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z)));
+                if (mag > 0.001f) accum *= mag;
+                cur = cur.parent;
+            }
+            if (visualRoot != null)
+            {
+                Vector3 vr = visualRoot.localScale;
+                float vMag = Mathf.Max(Mathf.Abs(vr.x), Mathf.Max(Mathf.Abs(vr.y), Mathf.Abs(vr.z)));
+                if (vMag > 0.05f) accum *= vMag;
+            }
+            // Multiply by canonical playerTransform resting scale (1.25f) rather than transient respawn-dissolve lossyScale!
+            const float CanonicalPlayerRootScale = 1.25f;
+            return Mathf.Clamp(accum * CanonicalPlayerRootScale, 0.25f, 500f);
+        }
+
+        public void EnsureHandSwordScaleSynced()
+        {
+            int bestLv = GameplayEngine.Instance != null ? GameplayEngine.Instance.GetHighestEquippedSwordLevel() : Mathf.Max(1, _boundSwordLevel);
+            _boundSwordLevel = bestLv;
+            if (_femaleRig != null) BindSwordToRig(_femaleRig, bestLv);
+            if (_maleRig != null) BindSwordToRig(_maleRig, bestLv);
+        }
+
         private void BindSwordToRig(RigBoneCache rig, int swordLv)
         {
             if (rig == null || rig.handSwordMf == null) return;
@@ -930,15 +1200,15 @@ namespace KhiVanChiTu.Remake
                 if (rig.holsteredSwordMr != null) rig.holsteredSwordMr.sharedMaterial = _swordTierMaterials[idx];
             }
 
-            // Enlarge Heroic Hand Sword to exact 1.72m world length, auto-compensating Mixamo 100x bone scale!
+            // Size Heroic Hand Sword to exact target world length using static bone scale (immune to 50x respawn dissolve!).
             if (rig.handSwordGo != null && rig.rightHand != null)
             {
-                float parentScale = Mathf.Max(0.001f, rig.rightHand.lossyScale.x);
+                float parentScale = ComputeStaticHandBoneScale(rig.rightHand, rig.armature != null ? rig.armature.parent : null);
                 float meshLen = (chosenMesh != null && chosenMesh.bounds.size.magnitude > 0.01f)
                     ? Mathf.Max(chosenMesh.bounds.size.x, chosenMesh.bounds.size.y, chosenMesh.bounds.size.z)
-                    : 1.5f;
+                    : 1.36f;
                 float targetWorldLen = rig.useAnimatorClips ? 1.48f : 1.72f;
-                float localUniform = targetWorldLen / (meshLen * parentScale);
+                float localUniform = Mathf.Clamp(targetWorldLen / (meshLen * parentScale), 0.001f, 3.0f);
                 Vector3 swordScale = new Vector3(localUniform * 1.2f, localUniform * 1.2f, localUniform);
                 rig.handSwordGo.transform.localScale = swordScale;
 

@@ -448,19 +448,19 @@ namespace KhiVanChiTu.Remake.Tests
                 prevDps = dps;
             }
 
-            // Boss tankiness >= 7.5x normal X-9 (30x+ X-1), and synchronized to 60s Boss timer across all 120 stages!
+            // Boss tankiness: 3.5x buffed over old baseline (>25x normal X-9, >100x X-1) with late-realm armor & endurance scaling
             var s1_1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 1);
             var s1_9 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 9);
             var b1_10 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 10);
-            Assert.Greater(b1_10.enemyHp, s1_9.enemyHp * 7.5, "Boss 1-10 must be dramatically tankier than normal 1-9");
-            Assert.Greater(b1_10.enemyHp, s1_1.enemyHp * 30.0, "Boss 1-10 must be 30x+ stronger than stage 1-1");
+            Assert.Greater(b1_10.enemyHp, s1_9.enemyHp * 25.0, "Boss 1-10 must be dramatically tankier than normal 1-9");
+            Assert.Greater(b1_10.enemyHp, s1_1.enemyHp * 100.0, "Boss 1-10 must be 100x+ stronger than stage 1-1");
             double act1BossTtk = b1_10.enemyHp / CultivationTable.EstimateExpectedPlayerDps(b1_10.requiredRealmIndex, b1_10.requiredSubStage + 1);
-            Assert.That(act1BossTtk, Is.InRange(28.0, 56.0), "Boss 1-10 TTK at recommended power must be tanky yet beatable within 60s");
+            Assert.That(act1BossTtk, Is.InRange(135.0, 185.0), "Boss 1-10 HP must match 3.5x tankier Boss formula");
 
             var b120 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.TienKiep, 2, 10);
             double endgameDps = CultivationTable.EstimateExpectedPlayerDps(b120.requiredRealmIndex, b120.requiredSubStage + 1);
             double boss120Ttk = b120.enemyHp / endgameDps;
-            Assert.That(boss120Ttk, Is.InRange(28.0, 62.0), "Boss 120 HP must stay mathematically synchronized with endgame player DPS");
+            Assert.That(boss120Ttk, Is.InRange(280.0, 390.0), "Boss 120 HP must stay mathematically synchronized with late-realm Boss curve");
         }
 
         [Test]
@@ -988,19 +988,64 @@ namespace KhiVanChiTu.Remake.Tests
                 "ĂÂĐÊÔƠƯăâđêôơưÁÀẢÃẠẮẰẲẴẶẤẦẨẪẬÉÈẺẼẸẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌỐỒỔỖỘỚỜỞỠỢÚÙỦŨỤỨỪỬỮỰÝỲỶỸỴ" +
                 "áàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ ←→◀▶✓▲▼";
 
-            foreach (string rp in resPaths)
+            var cleanup = new System.Collections.Generic.List<FontAsset>();
+            var cloneMap = new System.Collections.Generic.Dictionary<FontAsset, FontAsset>();
+            FontAsset CloneProbe(FontAsset src)
             {
-                var fa = Resources.Load<FontAsset>(rp);
-                Assert.NotNull(fa, $"Missing FontAsset in Resources: {rp}");
-                Assert.NotNull(fa.sourceFontFile, $"FontAsset {rp} must retain sourceFontFile for dynamic runtime SDF");
-                try
+                if (src == null || src.sourceFontFile == null) return null;
+                if (cloneMap.TryGetValue(src, out var existing)) return existing;
+                var c = FontAsset.CreateFontAsset(
+                    src.sourceFontFile,
+                    Mathf.Max(24, (int)src.faceInfo.pointSize),
+                    Mathf.Max(2, src.atlasPadding),
+                    UnityEngine.TextCore.LowLevel.GlyphRenderMode.SDFAA,
+                    1024,
+                    1024,
+                    AtlasPopulationMode.Dynamic,
+                    true);
+                c.hideFlags = HideFlags.DontSave;
+                cloneMap[src] = c;
+                cleanup.Add(c);
+                if (src.fallbackFontAssetTable != null && src.fallbackFontAssetTable.Count > 0)
                 {
-                    Assert.IsTrue(fa.HasCharacters(viSample, out var missing, searchFallbacks: true, tryAddCharacter: true),
+                    c.fallbackFontAssetTable = new System.Collections.Generic.List<FontAsset>();
+                    for (int fi = 0; fi < src.fallbackFontAssetTable.Count; fi++)
+                    {
+                        var fbClone = CloneProbe(src.fallbackFontAssetTable[fi]);
+                        if (fbClone != null) c.fallbackFontAssetTable.Add(fbClone);
+                    }
+                }
+                return c;
+            }
+
+            try
+            {
+                foreach (string rp in resPaths)
+                {
+                    var fa = Resources.Load<FontAsset>(rp);
+                    Assert.NotNull(fa, $"Missing FontAsset in Resources: {rp}");
+                    Assert.NotNull(fa.sourceFontFile, $"FontAsset {rp} must retain sourceFontFile for dynamic runtime SDF");
+                    var probe = CloneProbe(fa);
+                    Assert.IsTrue(probe.HasCharacters(viSample, out var missing, searchFallbacks: true, tryAddCharacter: true),
                         $"FontAsset {rp} missing Vietnamese/UI glyphs even with fallback: {(missing != null ? string.Join(",", missing) : "")}");
                 }
-                finally
+            }
+            finally
+            {
+                // Flush TextCore's static FontAsset atlas update queue BEFORE destroying temporary Texture2Ds,
+                // otherwise FontAsset.UpdateAtlasTexturesInQueue() throws MissingReferenceException on next UI repaint!
+                typeof(FontAsset)
+                    .GetMethod("UpdateFontAssetsInUpdateQueue", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                    ?.Invoke(null, null);
+
+                for (int i = cleanup.Count - 1; i >= 0; i--)
                 {
-                    fa.ClearFontAssetData(true);
+                    var c = cleanup[i];
+                    if (c == null) continue;
+                    if (c.material != null) UnityEngine.Object.DestroyImmediate(c.material);
+                    if (c.atlasTextures != null)
+                        foreach (var at in c.atlasTextures) if (at != null) UnityEngine.Object.DestroyImmediate(at);
+                    UnityEngine.Object.DestroyImmediate(c);
                 }
             }
 
@@ -1138,6 +1183,7 @@ namespace KhiVanChiTu.Remake.Tests
                 // Unlock all features & populate actionable states across multiple modules
                 save.realmIndex = 4; // Hoa Than -> unlocks Alchemy, Gear, Formations + SubSlot, Skills, Companions, Tower, SecretRealm
                 save.subStage = 1;
+                save.linhThach = 500_000; // Hardcore Hoa Than pill brew costs ~166K LT
                 save.herbsByTier = new[] { 50, 50, 50, 50, 50, 50 };
                 save.skillScrollCount = 2;
                 save.activeMainFormation = -1;
@@ -1867,8 +1913,9 @@ namespace KhiVanChiTu.Remake.Tests
                 Assert.IsTrue(lastToast.Contains("Thiếu"), "DaoVan missing points must notify clearly");
 
                 lastToast = "";
-                Assert.IsFalse(engine.TryUpgradeSkill(0, false));
-                Assert.IsTrue(lastToast.Contains("Thiếu"), "Skill upgrade missing LT must notify clearly");
+                save.skillScrollCount = 0;
+                Assert.IsFalse(engine.TryUpgradeSkill(0, true));
+                Assert.IsTrue(lastToast.Contains("Thiếu"), "Skill upgrade missing Tàn Quyển must notify clearly");
 
                 lastToast = "";
                 Assert.IsFalse(engine.TryUnlockNextInventoryRow());
@@ -2017,9 +2064,9 @@ namespace KhiVanChiTu.Remake.Tests
                 save.linhThach = 1_000_000_000_000; // 1T LT to test full 10-page (200 slots) anti-inflation unlock progression!
 
                 // Unlock all 12 steps: 8->12->16->20 (Page 1 rows) then 40->60->...->200 (Pages 2..10!)
-                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(8), Is.EqualTo(5_000));
-                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(20), Is.EqualTo(2_000_000));
-                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(180), Is.EqualTo(600_000_000_000));
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(8), Is.EqualTo(45_000));
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(20), Is.EqualTo(8_000_000));
+                Assert.That(CultivationTable.GetNextInventoryRowUnlockCost(180), Is.EqualTo(650_000_000_000));
 
                 for (int step = 0; step < 12; step++)
                     Assert.IsTrue(engine.TryUnlockNextInventoryRow(), $"Unlock step {step} should succeed");
@@ -2030,7 +2077,7 @@ namespace KhiVanChiTu.Remake.Tests
 
                 // Truyen Thua Season 1 Exchange: Ancient Sword Relic (+15% permanent damage) + Companion Egg
                 save.legacyTokens = 20;
-                save.linhThach = 1_000_000;
+                save.linhThach = 10_000_000;
                 save.swordInventoryLevels.Clear();
                 save.swordInventoryLevels.AddRange(new[] { 3, 3, 3, 4, 4 });
                 engine.InvalidateStatCache();
@@ -2116,7 +2163,7 @@ namespace KhiVanChiTu.Remake.Tests
                 // Unlocks at Truc Co T1 with Ngung Kiem An materials
                 save.realmIndex = 1;
                 save.subStage = 1;
-                save.linhThach = 500_000;
+                save.linhThach = 5_000_000;
                 save.ore = 500;
                 save.swordInventoryLevels.Clear();
                 save.swordInventoryLevels.AddRange(new[] { 1, 2, 3, 4 });

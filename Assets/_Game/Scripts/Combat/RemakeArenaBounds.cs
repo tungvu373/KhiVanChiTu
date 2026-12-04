@@ -48,59 +48,87 @@ namespace KhiVanChiTu.Remake
             float z = pos.z;
             float pad = Mathf.Max(0.1f, agentRadius);
 
-            // 1. Block Northern Spirit River & Southern Cliff wall
+            // Iterative relaxation (3 passes) prevents oscillation/jitter where pillars sit near the outer ring or river.
             float maxZ = RiverNorthMaxZ - pad;
             float minZ = SouthCliffMinZ + pad;
-            if (z > maxZ) z = maxZ;
-            if (z < minZ) z = minZ;
-
-            // 2. Block Outer Mountain / Ancient Tree Perimeter
             float maxR = Mathf.Max(2f, OuterWalkableRadius - pad);
-            float rSq = x * x + z * z;
-            if (rSq > maxR * maxR)
-            {
-                float r = Mathf.Sqrt(rSq);
-                float inv = maxR / r;
-                x *= inv;
-                z *= inv;
-            }
+            float maxRSq = maxR * maxR;
 
-            // 3. Push out of solid Jade Lantern Pillars & Flanking Boulders
-            for (int i = 0; i < SolidObstacles.Length; i++)
+            for (int iter = 0; iter < 3; iter++)
             {
-                CircleObstacle ob = SolidObstacles[i];
-                float minDist = ob.radius + pad;
-                float dx = x - ob.x;
-                float dz = z - ob.z;
-                float dSq = dx * dx + dz * dz;
-                if (dSq < minDist * minDist)
+                for (int i = 0; i < SolidObstacles.Length; i++)
                 {
-                    if (dSq < 0.0001f)
+                    CircleObstacle ob = SolidObstacles[i];
+                    float minDist = ob.radius + pad;
+                    float dx = x - ob.x;
+                    float dz = z - ob.z;
+                    float dSq = dx * dx + dz * dz;
+                    if (dSq < minDist * minDist)
                     {
-                        dx = 0f;
-                        dz = -1f;
-                        dSq = 1f;
+                        if (dSq < 0.0001f)
+                        {
+                            // Push gently toward arena center (0,0) when perfectly overlapping obstacle center
+                            dx = -ob.x;
+                            dz = -ob.z;
+                            dSq = dx * dx + dz * dz;
+                            if (dSq < 0.0001f) { dx = 0f; dz = -1f; dSq = 1f; }
+                        }
+                        float d = Mathf.Sqrt(dSq);
+                        float push = minDist / d;
+                        x = ob.x + dx * push;
+                        z = ob.z + dz * push;
                     }
-                    float d = Mathf.Sqrt(dSq);
-                    float push = minDist / d;
-                    x = ob.x + dx * push;
-                    z = ob.z + dz * push;
+                }
+
+                if (z > maxZ) z = maxZ;
+                if (z < minZ) z = minZ;
+                float rSq = x * x + z * z;
+                if (rSq > maxRSq)
+                {
+                    float r = Mathf.Sqrt(rSq);
+                    float inv = maxR / r;
+                    x *= inv;
+                    z *= inv;
                 }
             }
 
-            // 4. Final river & outer boundary safety re-clamp after pillar push-out
-            if (z > maxZ) z = maxZ;
-            if (z < minZ) z = minZ;
-            rSq = x * x + z * z;
-            if (rSq > maxR * maxR)
+            return new Vector3(x, pos.y, z);
+        }
+
+        /// <summary>
+        /// Smooth tangent-sliding move solver: projects movement delta along collided obstacle/wall tangents
+        /// so the player glides smoothly around pillars and boundaries without micro-jitter.
+        /// </summary>
+        public static Vector3 SlideMove(Vector3 currentPos, Vector3 delta, float agentRadius = 0.45f)
+        {
+            Vector3 flatDelta = new Vector3(delta.x, 0f, delta.z);
+            float dist = flatDelta.magnitude;
+            if (dist < 0.00001f)
+                return ClampAndSlide(currentPos, agentRadius);
+
+            int steps = Mathf.Clamp(Mathf.CeilToInt(dist / 0.22f), 1, 6);
+            Vector3 stepDelta = flatDelta / steps;
+            Vector3 cur = currentPos;
+            float pad = Mathf.Max(0.1f, agentRadius);
+
+            for (int s = 0; s < steps; s++)
             {
-                float r = Mathf.Sqrt(rSq);
-                float inv = maxR / r;
-                x *= inv;
-                z *= inv;
+                Vector3 candidate = cur + stepDelta;
+                Vector3 resolved = ClampAndSlide(candidate, pad);
+
+                // If candidate got pushed back significantly, damp jitter along normal and keep tangential slide
+                Vector3 moved = resolved - cur;
+                moved.y = 0f;
+                if (moved.sqrMagnitude < 0.000004f)
+                {
+                    cur = resolved;
+                    break;
+                }
+                cur = resolved;
             }
 
-            return new Vector3(x, pos.y, z);
+            cur.y = currentPos.y;
+            return cur;
         }
 
         public static bool IsInsideBlockedZone(Vector3 pos, float agentRadius = 0.35f)

@@ -11,6 +11,7 @@ namespace KhiVanChiTu.Remake
         private static readonly string[] IdleStates = { "Idle" };
 
         private Animator _animator;
+        private bool _pendingImmediatePlay;
 
         public string CurrentIdleState => IdleStates[0];
 
@@ -25,10 +26,25 @@ namespace KhiVanChiTu.Remake
             PickAndPlayNext(immediate: true);
         }
 
+        private void Update()
+        {
+            if (!_pendingImmediatePlay) return;
+            if (_animator == null) CacheAnimator();
+            if (_animator == null || _animator.runtimeAnimatorController == null || !_animator.isActiveAndEnabled || !_animator.isInitialized)
+                return;
+            _pendingImmediatePlay = false;
+            PickAndPlayNext(immediate: true);
+        }
+
         public void PickAndPlayNext(bool immediate)
         {
             if (_animator == null) CacheAnimator();
             if (_animator == null || _animator.runtimeAnimatorController == null) return;
+            if (!_animator.isActiveAndEnabled || !_animator.isInitialized)
+            {
+                _pendingImmediatePlay = true;
+                return;
+            }
 
             int hash = Animator.StringToHash(IdleStates[0]);
             if (_animator.HasState(0, hash))

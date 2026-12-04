@@ -208,8 +208,8 @@ namespace KhiVanChiTu.Remake
         {
             if (_toastStack != null)
             {
-                // Keep modal headers 100% unobstructed when a Drawer is open (drawer actions render in Zone 3)
-                _toastStack.style.display = _suppressAmbientToasts ? DisplayStyle.None : DisplayStyle.Flex;
+                // Always keep GrandTop notifications visible ABOVE open modals (BootOverlay sortingOrder 100 > HUD sortingOrder 20).
+                _toastStack.style.display = DisplayStyle.Flex;
             }
             if (_combatTickerStack == null) return;
             bool hide = _suppressAmbientToasts || _isMiniModeActive;
@@ -267,6 +267,8 @@ namespace KhiVanChiTu.Remake
                     return new RemakeNotifyMeta("toast-azure", "KỸ NĂNG", "HUD/nav_skills", "SkillThunder", false, RemakeNotifyZone.DrawerInline);
                 case RemakeNotifyCategory.ImmortalGate:
                     return new RemakeNotifyMeta("toast-azure", "TIÊN MÔN", "HUD/nav_immortal_gate", "", false, RemakeNotifyZone.DrawerInline);
+                case RemakeNotifyCategory.TreasureShop:
+                    return new RemakeNotifyMeta("toast-gold", "TÀNG BẢO CÁC", "HUD/nav_immortal_gate", "FortuneCoin", false, RemakeNotifyZone.DrawerInline);
                 case RemakeNotifyCategory.Social:
                     return new RemakeNotifyMeta("toast-azure", "ĐẠO HỮU", "HUD/nav_friends", "", false, RemakeNotifyZone.DrawerInline);
                 case RemakeNotifyCategory.Alchemy:
@@ -408,6 +410,8 @@ namespace KhiVanChiTu.Remake
         private void ShowInGrandTop(RemakeNotifyMeta meta, string message, RemakeNotifyCategory category, bool isError)
         {
             if (_toastStack == null || _bannerSlots.Count == 0) return;
+            _toastStack.style.display = DisplayStyle.Flex;
+            _toastStack.BringToFront();
 
             BannerSlot target = null;
             float lowestRem = float.MaxValue;

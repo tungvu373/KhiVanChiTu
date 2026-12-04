@@ -43,7 +43,11 @@ namespace KhiVanChiTu.Remake
         CharacterDetail = 11,
         ImmortalGate = 12,
         LegacyEvent = 13,
-        Inventory = 14
+        Inventory = 14,
+        TreasureShop = 15,
+        DemonTower = 16,
+        SecretRealm = 17,
+        PvpArena = 18
     }
 
     [Serializable]
@@ -153,6 +157,8 @@ namespace KhiVanChiTu.Remake
         public bool canDismantle;
         public bool isLocked;
         public double dismantleYieldLt;
+        public int dismantleYieldFairyDust;
+        public int dismantleYieldOre;
         public string equipUid;       // non-empty if equipment item
         public int intArg;            // sword level, herb tier, pill realmTarget, etc.
         public int intArg2;           // pill quality

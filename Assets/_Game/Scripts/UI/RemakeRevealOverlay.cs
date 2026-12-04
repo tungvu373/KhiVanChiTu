@@ -159,7 +159,7 @@ namespace KhiVanChiTu.Remake
             CodexArtLoader.ApplyIconOrPlaceholder(_itemIcon, "Stages/panel_boss_clear_choice", "[Vực Kế]", "RouteMilestones");
             _primaryLine.text = "Bạn có thể ở lại Ải Boss để săn phôi kiếm hoặc tiến sang Vực mới.";
             _secondaryLine.text = payload.canAdvanceNow ? $"Vực kế tiếp: {payload.nextActTitle} — {payload.nextStageCode}" : payload.missingRequirementText;
-            _secondaryLine.style.color = payload.canAdvanceNow ? new Color(0.11f, 0.48f, 0.36f) : new Color(0.76f, 0.30f, 0.16f);
+            _secondaryLine.style.color = payload.canAdvanceNow ? new Color(0.46f, 0.88f, 0.66f) : new Color(0.98f, 0.56f, 0.44f);
             _quantityLine.style.display = DisplayStyle.None;
             _costLine.style.display = DisplayStyle.None;
             _byproductLine.style.display = DisplayStyle.None;
@@ -215,7 +215,7 @@ namespace KhiVanChiTu.Remake
             CodexArtLoader.ApplyIconOrPlaceholder(_itemIcon, "Stages/secret_ore_deep_card", "[Khoáng Động]", "Ore");
             _primaryLine.text = "Mang quặng ra ngay để nhận trọn thưởng cơ bản an toàn.";
             _secondaryLine.text = "Đào sâu kích hoạt Đợt 3 Tinh Anh để nhận thêm Quặng & Đá Tẩy Luyện!";
-            _secondaryLine.style.color = new Color(0.76f, 0.44f, 0.04f);
+            _secondaryLine.style.color = new Color(0.96f, 0.78f, 0.38f);
             _quantityLine.style.display = DisplayStyle.None;
             _costLine.style.display = DisplayStyle.None;
             _byproductLine.style.display = DisplayStyle.None;
@@ -382,7 +382,7 @@ namespace KhiVanChiTu.Remake
                 RemakeAudioService.Instance?.PlayMergeResult(rec.isSuccess);
 
             _headerLabel.text = (string.IsNullOrEmpty(rec.headerTitle) ? "Kết Quả" : rec.headerTitle) + suffix;
-            _headerLabel.style.color = rec.isSuccess ? new Color(0.08f, 0.36f, 0.27f) : new Color(0.56f, 0.27f, 0.14f);
+            _headerLabel.style.color = rec.isSuccess ? new Color(0.96f, 0.84f, 0.50f) : new Color(0.98f, 0.54f, 0.42f);
 
             _firstOwnedBadge.style.display = rec.isFirstOwned ? DisplayStyle.Flex : DisplayStyle.None;
             _firstOwnedText.text = "★ LẦN ĐẦU SỞ HỮU";
@@ -399,8 +399,8 @@ namespace KhiVanChiTu.Remake
             {
                 _qualityPill.text = rec.qualityBadge;
                 _qualityPill.style.display = DisplayStyle.Flex;
-                _qualityPill.style.backgroundColor = rec.isSuccess ? new Color(0.86f, 0.95f, 0.90f) : new Color(0.95f, 0.89f, 0.83f);
-                _qualityPill.style.color = rec.isSuccess ? new Color(0.09f, 0.44f, 0.32f) : new Color(0.56f, 0.28f, 0.14f);
+                _qualityPill.style.backgroundColor = rec.isSuccess ? new Color(0.14f, 0.29f, 0.21f) : new Color(0.32f, 0.14f, 0.12f);
+                _qualityPill.style.color = rec.isSuccess ? new Color(0.58f, 0.94f, 0.72f) : new Color(0.98f, 0.66f, 0.54f);
             }
             else _qualityPill.style.display = DisplayStyle.None;
 
@@ -418,7 +418,7 @@ namespace KhiVanChiTu.Remake
                 {
                     var dl = new Label("• " + rec.detailLines[i])
                     {
-                        style = { fontSize = 11.5f, color = new Color(0.14f, 0.36f, 0.28f), whiteSpace = WhiteSpace.Normal, marginTop = 2 }
+                        style = { fontSize = 11.5f, color = new Color(0.88f, 0.82f, 0.72f), whiteSpace = WhiteSpace.Normal, marginTop = 2 }
                     };
                     _detailList.Add(dl);
                 }
@@ -440,7 +440,7 @@ namespace KhiVanChiTu.Remake
                         style =
                         {
                             flexDirection = FlexDirection.Row, alignItems = Align.Center,
-                            backgroundColor = new Color(0.99f, 0.96f, 0.88f),
+                            backgroundColor = new Color(0.16f, 0.11f, 0.09f),
                             borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8,
                             borderTopWidth = 1, borderBottomWidth = 1, borderLeftWidth = 1, borderRightWidth = 1,
                             borderTopColor = new Color(0.84f, 0.65f, 0.22f), borderBottomColor = new Color(0.84f, 0.65f, 0.22f),
@@ -452,8 +452,8 @@ namespace KhiVanChiTu.Remake
                     CodexArtLoader.ApplyIconOrPlaceholder(mIcon, m.codexIconKey, "[Mốc]", m.reusedIconKey);
                     row.Add(mIcon);
                     var col = new VisualElement { style = { flexGrow = 1 } };
-                    col.Add(new Label(m.title) { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.58f, 0.34f, 0.04f), whiteSpace = WhiteSpace.Normal } });
-                    col.Add(new Label(m.detail) { style = { fontSize = 11, color = new Color(0.24f, 0.34f, 0.30f), whiteSpace = WhiteSpace.Normal } });
+                    col.Add(new Label(m.title) { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.80f, 0.38f), whiteSpace = WhiteSpace.Normal } });
+                    col.Add(new Label(m.detail) { style = { fontSize = 11, color = new Color(0.86f, 0.80f, 0.70f), whiteSpace = WhiteSpace.Normal } });
                     row.Add(col);
                     _milestoneList.Add(row);
                 }
@@ -526,28 +526,26 @@ namespace KhiVanChiTu.Remake
 
         private void ApplyCardFrame(bool isSuccess)
         {
-            string relPath = isSuccess ? "CodexDrop/HUD/panel_reveal_success_9slice" : "CodexDrop/HUD/panel_reveal_fail_9slice";
-            Sprite frameSprite = Resources.Load<Sprite>(relPath);
-            Texture2D frameTex = frameSprite == null
-                ? CodexArtLoader.LoadCodexTexture(isSuccess ? "HUD/panel_reveal_success_9slice" : "HUD/panel_reveal_fail_9slice")
-                : null;
-
-            if (frameSprite != null || frameTex != null)
+            Sprite gpPanel = Resources.Load<Sprite>("GuiParts/gp_panel_dark");
+            Color border = isSuccess ? new Color(0.86f, 0.68f, 0.30f) : new Color(0.76f, 0.34f, 0.24f);
+            if (gpPanel != null)
             {
-                _card.style.backgroundImage = frameSprite != null ? new StyleBackground(frameSprite) : new StyleBackground(frameTex);
-                _card.style.unitySliceScale = 0.28f;
-                _card.style.backgroundColor = Color.clear;
-                _card.style.borderTopWidth = 0f;
-                _card.style.borderBottomWidth = 0f;
-                _card.style.borderLeftWidth = 0f;
-                _card.style.borderRightWidth = 0f;
+                _card.style.backgroundImage = new StyleBackground(gpPanel);
+                _card.style.unitySliceScale = 0.40f;
+                _card.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.98f);
+                _card.style.borderTopWidth = 2f;
+                _card.style.borderBottomWidth = 2f;
+                _card.style.borderLeftWidth = 2f;
+                _card.style.borderRightWidth = 2f;
+                _card.style.borderTopColor = border;
+                _card.style.borderBottomColor = border;
+                _card.style.borderLeftColor = border;
+                _card.style.borderRightColor = border;
             }
             else
             {
-                Color bg = isSuccess ? new Color(0.97f, 0.95f, 0.91f, 0.99f) : new Color(0.96f, 0.94f, 0.90f, 0.99f);
-                Color border = isSuccess ? new Color(0.18f, 0.55f, 0.45f) : new Color(0.66f, 0.42f, 0.27f);
                 _card.style.backgroundImage = StyleKeyword.None;
-                _card.style.backgroundColor = bg;
+                _card.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.98f);
                 _card.style.borderTopWidth = 2.5f;
                 _card.style.borderBottomWidth = 2.5f;
                 _card.style.borderLeftWidth = 2.5f;
@@ -557,6 +555,8 @@ namespace KhiVanChiTu.Remake
                 _card.style.borderLeftColor = border;
                 _card.style.borderRightColor = border;
             }
+            if (_headerLabel != null)
+                _headerLabel.style.color = isSuccess ? new Color(0.96f, 0.84f, 0.50f) : new Color(0.98f, 0.56f, 0.44f);
         }
 
         private static void SetOptionalLabel(Label lbl, string value)
@@ -587,31 +587,31 @@ namespace KhiVanChiTu.Remake
             _scrim.RegisterCallback<PointerUpEvent>(e => e.StopPropagation());
             _scrim.RegisterCallback<ClickEvent>(e => e.StopPropagation());
 
-            // 1. Wait Ritual Box (0.8-1.3s)
+            // 1. Wait Ritual Box (Dark-Bronze GUI_Parts)
             _waitBox = new VisualElement
             {
                 name = "remake-reveal-wait-box",
                 style =
                 {
                     width = Length.Percent(92), maxWidth = 360,
-                    backgroundColor = new Color(0.97f, 0.95f, 0.90f, 0.98f),
-                    borderTopLeftRadius = 18, borderTopRightRadius = 18, borderBottomLeftRadius = 18, borderBottomRightRadius = 18,
+                    backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.98f),
+                    borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8,
                     borderTopWidth = 2, borderBottomWidth = 2, borderLeftWidth = 2, borderRightWidth = 2,
-                    borderTopColor = new Color(0.24f, 0.62f, 0.52f), borderBottomColor = new Color(0.24f, 0.62f, 0.52f),
-                    borderLeftColor = new Color(0.24f, 0.62f, 0.52f), borderRightColor = new Color(0.24f, 0.62f, 0.52f),
+                    borderTopColor = new Color(0.84f, 0.66f, 0.32f), borderBottomColor = new Color(0.84f, 0.66f, 0.32f),
+                    borderLeftColor = new Color(0.84f, 0.66f, 0.32f), borderRightColor = new Color(0.84f, 0.66f, 0.32f),
                     paddingTop = 24, paddingBottom = 24, paddingLeft = 24, paddingRight = 24,
                     alignItems = Align.Center, display = DisplayStyle.None
                 }
             };
             _waitTitle = new Label("Đang luyện kiếm…")
             {
-                style = { fontSize = 18, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.08f, 0.36f, 0.27f), marginBottom = 10 }
+                style = { fontSize = 18, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.84f, 0.50f), marginBottom = 10 }
             };
             _waitBox.Add(_waitTitle);
 
             var waitStage = new VisualElement { style = { width = 96, height = 96, alignItems = Align.Center, justifyContent = Justify.Center, marginBottom = 10 } };
-            _waitRibbonA = new VisualElement { pickingMode = PickingMode.Ignore, style = { position = Position.Absolute, width = 10, height = 56, borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, backgroundColor = new Color(0.45f, 0.88f, 0.78f, 0.55f) } };
-            _waitRibbonB = new VisualElement { pickingMode = PickingMode.Ignore, style = { position = Position.Absolute, width = 10, height = 56, borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, backgroundColor = new Color(0.76f, 0.88f, 0.96f, 0.55f) } };
+            _waitRibbonA = new VisualElement { pickingMode = PickingMode.Ignore, style = { position = Position.Absolute, width = 10, height = 56, borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, backgroundColor = new Color(0.92f, 0.68f, 0.24f, 0.55f) } };
+            _waitRibbonB = new VisualElement { pickingMode = PickingMode.Ignore, style = { position = Position.Absolute, width = 10, height = 56, borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, backgroundColor = new Color(0.84f, 0.32f, 0.24f, 0.55f) } };
             _waitIcon = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 76, height = 76 } };
             waitStage.Add(_waitRibbonA);
             waitStage.Add(_waitRibbonB);
@@ -620,37 +620,40 @@ namespace KhiVanChiTu.Remake
 
             _waitPhaseLabel = new Label("Phôi kiếm đang hội tụ về chuôi kiếm...")
             {
-                style = { fontSize = 12, color = new Color(0.22f, 0.36f, 0.32f), marginBottom = 8, unityTextAlign = TextAnchor.MiddleCenter }
+                style = { fontSize = 12, color = new Color(0.86f, 0.78f, 0.66f), marginBottom = 8, unityTextAlign = TextAnchor.MiddleCenter }
             };
             _waitBox.Add(_waitPhaseLabel);
 
             var waitTrack = new VisualElement
             {
-                style = { width = Length.Percent(100), height = 10, backgroundColor = new Color(0.86f, 0.90f, 0.87f), borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, overflow = Overflow.Hidden }
+                style = { width = Length.Percent(100), height = 10, backgroundColor = new Color(0.08f, 0.05f, 0.05f), borderTopLeftRadius = 4, borderTopRightRadius = 4, borderBottomLeftRadius = 4, borderBottomRightRadius = 4, overflow = Overflow.Hidden }
             };
-            _waitFill = new VisualElement { style = { width = Length.Percent(0), height = Length.Percent(100), backgroundColor = new Color(0.18f, 0.66f, 0.52f) } };
+            _waitFill = new VisualElement { style = { width = Length.Percent(0), height = Length.Percent(100), backgroundColor = new Color(0.86f, 0.62f, 0.20f) } };
             waitTrack.Add(_waitFill);
             _waitBox.Add(waitTrack);
             _scrim.Add(_waitBox);
 
-            // 2. Main Reveal Card (generous safe inner padding so header, pity bar & buttons stay 100% inside ornate 9-slice border!)
+            // 2. Main Reveal Card (Dark-Bronze GUI_Parts panel)
             _card = new VisualElement
             {
                 name = "remake-reveal-card",
                 style =
                 {
                     width = Length.Percent(94), maxWidth = 436,
-                    backgroundColor = new Color(0.97f, 0.95f, 0.91f, 0.99f),
-                    borderTopLeftRadius = 18, borderTopRightRadius = 18, borderBottomLeftRadius = 18, borderBottomRightRadius = 18,
-                    borderTopWidth = 0f, borderBottomWidth = 0f, borderLeftWidth = 0f, borderRightWidth = 0f,
-                    paddingTop = 44, paddingBottom = 42, paddingLeft = 40, paddingRight = 40,
+                    backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.99f),
+                    borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8,
+                    borderTopWidth = 2f, borderBottomWidth = 2f, borderLeftWidth = 2f, borderRightWidth = 2f,
+                    borderTopColor = new Color(0.82f, 0.64f, 0.34f), borderBottomColor = new Color(0.82f, 0.64f, 0.34f),
+                    borderLeftColor = new Color(0.82f, 0.64f, 0.34f), borderRightColor = new Color(0.82f, 0.64f, 0.34f),
+                    paddingTop = 28, paddingBottom = 26, paddingLeft = 28, paddingRight = 28,
                     alignItems = Align.Center, display = DisplayStyle.None
                 }
             };
+            _card.AddToClassList("panel-light");
 
             _headerLabel = new Label("Kết Quả")
             {
-                style = { fontSize = 20, unityFontStyleAndWeight = FontStyle.Bold, unityTextAlign = TextAnchor.MiddleCenter, marginBottom = 4 }
+                style = { fontSize = 20, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.84f, 0.50f), unityTextAlign = TextAnchor.MiddleCenter, marginBottom = 4 }
             };
             _headerLabel.AddToClassList("font-title");
             _card.Add(_headerLabel);
@@ -659,12 +662,12 @@ namespace KhiVanChiTu.Remake
             {
                 style =
                 {
-                    backgroundColor = new Color(0.97f, 0.89f, 0.66f),
-                    borderTopLeftRadius = 12, borderTopRightRadius = 12, borderBottomLeftRadius = 12, borderBottomRightRadius = 12,
+                    backgroundColor = new Color(0.56f, 0.24f, 0.12f),
+                    borderTopLeftRadius = 6, borderTopRightRadius = 6, borderBottomLeftRadius = 6, borderBottomRightRadius = 6,
                     paddingTop = 3, paddingBottom = 3, paddingLeft = 12, paddingRight = 12, marginBottom = 6, display = DisplayStyle.None
                 }
             };
-            _firstOwnedText = new Label("★ LẦN ĐẦU SỞ HỮU") { style = { fontSize = 11, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.54f, 0.30f, 0.03f) } };
+            _firstOwnedText = new Label("★ LẦN ĐẦU SỞ HỮU") { style = { fontSize = 11, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(1.0f, 0.88f, 0.52f) } };
             _firstOwnedBadge.Add(_firstOwnedText);
             _card.Add(_firstOwnedBadge);
 
@@ -680,17 +683,17 @@ namespace KhiVanChiTu.Remake
             _card.Add(_artStage);
 
             var titleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.Center, flexWrap = Wrap.Wrap, marginBottom = 4 } };
-            _itemTitle = new Label("") { style = { fontSize = 16, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.10f, 0.20f, 0.17f), marginRight = 6 } };
-            _qualityPill = new Label("") { style = { fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, paddingTop = 2, paddingBottom = 2, paddingLeft = 8, paddingRight = 8, borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8 } };
+            _itemTitle = new Label("") { style = { fontSize = 16, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.97f, 0.92f, 0.82f), marginRight = 6 } };
+            _qualityPill = new Label("") { style = { fontSize = 10.5f, unityFontStyleAndWeight = FontStyle.Bold, paddingTop = 2, paddingBottom = 2, paddingLeft = 8, paddingRight = 8, borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5 } };
             titleRow.Add(_itemTitle);
             titleRow.Add(_qualityPill);
             _card.Add(titleRow);
 
-            _primaryLine = new Label("") { style = { fontSize = 13.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.09f, 0.44f, 0.32f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
-            _secondaryLine = new Label("") { style = { fontSize = 12.5f, color = new Color(0.18f, 0.30f, 0.26f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
-            _quantityLine = new Label("") { style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.62f, 0.38f, 0.05f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 3 } };
-            _costLine = new Label("") { style = { fontSize = 11.5f, color = new Color(0.36f, 0.42f, 0.39f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 3 } };
-            _byproductLine = new Label("") { style = { fontSize = 11.5f, color = new Color(0.56f, 0.28f, 0.14f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
+            _primaryLine = new Label("") { style = { fontSize = 13.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.46f, 0.88f, 0.66f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
+            _secondaryLine = new Label("") { style = { fontSize = 12.5f, color = new Color(0.90f, 0.84f, 0.74f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
+            _quantityLine = new Label("") { style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.78f, 0.36f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 3 } };
+            _costLine = new Label("") { style = { fontSize = 11.5f, color = new Color(0.75f, 0.68f, 0.58f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 3 } };
+            _byproductLine = new Label("") { style = { fontSize = 11.5f, color = new Color(0.98f, 0.66f, 0.44f), unityTextAlign = TextAnchor.MiddleCenter, whiteSpace = WhiteSpace.Normal, marginTop = 2 } };
             _card.Add(_primaryLine);
             _card.Add(_secondaryLine);
             _card.Add(_quantityLine);
@@ -701,9 +704,9 @@ namespace KhiVanChiTu.Remake
             _card.Add(_detailList);
 
             _pityBox = new VisualElement { style = { width = Length.Percent(100), marginTop = 8, display = DisplayStyle.None } };
-            _pityLabel = new Label("") { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.62f, 0.36f, 0.08f), marginBottom = 3 } };
-            var pityTrack = new VisualElement { style = { width = Length.Percent(100), height = 10, backgroundColor = new Color(0.88f, 0.84f, 0.78f), borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5, overflow = Overflow.Hidden } };
-            _pityFill = new VisualElement { style = { width = Length.Percent(0), height = Length.Percent(100), backgroundColor = new Color(0.84f, 0.56f, 0.16f) } };
+            _pityLabel = new Label("") { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.78f, 0.38f), marginBottom = 3 } };
+            var pityTrack = new VisualElement { style = { width = Length.Percent(100), height = 10, backgroundColor = new Color(0.08f, 0.05f, 0.05f), borderTopLeftRadius = 4, borderTopRightRadius = 4, borderBottomLeftRadius = 4, borderBottomRightRadius = 4, overflow = Overflow.Hidden } };
+            _pityFill = new VisualElement { style = { width = Length.Percent(0), height = Length.Percent(100), backgroundColor = new Color(0.88f, 0.60f, 0.18f) } };
             pityTrack.Add(_pityFill);
             _pityBox.Add(_pityLabel);
             _pityBox.Add(pityTrack);

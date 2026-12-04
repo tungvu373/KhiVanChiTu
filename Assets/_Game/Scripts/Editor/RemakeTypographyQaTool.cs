@@ -473,7 +473,7 @@ namespace KhiVanChiTu.Remake.Editor
 
                     // Capture key drawers including new 4-Tab Top 1-2-3 Podium Leaderboard & WorldChat!
                     RemakeOnlineService.Instance?.SyncAllOnlineData();
-                    string[] drawers = { "Leaderboard", "WorldChat", "Skills", "ImmortalGate", "Breakthrough", "Stages", "CharacterDetail", "SwordPath", "Alchemy", "Equipment", "Formation", "Diary" };
+                    string[] drawers = { "Leaderboard", "WorldChat", "Skills", "DemonTower", "Breakthrough", "Stages", "CharacterDetail", "SwordPath", "Alchemy", "Equipment", "Formation", "Diary" };
                     int idx = 6;
                     foreach (string dName in drawers)
                     {
@@ -636,6 +636,288 @@ namespace KhiVanChiTu.Remake.Editor
                 int c = ve.childCount;
                 for (int i = 0; i < c; i++)
                     AuditElementTree(ve[i], screenName, sb, ref issues);
+            }
+        }
+
+        [MenuItem("KhiVan/Remake/QA/Capture Polish Overhaul Screens (PlayMode)")]
+        public static void StartPolishCaptureInPlayMode()
+        {
+            if (!Application.isPlaying)
+            {
+                Debug.LogError("[PolishQA] Enter PlayMode first before running Capture Polish Overhaul Screens.");
+                return;
+            }
+            Directory.CreateDirectory(OutDir);
+            var runnerGo = new GameObject("__PolishQaRunner__");
+            UnityEngine.Object.DontDestroyOnLoad(runnerGo);
+            runnerGo.AddComponent<PolishQaRunner>();
+        }
+
+        private sealed class PolishQaRunner : MonoBehaviour
+        {
+            private object _gvGroup;
+            private PropertyInfo _gvSizeProp;
+            private EditorWindow _gvWindow;
+            private int _prevSizeIndex = -1;
+            private readonly System.Collections.Generic.List<int> _addedSizeIndices = new System.Collections.Generic.List<int>();
+
+            private void PushGameViewSize(int w, int h, string label)
+            {
+                try
+                {
+                    var asm = typeof(UnityEditor.Editor).Assembly;
+                    if (_gvWindow == null)
+                    {
+                        var type = asm.GetType("UnityEditor.GameViewSizes");
+                        var singleton = typeof(ScriptableSingleton<>).MakeGenericType(type);
+                        var sizes = singleton.GetProperty("instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null);
+                        var gt = type.GetProperty("currentGroupType", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(sizes);
+                        _gvGroup = type.GetMethod("GetGroup")?.Invoke(sizes, new[] { gt });
+                        _gvWindow = EditorWindow.GetWindow(asm.GetType("UnityEditor.GameView"));
+                        _gvSizeProp = _gvWindow?.GetType().GetProperty("selectedSizeIndex", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                        if (_gvSizeProp != null) _prevSizeIndex = (int)_gvSizeProp.GetValue(_gvWindow);
+                    }
+                    if (_gvGroup != null && _gvWindow != null && _gvSizeProp != null)
+                    {
+                        var gvSizeType = asm.GetType("UnityEditor.GameViewSize");
+                        var gvSizeKind = asm.GetType("UnityEditor.GameViewSizeType");
+                        var entry = Activator.CreateInstance(gvSizeType, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null,
+                            new object[] { Enum.ToObject(gvSizeKind, 1), w, h, label }, null);
+                        _gvGroup.GetType().GetMethod("AddCustomSize")?.Invoke(_gvGroup, new[] { entry });
+                        int count = (int)_gvGroup.GetType().GetMethod("GetTotalCount")?.Invoke(_gvGroup, null);
+                        _addedSizeIndices.Add(count - 1);
+                        _gvSizeProp.SetValue(_gvWindow, count - 1);
+                        _gvWindow.Repaint();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[PolishQA] Could not switch GameView size: " + ex.Message);
+                }
+            }
+
+            private void PopGameViewSizes()
+            {
+                try
+                {
+                    if (_gvWindow != null && _gvSizeProp != null && _prevSizeIndex >= 0)
+                    {
+                        _gvSizeProp.SetValue(_gvWindow, _prevSizeIndex);
+                        for (int i = _addedSizeIndices.Count - 1; i >= 0; i--)
+                            _gvGroup?.GetType().GetMethod("RemoveCustomSize")?.Invoke(_gvGroup, new object[] { _addedSizeIndices[i] });
+                        _addedSizeIndices.Clear();
+                        _gvWindow.Repaint();
+                    }
+                }
+                catch { }
+            }
+
+            private IEnumerator CaptureScreen(string fileName)
+            {
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(OutDir, fileName));
+                yield return null;
+                yield return null;
+            }
+
+            private static IEnumerator WaitF(int n)
+            {
+                for (int i = 0; i < n; i++) yield return null;
+            }
+
+            private static void InvokeVoid(object target, string method)
+            {
+                target?.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.Invoke(target, null);
+            }
+
+            private static void OpenDrawer(InGameHudController hud, string enumName)
+            {
+                var enumType = typeof(InGameHudController).GetNestedType("DrawerKind", BindingFlags.NonPublic);
+                var openMethod = typeof(InGameHudController).GetMethod("OpenDrawer", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (enumType == null || openMethod == null) return;
+                openMethod.Invoke(hud, new[] { Enum.Parse(enumType, enumName) });
+            }
+
+            private IEnumerator Start()
+            {
+                var report = new StringBuilder();
+                report.AppendLine("=== POLISH OVERHAUL MULTI-RES QA REPORT ===");
+
+                SaveService.SeedOrSelectTestAllAccount(false);
+                var save = SaveService.Current;
+                save.fairyDust = 240;
+                save.linhThach = 2_500_000;
+                save.coDuyen = 500;
+                save.daoPoints = 15;
+                save.tutorialCompleted = true;
+                save.completedFeatureTutorialsMask = 0xFFFFFF;
+                if (save.equipmentBag.Count == 0)
+                {
+                    save.equipmentBag.Add(new RemakeEquipmentItem
+                    {
+                        uid = "qa_eq_1",
+                        slot = RemakeEquipSlot.Robe,
+                        rarity = RemakeRarity.Dia,
+                        setId = RemakeEquipSet.ThanhVan,
+                        tier = 3,
+                        substats = new System.Collections.Generic.List<RemakeEquipSubstatEntry>
+                        {
+                            new RemakeEquipSubstatEntry { statType = RemakeEquipStatType.SwordDamagePct, value = 26f },
+                            new RemakeEquipSubstatEntry { statType = RemakeEquipStatType.CritChancePct, value = 9f }
+                        }
+                    });
+                }
+                GameplayEngine.Instance?.ReloadFromActiveProfile();
+
+                // DESKTOP 16:9 CAPTURE SET
+                PushGameViewSize(1600, 900, "PolishQA 16:9");
+                yield return WaitF(6);
+
+                RemakeOnlineService.Instance?.LogoutToLoginScreen();
+                SceneFlowController.Instance?.ReturnToMainMenu();
+                yield return WaitF(12);
+                yield return CaptureScreen("polish_01_mainmenu.png");
+
+                RemakeOnlineService.Instance?.PlayAsGuest(null);
+                SceneFlowController.Instance?.OpenCharacterSelect();
+                yield return WaitF(12);
+                yield return CaptureScreen("polish_02_charselect_dark.png");
+
+                save = SaveService.Current;
+                save.activeAct = 0;
+                save.activeStage = 1;
+                SceneFlowController.Instance?.EnterWorldAct1();
+                yield return WaitF(32);
+
+                // Seed mid-game QA state AFTER EnterWorldAct1 so Bay, Reforge, Tower, SecretRealm, SwordRiding all unlock cleanly!
+                save = SaveService.Current;
+                save.realmIndex = 5;
+                save.subStage = 3;
+                save.linhThach = 2_500_000;
+                save.coDuyen = 500;
+                save.fairyDust = 240;
+                save.daoPoints = 15;
+                save.swordRidingUnlocked = true;
+                save.swordRidingLevel = 15;
+                save.swordRidingActive = false;
+                save.tutorialCompleted = true;
+                save.completedFeatureTutorialsMask = 0xFFFFFF;
+                if (save.equipmentBag.Count == 0)
+                {
+                    save.equipmentBag.Add(new RemakeEquipmentItem
+                    {
+                        uid = "qa_eq_1",
+                        slot = RemakeEquipSlot.Robe,
+                        rarity = RemakeRarity.Dia,
+                        setId = RemakeEquipSet.ThanhVan,
+                        tier = 3,
+                        substats = new System.Collections.Generic.List<RemakeEquipSubstatEntry>
+                        {
+                            new RemakeEquipSubstatEntry { statType = RemakeEquipStatType.SwordDamagePct, value = 26f },
+                            new RemakeEquipSubstatEntry { statType = RemakeEquipStatType.CritChancePct, value = 9f }
+                        }
+                    });
+                }
+                GameplayEngine.Instance?.ReloadFromActiveProfile();
+                yield return WaitF(6);
+
+                var hud = FindAnyObjectByType<InGameHudController>();
+                if (hud != null)
+                {
+                    // Trigger Khinh Cong cooldown so circular frame + radial sweep + Bay (no square) + 1..4 hotkeys are all visible
+                    RemakePlayerActionController.Instance?.ForceSimulateManualInputForTest(Vector2.zero, slash: false, dash: true);
+                    yield return WaitF(4);
+                    InvokeVoid(hud, "RefreshAllHudImmediate");
+                    yield return WaitF(3);
+                    yield return CaptureScreen("polish_03_hud_desktop_16x9.png");
+
+                    // DaoVan Tree + click local node + check horizontal scroller
+                    OpenDrawer(hud, "DaoVan");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_04_daovan_tree.png");
+
+                    // Inventory repeated reopen/click test + Dismantle Preview modal
+                    OpenDrawer(hud, "Inventory");
+                    yield return WaitF(5);
+                    OpenDrawer(hud, "Inventory");
+                    yield return WaitF(5);
+                    yield return CaptureScreen("polish_05_inventory_dark_overflow_below.png");
+
+                    var hudDocField = typeof(InGameHudController).GetField("uiDocument", BindingFlags.Instance | BindingFlags.NonPublic);
+                    var hudDoc = hudDocField?.GetValue(hud) as UIDocument;
+                    var root = hudDoc != null ? hudDoc.rootVisualElement : null;
+                    void InvokeBtn(Button b)
+                    {
+                        if (b?.clickable == null) return;
+                        var m = typeof(Clickable).GetMethod("Invoke", BindingFlags.Instance | BindingFlags.NonPublic);
+                        if (m != null)
+                        {
+                            using (var evt = ClickEvent.GetPooled())
+                            {
+                                evt.target = b;
+                                m.Invoke(b.clickable, new object[] { evt });
+                            }
+                        }
+                    }
+                    var dismantleBtn = root?.Q<Button>("btn-inv-dismantle-mode");
+                    if (dismantleBtn != null)
+                    {
+                        InvokeBtn(dismantleBtn);
+                        yield return WaitF(5);
+                        yield return CaptureScreen("polish_06_dismantle_preview_panel.png");
+                    }
+
+                    // Equipment -> Reforge Sub-Panel
+                    OpenDrawer(hud, "EquipmentReforge");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_07_reforge_subpanel.png");
+
+                    // Treasure Shop Tab 1 & Tab 2
+                    OpenDrawer(hud, "TreasureShop");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_08_treasure_shop_lt.png");
+                    var tabCd = root?.Q<Button>("btn-shop-tab-cd");
+                    if (tabCd != null)
+                    {
+                        InvokeBtn(tabCd);
+                        yield return WaitF(5);
+                        yield return CaptureScreen("polish_09_treasure_shop_coduyen.png");
+                    }
+
+                    // Split Tien Mon panels + Settings
+                    OpenDrawer(hud, "DemonTower");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_10_demon_tower.png");
+
+                    OpenDrawer(hud, "SecretRealm");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_11_secret_realm.png");
+
+                    OpenDrawer(hud, "PvpArena");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_12_pvp_arena.png");
+
+                    OpenDrawer(hud, "Settings");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_13_settings_no_debug.png");
+
+                    // PORTRAIT 9:16 MOBILE CAPTURE SET (iPhone 430x932)
+                    PushGameViewSize(430, 932, "PolishQA 9:16 Portrait");
+                    yield return WaitF(8);
+                    OpenDrawer(hud, "SwordRiding");
+                    yield return WaitF(8);
+                    yield return CaptureScreen("polish_14_mobile_swordriding_center.png");
+
+                    InvokeVoid(hud, "CloseDrawer");
+                    yield return WaitF(6);
+                    yield return CaptureScreen("polish_15_mobile_hud_9x16.png");
+                }
+
+                PopGameViewSizes();
+                SaveService.SetProfileOverride(null);
+                File.WriteAllText(Path.Combine(OutDir, "polish_audit_report.txt"), report.ToString(), Encoding.UTF8);
+                Debug.Log("[PolishQA] COMPLETED ALL 15 CAPTURES -> " + OutDir);
+                Destroy(gameObject);
             }
         }
     }

@@ -543,6 +543,60 @@ namespace KhiVanChiTu.Remake
             return found;
         }
 
+        /// <summary>
+        /// Zero-GC threat density + repulsion direction across all active Bosses/Elites and GPU-instanced Horde units.
+        /// Used by RemakePlayerActionController's Smart Anti-Corner Auto-Orbit Kiting AI.
+        /// </summary>
+        public bool AnalyzeNearbyThreats(
+            Vector3 origin,
+            float dangerRadius,
+            out Vector3 repulsionDir,
+            out int nearbyCount,
+            out float nearestDist,
+            out Vector3 nearestPos)
+        {
+            Vector3 repSum = Vector3.zero;
+            nearbyCount = 0;
+            float nearestDistSq = float.MaxValue;
+            nearestPos = Vector3.zero;
+            float dangerSq = dangerRadius * dangerRadius;
+
+            for (int i = 0; i < _activeMonsters.Count; i++)
+            {
+                var m = _activeMonsters[i];
+                if (m == null || !m.IsAlive) continue;
+                Vector3 pos = m.transform.position;
+                Vector3 diff = origin - pos;
+                diff.y = 0f;
+                float d2 = diff.sqrMagnitude;
+                if (d2 < nearestDistSq)
+                {
+                    nearestDistSq = d2;
+                    nearestPos = pos;
+                }
+                if (d2 <= dangerSq)
+                {
+                    nearbyCount++;
+                    float d = Mathf.Sqrt(Mathf.Max(0.0001f, d2));
+                    float w = (m.Definition != null && m.Definition.isBoss ? 2.6f : 1.5f) / (d + 0.65f);
+                    repSum += (diff / d) * w;
+                }
+            }
+
+            if (_hordeManager != null)
+                _hordeManager.AccumulateThreatField(origin, dangerRadius, ref repSum, ref nearbyCount, ref nearestDistSq, ref nearestPos);
+
+            repSum.y = 0f;
+            repulsionDir = repSum.sqrMagnitude > 0.0004f ? repSum.normalized : Vector3.zero;
+            if (nearestDistSq < float.MaxValue * 0.5f)
+            {
+                nearestDist = Mathf.Sqrt(nearestDistSq);
+                return true;
+            }
+            nearestDist = float.MaxValue;
+            return false;
+        }
+
         public RemakeMonsterActor AcquireTarget(int swordIndex)
         {
             if (_activeMonsters.Count == 0) return null;
@@ -926,6 +980,7 @@ namespace KhiVanChiTu.Remake
                 cloudCushion?.SetDissolveProgress(0f);
                 SetPlayerVisualVisible(true);
                 if (playerTransform != null) playerTransform.localScale = _playerBaseScale;
+                _playerActionCtrl?.EnsureHandSwordScaleSynced();
                 RemakeVfxPool.Instance?.SpawnDeathDissolve(PlayerWorldPosition + Vector3.up * 0.45f);
                 _currentWaveIndex = 0;
                 _spawnCooldown = 0.45f;
