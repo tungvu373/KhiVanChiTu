@@ -94,12 +94,15 @@ namespace KhiVanChiTu.Remake.Tests
             save.activeAct = 0;
             save.activeDifficulty = 0;
             save.highestUnlockedLinearStage = 9;
+            save.inventoryUnlockedSlots = 40;
+            save.tutorialGuaranteedSwordDropped = false;
             SaveService.Save(save);
 
             var engine = ReopenEngine();
             int kills = save.totalKills;
             int swords = save.swordInventoryLevels.Count;
-            int gear = save.equipmentBag.Count;
+            int dustBefore = save.fairyDust;
+            double ltBefore = save.linhThach;
             engine.BeginAoEDamageBatch();
             engine.OnMonsterKilled(null, true);
             engine.EndAoEDamageBatch();
@@ -107,7 +110,8 @@ namespace KhiVanChiTu.Remake.Tests
             var after = SaveService.Load();
             Assert.That(after.totalKills, Is.EqualTo(kills + 1));
             Assert.That(after.swordInventoryLevels.Count, Is.EqualTo(swords + 1));
-            Assert.That(after.equipmentBag.Count, Is.EqualTo(gear + 1));
+            Assert.Greater(after.fairyDust, dustBefore);
+            Assert.Greater(after.linhThach, ltBefore);
             Assert.That(after.bossAct1Cleared, Is.True);
             Assert.That(after.highestUnlockedLinearStage, Is.EqualTo(10));
         }

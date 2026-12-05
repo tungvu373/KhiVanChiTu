@@ -614,7 +614,7 @@ namespace KhiVanChiTu.Remake
                 text = "Tháo Kiếm Chọn"
             };
             unequipSwBtn.AddToClassList("btn-compact");
-            unequipSwBtn.EnableInClassList("btn-unaffordable", save.equippedSwordLevels.Count == 0);
+            unequipSwBtn.EnableInClassList("btn-unaffordable", save.equippedSwordLevels.Count <= 1);
             unequipSwBtn.style.fontSize = 11f;
             unequipSwBtn.style.paddingLeft = 8;
             unequipSwBtn.style.paddingRight = 8;
@@ -1712,7 +1712,9 @@ namespace KhiVanChiTu.Remake
             hero.style.alignItems = Align.Stretch;
 
             var hdr = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 6 } };
-            hdr.Add(HeadingLabel($"Tướng Tinh 6 Ô ({save.equipmentBag.Count}/40 món)", 16.5f));
+            int invUsed = engine.GetUsedInventorySlots();
+            int invMax = engine.GetMaxInventorySlots();
+            hdr.Add(HeadingLabel($"Tướng Tinh 6 Ô ({save.equipmentBag.Count} món · Kho {invUsed}/{invMax})", 16.5f));
             var autoBtn = new Button(() =>
             {
                 if (!unlocked)
@@ -2125,7 +2127,7 @@ namespace KhiVanChiTu.Remake
             // EQUIPMENT BAG AS COMPACT MULTI-COLUMN GRID
             var bagCard = new VisualElement();
             bagCard.AddToClassList("card-light");
-            var bagTitle = HeadingLabel($"Kho Đồ Trang Bị ({save.equipmentBag.Count}/40) — Chạm ô lưới để So Sánh", 16f);
+            var bagTitle = HeadingLabel($"Kho Đồ Trang Bị ({save.equipmentBag.Count} món · Tổng Kho {invUsed}/{invMax}) — Chạm ô lưới để So Sánh", 16f);
             bagTitle.style.marginBottom = 6;
             bagCard.Add(bagTitle);
 
@@ -4633,9 +4635,10 @@ namespace KhiVanChiTu.Remake
             autoClimbBtn.style.marginRight = 6; autoClimbBtn.style.marginBottom = 4;
             tBtns.Add(autoClimbBtn);
 
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            bool canClaimSalary = towerOpen && save.demonTowerHighestFloor > 0 && save.lastTowerSalaryDayUtc != todayKey;
-            var salBtn = new Button(() => { engine.TryClaimTowerDailySalary(); Refresh(); }) { text = save.lastTowerSalaryDayUtc == todayKey ? "Đã Nhận Bổng Lộc" : "Nhận Bổng Lộc Ngày" };
+            long todayKey = GameplayEngine.GetAuthoritativeDayKey();
+            bool claimedToday = save.lastTowerSalaryDayUtc >= todayKey;
+            bool canClaimSalary = towerOpen && save.demonTowerHighestFloor > 0 && !claimedToday;
+            var salBtn = new Button(() => { engine.TryClaimTowerDailySalary(); Refresh(); }) { text = claimedToday ? "Đã Nhận Bổng Lộc" : "Nhận Bổng Lộc Ngày" };
             salBtn.AddToClassList("btn-secondary");
             salBtn.EnableInClassList("btn-unaffordable", !canClaimSalary);
             salBtn.style.marginRight = 6; salBtn.style.marginBottom = 4;
@@ -4953,7 +4956,7 @@ namespace KhiVanChiTu.Remake
                 var items = new (string title, string codex, string reused, int cost, int idx, int frameId)[]
                 {
                     ("+2 Phù Rèn Kiếm (+10%)", "Equipment/mat_forge_talisman", "RouteMerge", 120, 0, -1),
-                    ("+3 Đá Tẩy Luyện Trang Bị", "Equipment/mat_reforge_stone", "Ore", 140, 1, -1),
+                    ("+15 Bột Tiên Tẩy Luyện", "Equipment/mat_fairy_dust", "Ore", 140, 1, -1),
                     ("+1 Tĩnh Tâm Hương (Trấn Tâm)", "Equipment/mat_calm_incense", "RouteAlchemy", 180, 2, -1),
                     ("Khung Avatar: Kiếm Thánh", "HUD/frame_sword_saint", "RouteAchievements", 350, 3, 1),
                     ("Khung Avatar: Thiên Đạo Chí Tôn", "HUD/frame_heavenly_dao", "RouteAchievements", 600, 4, 2)

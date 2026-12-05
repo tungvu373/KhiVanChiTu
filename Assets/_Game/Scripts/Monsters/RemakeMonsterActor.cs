@@ -162,6 +162,11 @@ namespace KhiVanChiTu.Remake
                 SetMovingParam(false);
                 return;
             }
+            if (RemakeArenaController.Instance != null && RemakeArenaController.Instance.IsCombatPausedByPacing)
+            {
+                SetMovingParam(false);
+                return;
+            }
             if (Definition != null && Definition.isBoss && engine != null && engine.IsBossStunned)
             {
                 CancelActiveBossHazard();
@@ -645,11 +650,16 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private readonly System.Collections.Generic.List<Material> _ownedRuntimeMaterials = new System.Collections.Generic.List<Material>();
+
         private void OnDestroy()
         {
             if (_bossShieldMat != null) Destroy(_bossShieldMat);
             if (_bossShieldTex != null) Destroy(_bossShieldTex);
             if (_telegraphMeshTr != null) Destroy(_telegraphMeshTr.gameObject);
+            for (int i = 0; i < _ownedRuntimeMaterials.Count; i++)
+                if (_ownedRuntimeMaterials[i] != null) Destroy(_ownedRuntimeMaterials[i]);
+            _ownedRuntimeMaterials.Clear();
         }
 
         public void DespawnImmediate()
@@ -669,7 +679,7 @@ namespace KhiVanChiTu.Remake
             if (_shadowDisc != null) _shadowDisc.SetActive(useFakeBlobShadow);
         }
 
-        public void ApplyDamage(double amount, bool isCrit, Vector3 knockDir)
+        public void ApplyDamage(double amount, bool isCrit, Vector3 knockDir, bool fromActiveSkill = false)
         {
             if (!IsAlive) return;
             var engine = GameplayEngine.Instance;
@@ -687,7 +697,7 @@ namespace KhiVanChiTu.Remake
                 if (engine.BossBrokenRemaining > 0f)
                     mitigated *= 1.35;
                 else if (engine.BossShieldActive)
-                    engine.ApplyBossShieldDamage(mitigated, false);
+                    engine.ApplyBossShieldDamage(mitigated, fromActiveSkill);
             }
             CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, mitigated));
             _flashTimer = 0.09f;
@@ -735,7 +745,13 @@ namespace KhiVanChiTu.Remake
             RemakeVfxPool.Instance?.SpawnDeathDissolve(transform.position + Vector3.up * 0.8f, wasBoss);
             if (Definition != null)
                 RemakeAudioService.Instance?.PlayMonsterDeath(Definition.ResolveAudioFamily());
-            if (wasBoss) RemakeVfxPool.Instance?.TriggerBossHitStop(0.045f);
+            if (wasBoss) RemakeVfxPool.Instance?.TriggerBossHitStop(0.08f);
+            // Increment HerbGarden bloom count BEFORE OnMonsterKilled settles Secret Realm rewards!
+            if (IsHerbGuardInvader)
+            {
+                IsHerbGuardInvader = false;
+                GameplayEngine.Instance?.NotifyHerbGuardInvaderDefeated();
+            }
             GameplayEngine.Instance?.OnMonsterKilled(Definition, wasBoss, transform.position);
         }
 
@@ -799,6 +815,7 @@ namespace KhiVanChiTu.Remake
             _shadowDisc.transform.localPosition = new Vector3(0f, -_definitionHover + 0.02f, 0f);
             _shadowDisc.transform.localScale = new Vector3(1.1f, 0.01f, 1.1f);
             var shadowMat = new Material(unlit) { color = new Color(0.06f, 0.14f, 0.08f, 0.28f) };
+            _ownedRuntimeMaterials.Add(shadowMat);
             if (shadowMat.HasProperty("_BaseColor")) shadowMat.SetColor("_BaseColor", new Color(0.06f, 0.14f, 0.08f, 0.28f));
             if (shadowMat.HasProperty("_Surface"))
             {
@@ -824,10 +841,12 @@ namespace KhiVanChiTu.Remake
             lr.positionCount = 24;
             lr.startWidth = 0.14f;
             lr.endWidth = 0.14f;
-            lr.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? unlit)
+            var auraMat = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? unlit)
             {
                 color = new Color(0.95f, 0.22f, 0.16f, 0.9f)
             };
+            _ownedRuntimeMaterials.Add(auraMat);
+            lr.sharedMaterial = auraMat;
             for (int i = 0; i < 24; i++)
             {
                 float a = i * (Mathf.PI * 2f / 24f);
@@ -845,7 +864,9 @@ namespace KhiVanChiTu.Remake
             bgQuad.transform.SetParent(_hpBarRoot, false);
             bgQuad.transform.localScale = new Vector3(1.24f, 0.12f, 1f);
             var bgMr = bgQuad.GetComponent<MeshRenderer>();
-            bgMr.sharedMaterial = new Material(unlit) { color = new Color(0.12f, 0.18f, 0.16f, 0.82f) };
+            var bgMat = new Material(unlit) { color = new Color(0.12f, 0.18f, 0.16f, 0.82f) };
+            _ownedRuntimeMaterials.Add(bgMat);
+            bgMr.sharedMaterial = bgMat;
             bgMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             bgMr.receiveShadows = false;
 
@@ -857,7 +878,9 @@ namespace KhiVanChiTu.Remake
             trailQuad.name = "HpTrail";
             trailQuad.transform.SetParent(trailHolder.transform, false);
             var trMr = trailQuad.GetComponent<MeshRenderer>();
-            trMr.sharedMaterial = new Material(unlit) { color = new Color(1f, 0.94f, 0.80f, 0.95f) };
+            var trMat = new Material(unlit) { color = new Color(1f, 0.94f, 0.80f, 0.95f) };
+            _ownedRuntimeMaterials.Add(trMat);
+            trMr.sharedMaterial = trMat;
             trMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             trMr.receiveShadows = false;
             _hpBarTrail = trailQuad.transform;
@@ -871,7 +894,9 @@ namespace KhiVanChiTu.Remake
             fillQuad.name = "HpFill";
             fillQuad.transform.SetParent(fillHolder.transform, false);
             var flMr = fillQuad.GetComponent<MeshRenderer>();
-            flMr.sharedMaterial = new Material(unlit) { color = new Color(0.90f, 0.25f, 0.20f, 1f) };
+            var flMat = new Material(unlit) { color = new Color(0.90f, 0.25f, 0.20f, 1f) };
+            _ownedRuntimeMaterials.Add(flMat);
+            flMr.sharedMaterial = flMat;
             flMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             flMr.receiveShadows = false;
             _hpBarFill = fillQuad.transform;
@@ -923,7 +948,9 @@ namespace KhiVanChiTu.Remake
             _herbInvaderMark.transform.localPosition = new Vector3(0f, 2.55f, 0f);
             _herbInvaderMark.transform.localScale = new Vector3(0.42f, 0.42f, 1f);
             var hMr = _herbInvaderMark.GetComponent<MeshRenderer>();
-            hMr.sharedMaterial = new Material(unlit) { color = new Color(0.24f, 0.90f, 0.44f, 0.95f) };
+            var hMat = new Material(unlit) { color = new Color(0.24f, 0.90f, 0.44f, 0.95f) };
+            _ownedRuntimeMaterials.Add(hMat);
+            hMr.sharedMaterial = hMat;
             hMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             hMr.receiveShadows = false;
             _herbInvaderMark.SetActive(false);

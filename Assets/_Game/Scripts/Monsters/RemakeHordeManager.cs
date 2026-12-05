@@ -874,8 +874,8 @@ namespace KhiVanChiTu.Remake
                             _normalAttackCooldown = 1f / MaxHordeAttacksPerSecond;
                             double surgeMult = _hordeSurgeActive ? Math.Max(1.0, _pacing.surgeDmgMult) : 1.0;
                             double dealt = u.damage * surgeMult * (berserkActive ? 1.45 : 1.0);
-                            engine?.OnPlayerDamaged(dealt);
-                            if (u.isElite && u.affix == RemakeEliteAffix.LifeLeech)
+                            bool hitLanded = engine != null && engine.OnPlayerDamaged(dealt);
+                            if (hitLanded && u.isElite && u.affix == RemakeEliteAffix.LifeLeech)
                                 u.curHp = Math.Min(u.maxHp, u.curHp + u.maxHp * 0.08);
                         }
                     }
@@ -1148,9 +1148,11 @@ namespace KhiVanChiTu.Remake
             ref HordeUnit u = ref _units[idx];
 
             float armorPen = GameplayEngine.Instance != null ? GameplayEngine.Instance.GetArmorPenetration() : 0f;
+            float baseArmor = u.def != null ? Mathf.Clamp01(u.def.armorMitigation) : 0f;
+            double armorAdjusted = baseArmor > 0f ? dmg * (1.0 - baseArmor * (1f - armorPen)) : dmg;
             double actual = u.isElite
-                ? ApplyEliteAffixMitigation(dmg, u.affix, armorPen)
-                : Math.Max(1.0, Math.Round(dmg));
+                ? ApplyEliteAffixMitigation(armorAdjusted, u.affix, armorPen)
+                : Math.Max(1.0, Math.Round(armorAdjusted));
             u.curHp -= actual;
             u.flashTimer = 0.11f;
             if (freezeSec > 0f) u.freezeTimer = Mathf.Max(u.freezeTimer, freezeSec);

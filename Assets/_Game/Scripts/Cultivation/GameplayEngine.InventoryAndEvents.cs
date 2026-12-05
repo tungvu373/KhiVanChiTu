@@ -640,7 +640,7 @@ namespace KhiVanChiTu.Remake
                         if (p != null && p.realmTarget == e.intArg && (int)p.quality == e.intArg2 && p.count > 0)
                         {
                             dismantledQty += p.count;
-                            gainedLt += CultivationTable.GetDismantleYieldLt("pill", e.intArg2, p.count);
+                            gainedLt += CultivationTable.GetPillRefineLinhThachYield(p.realmTarget, p.quality) * p.count;
                             save.pills.RemoveAt(pIdx);
                         }
                     }
@@ -934,17 +934,7 @@ namespace KhiVanChiTu.Remake
             save.legacyTokens -= spec.costLegacyTokens;
             save.linhThach -= spec.costLinhThach;
             if (spec.costSwordCount > 0)
-            {
-                int toConsume = spec.costSwordCount;
-                for (int i = save.swordInventoryLevels.Count - 1; i >= 0 && toConsume > 0; i--)
-                {
-                    if (save.swordInventoryLevels[i] >= spec.costSwordMinLevel)
-                    {
-                        save.swordInventoryLevels.RemoveAt(i);
-                        toConsume--;
-                    }
-                }
-            }
+                ConsumeSwordsAtOrAboveLevel(spec.costSwordMinLevel, spec.costSwordCount);
 
             IncrementLegacyExchangeCount(spec.id);
             switch (spec.rewardKind)
@@ -1007,8 +997,8 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             if (save == null) return;
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastShopResetDayUtc != todayKey)
+            long todayKey = GetAuthoritativeDayKey();
+            if (todayKey > save.lastShopResetDayUtc)
             {
                 save.lastShopResetDayUtc = todayKey;
                 save.shopDailyRefreshCount = 0;

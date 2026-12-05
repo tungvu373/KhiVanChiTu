@@ -442,11 +442,11 @@ namespace KhiVanChiTu.Remake
                 var local = PeekSlot(slotIndex);
                 if (!forceAccept && local != null && local.hasCreatedCharacter)
                 {
-                    // Prefer strictly higher monotonic saveRevision; fall back to lastSavedUtcTicks when migrating from v7
-                    bool localNewer = (local.saveRevision > 0 || incoming.saveRevision > 0)
+                    // Compare strictly higher monotonic saveRevision first; when equal (or legacy v7), require strictly newer lastSavedUtcTicks
+                    bool localNewerOrEqual = local.saveRevision != incoming.saveRevision
                         ? local.saveRevision > incoming.saveRevision
-                        : local.lastSavedUtcTicks > incoming.lastSavedUtcTicks;
-                    if (localNewer) return false;
+                        : local.lastSavedUtcTicks >= incoming.lastSavedUtcTicks;
+                    if (localNewerOrEqual) return false;
                 }
 
                 incoming.integrityChecksum = ComputeIntegrityChecksum(incoming);

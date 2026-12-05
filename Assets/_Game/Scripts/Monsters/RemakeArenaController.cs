@@ -74,6 +74,7 @@ namespace KhiVanChiTu.Remake
         private static readonly int HashInTribulation = Animator.StringToHash("InTribulation");
         private static readonly int HashIsRespawning = Animator.StringToHash("IsRespawning");
         private GameObject _playerShadowDisc;
+        private Material _playerShadowMat;
         private LineRenderer _playerRealmRing;
         private Material _playerRealmRingMat;
         private Renderer[] _playerMeshRenderers;
@@ -253,6 +254,13 @@ namespace KhiVanChiTu.Remake
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= HandleGraphicsChanged;
         }
 
+        private void ClearPendingSkillEffects()
+        {
+            Array.Clear(_pendingSkillVfx, 0, _pendingSkillVfx.Length);
+            _sustainedLoiPhatRemaining = 0f;
+            _vanKiemPhaseRemaining = 0f;
+        }
+
         private void HandleBossShieldTransition(RemakeBossShieldEventKind kind)
         {
             for (int i = 0; i < _activeMonsters.Count; i++)
@@ -315,6 +323,7 @@ namespace KhiVanChiTu.Remake
         private void OnDestroy()
         {
             if (_playerRealmRingMat != null) Destroy(_playerRealmRingMat);
+            if (_playerShadowMat != null) Destroy(_playerShadowMat);
             if (Instance == this) Instance = null;
         }
 
@@ -679,8 +688,7 @@ namespace KhiVanChiTu.Remake
             }
             _activeMonsters.Clear();
             _hordeManager?.ClearAll();
-            _sustainedLoiPhatRemaining = 0f;
-            _vanKiemPhaseRemaining = 0f;
+            ClearPendingSkillEffects();
             _currentWaveIndex = 0;
             _spawnCooldown = 0f;
             GameplayEngine.Instance?.SetActiveBoss(false, "", 0, 0);
@@ -829,10 +837,16 @@ namespace KhiVanChiTu.Remake
 
         private void SpawnWaveRingCampaign(MonsterDefinitionSO[] pool, int count, ActStageDatabaseSO.StageSpec stage, Vector3 center, double hpScale, bool includeElite)
         {
+            var eng = GameplayEngine.Instance;
+            // For Boss X-10 Wave-1 vanguard mobs, derive HP & Damage from the X-9 normal stage spec (never 30x Boss HP / 4.2x Boss Dmg!)
+            var mobSpec = (stage.isBossStage && eng != null)
+                ? eng.GetStageSpec(stage.difficulty, stage.actIndex, Mathf.Max(1, stage.stageNumber - 1))
+                : stage;
+            double effHpScale = stage.isBossStage ? 1.0 : hpScale;
             if (_hordeManager != null)
             {
-                double unitHp = Math.Max(10, Math.Round(stage.enemyHp * 0.55 * hpScale));
-                double unitDmg = Math.Max(2, Math.Round(stage.enemyDamage));
+                double unitHp = Math.Max(10, Math.Round(mobSpec.enemyHp * 0.55 * effHpScale));
+                double unitDmg = Math.Max(2, Math.Round(mobSpec.enemyDamage));
                 var pacing = RemakeHordeManager.ResolveCampaignPacing(stage, includeElite || !stage.isBossStage);
                 _hordeManager.ConfigureWave(
                     pool,
@@ -857,8 +871,8 @@ namespace KhiVanChiTu.Remake
                 bool isElite = includeElite && i == 0;
                 float deg = baseAngle + i * sector + UnityEngine.Random.Range(-14f, 14f);
                 Vector3 pos = RemakeArenaBounds.GetValidPerimeterSpawnPos(center, deg * Mathf.Deg2Rad, UnityEngine.Random.Range(5.0f, 8.6f));
-                double hp = Math.Max(10, Math.Round(stage.enemyHp * 0.62 * def.hpMultiplier * hpScale * (isElite ? 1.38 : 1.0)));
-                double dmg = Math.Round(stage.enemyDamage * def.damageMultiplier * (isElite ? 1.15 : 1.0));
+                double hp = Math.Max(10, Math.Round(mobSpec.enemyHp * 0.62 * def.hpMultiplier * effHpScale * (isElite ? 1.38 : 1.0)));
+                double dmg = Math.Round(mobSpec.enemyDamage * def.damageMultiplier * (isElite ? 1.15 : 1.0));
                 SpawnOneCustom(def, hp, dmg, pos);
             }
         }
@@ -969,6 +983,7 @@ namespace KhiVanChiTu.Remake
                     ReturnMonsterToPool(_activeMonsters[i]);
                 _activeMonsters.Clear();
                 _hordeManager?.ClearAll();
+                ClearPendingSkillEffects();
                 _currentWaveIndex = 0;
                 _spawnCooldown = 0f;
                 GameplayEngine.Instance?.ReportWaveState(1, _totalWaves, 0, null);
@@ -1007,7 +1022,7 @@ namespace KhiVanChiTu.Remake
                 if (_sustainedLoiPhatPulseTimer <= 0f)
                 {
                     _sustainedLoiPhatPulseTimer = 0.50f;
-                    DamageEnemiesInRadius(_sustainedLoiPhatCenter, 6.5f, _sustainedLoiPhatPulseDmg, 2.8f, 0.78, Vector3.zero, false);
+                    DamageEnemiesInRadius(_sustainedLoiPhatCenter, 6.5f, _sustainedLoiPhatPulseDmg, 2.8f, 0.78, Vector3.zero, false, fromActiveSkill: true);
                 }
             }
 
@@ -1027,7 +1042,7 @@ namespace KhiVanChiTu.Remake
                     if (_vanKiemHitTimer <= 0f)
                     {
                         _vanKiemHitTimer = 0.34f;
-                        DamageEnemiesInRadius(_vanKiemCenter, 7.6f, _vanKiemPulseDmg, 3.2f, 0.78, Vector3.zero, true);
+                        DamageEnemiesInRadius(_vanKiemCenter, 7.6f, _vanKiemPulseDmg, 3.2f, 0.78, Vector3.zero, true, fromActiveSkill: true);
                     }
                 }
             }
@@ -1040,6 +1055,7 @@ namespace KhiVanChiTu.Remake
 
             Vector3 pPos = PlayerWorldPosition;
             double baseSwordPow = Math.Max(8.0, engine.GetTotalSwordAttackPower());
+            float formAmp = 1f + engine.GetDaoVanLevel("arts_formation") * 0.12f;
 
             // 0. Cuu Thien Loi Tran: Chain Lightning jumping across 5 horde mobs every 3.5s
             if (engine.IsFormationActive(0, out bool f0Sub))
@@ -1048,7 +1064,7 @@ namespace KhiVanChiTu.Remake
                 if (_formThunderTimer <= 0f)
                 {
                     _formThunderTimer = 3.5f;
-                    double chainDmg = Math.Round(baseSwordPow * (f0Sub ? 0.65 : 1.25));
+                    double chainDmg = Math.Round(baseSwordPow * (f0Sub ? 0.65 : 1.25) * formAmp);
                     int jumped = _hordeManager != null ? _hordeManager.ApplyChainLightning(pPos, f0Sub ? 3 : 5, 7.2f, chainDmg) : 0;
                     if (jumped == 0 && TryFindPriorityTargetPos(out Vector3 bPos))
                     {
@@ -1058,7 +1074,7 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // 1. Cuc Han Bang Tran: r=5.5m Frost Zone (-40% speed in TickHorde) + 1.2s Freeze Nova every 5.0s!
+            // 1. Cuc Han Bang Tran: r=5.5m Frost Zone (-40% speed in TickHorde) + 1.2s Freeze Nova every 5.0s! (hits Bosses too!)
             if (engine.IsFormationActive(1, out bool f1Sub))
             {
                 _formFrostNovaTimer -= dt;
@@ -1066,25 +1082,25 @@ namespace KhiVanChiTu.Remake
                 {
                     _formFrostNovaTimer = 5.0f;
                     float freezeSec = f1Sub ? 0.7f : 1.25f;
-                    double novaDmg = Math.Round(baseSwordPow * (f1Sub ? 0.45 : 0.85));
+                    double novaDmg = Math.Round(baseSwordPow * (f1Sub ? 0.45 : 0.85) * formAmp);
                     RemakeVfxPool.Instance?.SpawnFrostNovaRing(pPos, 5.6f);
-                    _hordeManager?.ApplyAoEDamage(pPos, 5.6f, novaDmg, 3.0f, 0.8, Vector3.zero, false, 0.4f, freezeSec);
+                    DamageEnemiesInRadius(pPos, 5.6f, novaDmg, 3.0f, 0.8, Vector3.zero, false, fromActiveSkill: false, freezeSec: freezeSec);
                 }
             }
 
-            // 3. Huyet Ma Hoa Sinh Tran: AoE Blood Drain pulse every 3.0s healing 6% Max HP
+            // 3. Huyet Ma Hoa Sinh Tran: AoE Blood Drain pulse every 3.0s healing 6% Max HP (hits Bosses too!)
             if (engine.IsFormationActive(3, out bool f3Sub))
             {
                 _formBloodDrainTimer -= dt;
                 if (_formBloodDrainTimer <= 0f)
                 {
                     _formBloodDrainTimer = 3.0f;
-                    double drainDmg = Math.Round(baseSwordPow * (f3Sub ? 0.40 : 0.75));
-                    int hits = _hordeManager != null ? _hordeManager.ApplyAoEDamage(pPos, 4.8f, drainDmg, 2.5f, 0.8, Vector3.zero, false, 0.25f) : 0;
-                    if (hits > 0 || _activeMonsters.Count > 0)
+                    double drainDmg = Math.Round(baseSwordPow * (f3Sub ? 0.40 : 0.75) * formAmp);
+                    int hits = DamageEnemiesInRadius(pPos, 4.8f, drainDmg, 2.5f, 0.8, Vector3.zero, false);
+                    if (hits > 0)
                     {
                         RemakeVfxPool.Instance?.SpawnBloodDrainPulse(pPos, 4.6f);
-                        engine.HealPlayerFromFormation(engine.PlayerMaxHp * (f3Sub ? 0.03 : 0.06));
+                        engine.HealPlayerFromFormation(engine.PlayerMaxHp * (f3Sub ? 0.03 : 0.06) * formAmp);
                     }
                 }
             }
@@ -1096,7 +1112,7 @@ namespace KhiVanChiTu.Remake
                 if (_formPhantomSwordTimer <= 0f)
                 {
                     _formPhantomSwordTimer = 1.8f;
-                    double sweepDmg = Math.Round(baseSwordPow * (f4Sub ? 0.50 : 0.95));
+                    double sweepDmg = Math.Round(baseSwordPow * (f4Sub ? 0.50 : 0.95) * formAmp);
                     RemakeVfxPool.Instance?.SpawnPhantomSweepSwords(pPos, f4Sub ? 1 : 2);
                     DamageEnemiesInRadius(pPos, 4.6f, sweepDmg, 4.6f, 1.0, Vector3.zero, true);
                 }
@@ -1109,7 +1125,7 @@ namespace KhiVanChiTu.Remake
                 if (_formShieldRefreshTimer <= 0f)
                 {
                     _formShieldRefreshTimer = 10.0f;
-                    double shieldAmt = engine.PlayerMaxHp * (f5Sub ? 0.125 : 0.25);
+                    double shieldAmt = engine.PlayerMaxHp * (f5Sub ? 0.125 : 0.25) * formAmp;
                     engine.RefreshFormationShield(shieldAmt);
                     RemakeVfxPool.Instance?.SpawnShieldReflectWave(pPos, 3.2f);
                 }
@@ -1194,6 +1210,7 @@ namespace KhiVanChiTu.Remake
                     ReturnMonsterToPool(_activeMonsters[i]);
                 _activeMonsters.Clear();
                 _hordeManager?.ClearAll();
+                ClearPendingSkillEffects();
                 if (_playerRealmRingMat != null)
                 {
                     Color gold = new Color(1.0f, 0.85f, 0.22f, 0.98f);
@@ -1277,7 +1294,7 @@ namespace KhiVanChiTu.Remake
             {
                 case 1: // Am Duong Tran: Centered domain wave around player hitting all nearby monsters
                     RemakeVfxPool.Instance?.SpawnYinYangDomain(targetPos);
-                    DamageEnemiesInRadius(targetPos, 6.2f, damage, 6.2f, 1.0, Vector3.zero, false);
+                    DamageEnemiesInRadius(targetPos, 6.2f, damage, 6.2f, 1.0, Vector3.zero, false, fromActiveSkill: true);
                     break;
                 case 2: // Van Kiem Quy Tong: 2-Phase choreography (1.15s back-halo behind player -> 2.2s nose-down rain impalement!)
                     RemakeVfxPool.Instance?.SpawnWanJianVolley(targetPos, playerTransform);
@@ -1289,15 +1306,16 @@ namespace KhiVanChiTu.Remake
                     break;
                 default: // An Chuong: Heavy palm impact with knockback
                     RemakeVfxPool.Instance?.SpawnAnChuongStrike(targetPos);
-                    DamageEnemiesInRadius(targetPos, 5.0f, damage, 1.8f, 0.75, (targetPos - PlayerWorldPosition).normalized, false);
+                    DamageEnemiesInRadius(targetPos, 5.0f, damage, 1.8f, 0.75, (targetPos - PlayerWorldPosition).normalized, false, fromActiveSkill: true);
                     break;
             }
         }
 
-        private void DamageEnemiesInRadius(Vector3 center, float radius, double fullDmg, float innerRadius, double outerRatio, Vector3 knockBias, bool randomCrit)
+        private int DamageEnemiesInRadius(Vector3 center, float radius, double fullDmg, float innerRadius, double outerRatio, Vector3 knockBias, bool randomCrit, bool fromActiveSkill = false, float freezeSec = 0f)
         {
             float radSq = radius * radius;
             float inSq = innerRadius * innerRadius;
+            int totalHits = 0;
             var engine = GameplayEngine.Instance;
             engine?.BeginAoEDamageBatch();
             try
@@ -1312,16 +1330,19 @@ namespace KhiVanChiTu.Remake
                     {
                         double dmg = distSq < inSq ? fullDmg : fullDmg * outerRatio;
                         Vector3 push = knockBias.sqrMagnitude > 0.01f ? knockBias : (m.transform.position - PlayerWorldPosition).normalized;
-                        m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push);
+                        m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push, fromActiveSkill);
                         RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint, dmg, true);
+                        totalHits++;
                     }
                 }
-                _hordeManager?.ApplyAoEDamage(center, radius, fullDmg, innerRadius, outerRatio, knockBias, !randomCrit || UnityEngine.Random.value < 0.5f);
+                if (_hordeManager != null)
+                    totalHits += _hordeManager.ApplyAoEDamage(center, radius, fullDmg, innerRadius, outerRatio, knockBias, !randomCrit || UnityEngine.Random.value < 0.5f, 0.5f, freezeSec);
             }
             finally
             {
                 engine?.EndAoEDamageBatch();
             }
+            return totalHits;
         }
 
         private void HandleGraphicsChanged()
@@ -1513,6 +1534,7 @@ namespace KhiVanChiTu.Remake
             _playerShadowDisc.transform.localScale = new Vector3(1.1f, 0.01f, 1.1f);
             var mr = _playerShadowDisc.GetComponent<MeshRenderer>();
             var shMat = new Material(unlit) { color = new Color(0.06f, 0.14f, 0.08f, 0.28f) };
+            _playerShadowMat = shMat;
             if (shMat.HasProperty("_BaseColor")) shMat.SetColor("_BaseColor", new Color(0.06f, 0.14f, 0.08f, 0.28f));
             if (shMat.HasProperty("_Surface"))
             {

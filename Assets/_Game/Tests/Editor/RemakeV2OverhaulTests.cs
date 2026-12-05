@@ -613,10 +613,10 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.That(cTBoss, Is.EqualTo(new[] { 75, 1 }));
             Assert.IsTrue(bTBoss);
 
-            // Secret Realm: 2 waves (64+68 = 132 pure horde enemies)
+            // Secret Realm: 3 waves (38+42+48 = 128 pure horde enemies so OreCavern Wave-2 choice & HerbGarden 3/3 bloom trigger!)
             GameplayEngine.GetWavePlan(RemakeArenaMode.SecretRealm, false, 1, out int wSr, out int[] cSr, out bool bSr);
-            Assert.That(wSr, Is.EqualTo(2));
-            Assert.That(cSr, Is.EqualTo(new[] { 64, 68 }));
+            Assert.That(wSr, Is.EqualTo(3));
+            Assert.That(cSr, Is.EqualTo(new[] { 38, 42, 48 }));
             Assert.IsFalse(bSr);
 
             // Dedicated scene mapping for 3 Secret Realms + Demon Tower
@@ -647,12 +647,15 @@ namespace KhiVanChiTu.Remake.Tests
                 save.equipmentBag.Clear();
 
                 save.equippedSwordLevels.Add(4);
+                save.equippedSwordLevels.Add(2);
                 Assert.Greater(engine.GetTotalSwordAttackPower(), 0);
                 Assert.IsTrue(engine.TryUnequipSword(0));
-                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(0));
+                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(1));
                 Assert.That(save.swordInventoryLevels.Count, Is.EqualTo(1));
                 Assert.That(save.swordInventoryLevels[0], Is.EqualTo(4));
-                Assert.That(engine.GetTotalSwordAttackPower(), Is.EqualTo(0), "Zero equipped swords should deal 0 sword attack power");
+                // Anti-dupe C1: must refuse unequipping the final remaining equipped sword!
+                Assert.IsFalse(engine.TryUnequipSword(0), "Cannot unequip the final remaining equipped sword (anti-dupe guard)");
+                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(1));
 
                 var crown = new RemakeEquipmentItem
                 {

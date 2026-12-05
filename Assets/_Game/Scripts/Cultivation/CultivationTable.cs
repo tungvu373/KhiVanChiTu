@@ -241,6 +241,21 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public static double GetPillRefineLinhThachYield(int targetRealmIndex, RemakePillQuality quality)
+        {
+            double brewCost = GetPillBrewLinhThachCost(Mathf.Clamp(targetRealmIndex, 0, 7));
+            double ratio = quality switch
+            {
+                RemakePillQuality.PheDan => 0.15,
+                RemakePillQuality.HaPham => 0.42,
+                RemakePillQuality.TrungPham => 0.55,
+                RemakePillQuality.ThuongPham => 0.68,
+                RemakePillQuality.CucPham => 0.81,
+                _ => 0.42
+            };
+            return Math.Max(40.0, Math.Round(brewCost * ratio));
+        }
+
         public static double GetDismantleYieldLt(string itemKind, int tierOrRarity, int qty = 1)
         {
             int q = Mathf.Max(1, qty);
@@ -560,9 +575,9 @@ namespace KhiVanChiTu.Remake
             double targetNormalTtk = (1.9 + diffIdx * 0.18 + (stageNum - 1) * 0.03) * (v5PowerMult * 0.68);
             double normalBaseHp = Math.Max(32.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
 
-            // Tang mau Boss x3.5 so voi duong co so cu + he so vuot canh gioi -> dau Boss 35-55s kich tinh!
-            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.65, 1.0 + reqR * 0.08));
-            double targetBossTtk = (35.0 + diffIdx * 3.5) * bossToughnessMult;
+            // Can bang mau Boss: giu Act 1-10 >100x quai 1-1 (>25x quai 1-9) & Boss 120 trong (280..390)x expectedDps nhung giam ~25% do day o dai canh gioi cao!
+            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.48, 1.0 + reqR * 0.06));
+            double targetBossTtk = (35.0 + diffIdx * 3.0) * bossToughnessMult;
             enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
             // Buffed monster damage (~2.1x..2.7x higher pressure for 64-72 dense horde + Sword Riding evasion/defense value)
@@ -760,7 +775,16 @@ namespace KhiVanChiTu.Remake
             _ => "Pills/pill_08_do_kiep"
         };
 
-        public static int GetPillRequiredHerbTier(int targetRealmIndex) => Mathf.Clamp(1 + (targetRealmIndex >= 2 ? (targetRealmIndex + 1) / 2 : 0), 1, 6);
+        public static int GetPillRequiredHerbTier(int targetRealmIndex) => Mathf.Clamp(targetRealmIndex, 0, 7) switch
+        {
+            0 => 1,
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 4,
+            5 => 5,
+            _ => 6
+        };
         public static int GetPillRequiredHerbCount(int targetRealmIndex) => 2 + Mathf.Clamp(targetRealmIndex, 0, 7);
         public static double GetPillBrewLinhThachCost(int targetRealmIndex) => Math.Round(1_800.0 * Math.Pow(3.1, Mathf.Clamp(targetRealmIndex, 0, 7)));
 
@@ -912,8 +936,8 @@ namespace KhiVanChiTu.Remake
             double dps = EstimateExpectedPlayerDps(r, s);
             double ehp = EstimateExpectedPlayerHp(r, s);
             bool isBossFloor = (f % 5 == 0);
-            double hp = Math.Round(dps * (isBossFloor ? 24.0 * 2.8 : 5.2));
-            double dmg = Math.Round(ehp * (isBossFloor ? 0.085 : 0.036));
+            double hp = Math.Round(dps * (isBossFloor ? 38.0 : 4.2));
+            double dmg = Math.Round(ehp * (isBossFloor ? 0.080 : 0.034));
             double rewardLt = Math.Round(350.0 * Math.Pow(1.13, f - 1));
             int count = isBossFloor ? 1 : 4; // Floor 5,10,15... is Elite Guardian Boss
             return (hp, dmg, rewardLt, count);

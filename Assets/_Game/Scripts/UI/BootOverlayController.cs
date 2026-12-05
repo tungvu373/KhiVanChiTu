@@ -755,13 +755,45 @@ namespace KhiVanChiTu.Remake
             return new BannerSlot { root = bRoot, icon = icon, tag = tag, msg = msg };
         }
 
+        public static bool IsTextInputFocused()
+        {
+            if (Instance != null && Instance._desktopInputModal != null && Instance._desktopInputModal.style.display == DisplayStyle.Flex)
+                return true;
+            var docs = UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < docs.Length; i++)
+            {
+                var doc = docs[i];
+                var focused = doc != null && doc.rootVisualElement != null ? doc.rootVisualElement.focusController?.focusedElement : null;
+                if (focused == null) continue;
+                if (focused is TextField || focused.GetType().Name.IndexOf("TextInput", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         private void UpdateOverlayBreakpoint()
         {
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             int sw = Mathf.Max(1, Screen.width);
             int sh = Mathf.Max(1, Screen.height);
             bool isDesktop = (sw > sh * 1.15f) && sw >= 700 && sh >= 420;
-            uiDocument.rootVisualElement.EnableInClassList("desktop-wide", isDesktop);
+            var rootEl = uiDocument.rootVisualElement;
+            rootEl.EnableInClassList("desktop-wide", isDesktop);
+            Rect safe = Screen.safeArea;
+            float scale = uiDocument.panelSettings != null && uiDocument.panelSettings.referenceResolution.y > 0
+                ? (uiDocument.panelSettings.referenceResolution.y / (float)sh)
+                : 1f;
+            float topPad = Mathf.Max(0f, (sh - safe.yMax) * scale);
+            float botPad = Mathf.Max(0f, safe.yMin * scale);
+            if (_toastStack != null)
+            {
+                float baseTop = (SuppressAmbientToasts || IsMiniModeActive) ? 6f : 12f;
+                _toastStack.style.paddingTop = baseTop + topPad;
+            }
+            if (_combatTickerStack != null)
+            {
+                _combatTickerStack.style.bottom = (isDesktop ? 22f : 214f) + botPad;
+            }
         }
 
         private void HandleLoadingChanged(bool visible, float progress, string status)

@@ -18,7 +18,7 @@ namespace KhiVanChiTu.Remake
         public const float MoveSpeed = 3.5f;
         public const float SprintSpeed = 4.6f; // Smooth, natural on-foot sprint after >3.0s continuous run
         public const float SwordRidingBaseSpeedMult = 1.32f; // Flying Sword glides noticeably faster than walking
-        public const float AutoResumeDelaySec = 2.0f;
+        public const float AutoResumeDelaySec = 1.8f;
         public const float DashDurationSec = 0.22f;
         public const float DashInvulnDurationSec = 0.30f;
         public const float DashCooldownSec = 2.8f;
@@ -89,7 +89,10 @@ namespace KhiVanChiTu.Remake
         {
             _autoBattleFallback = enabled;
             if (SaveService.Current != null)
+            {
                 SaveService.Current.autoBattleEnabled = enabled;
+                SaveService.Save();
+            }
             if (enabled)
             {
                 _manualIdleTimer = 0f;
@@ -197,9 +200,14 @@ namespace KhiVanChiTu.Remake
             UpdateSwordAttachmentVisibility();
         }
 
+        private readonly List<Material> _ownedRuntimeMats = new List<Material>();
+
         private void OnDestroy()
         {
             UnsubscribeEngine();
+            for (int i = 0; i < _ownedRuntimeMats.Count; i++)
+                if (_ownedRuntimeMats[i] != null) Destroy(_ownedRuntimeMats[i]);
+            _ownedRuntimeMats.Clear();
             if (Instance == this) Instance = null;
         }
 
@@ -315,7 +323,10 @@ namespace KhiVanChiTu.Remake
                 if (_comboResetTimer <= 0f) _comboStep = 0;
             }
 
-            IsMeditating = inTrib || afkSit;
+            // Keep Auto-Battle & Dodge active in afkDimMode when enemies are present so AFK players don't die frozen!
+            // Sit peacefully in meditation when in Tribulation or between waves / outside combat.
+            bool hasLiveThreat = RemakeArenaController.Instance != null && RemakeArenaController.Instance.HasAliveTarget();
+            IsMeditating = inTrib || (afkSit && !hasLiveThreat);
             if (respawning || IsMeditating)
             {
                 _velocity = Vector3.zero;
@@ -792,7 +803,7 @@ namespace KhiVanChiTu.Remake
             Vector2 move = Vector2.zero;
 
             var kb = Keyboard.current;
-            if (kb != null)
+            if (kb != null && !BootOverlayController.IsTextInputFocused())
             {
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
@@ -1133,9 +1144,16 @@ namespace KhiVanChiTu.Remake
                 tipGo.transform.localPosition = new Vector3(0f, 0f, -0.82f);
                 var tr = tipGo.AddComponent<TrailRenderer>();
                 var bank = RemakeStylizedVfxBankSO.Load();
-                tr.sharedMaterial = bank != null && bank.matSoftStreak != null
-                    ? bank.matSoftStreak
-                    : new Material(Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default"));
+                if (bank != null && bank.matSoftStreak != null)
+                {
+                    tr.sharedMaterial = bank.matSoftStreak;
+                }
+                else
+                {
+                    var fallbackMat = new Material(Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default"));
+                    _ownedRuntimeMats.Add(fallbackMat);
+                    tr.sharedMaterial = fallbackMat;
+                }
                 tr.time = 0.16f;
                 tr.minVertexDistance = 0.04f;
                 tr.startWidth = 0.26f;

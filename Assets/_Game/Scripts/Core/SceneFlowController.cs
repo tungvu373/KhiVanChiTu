@@ -106,11 +106,18 @@ namespace KhiVanChiTu.Remake
             StartCoroutine(TransitionToGameplayRoutine(GetWorldSceneForAct(save.activeAct)));
         }
 
+        private int _pendingActSwitch = -1;
+
         public void SwitchWorldAct(int actIndex)
         {
             string target = GetWorldSceneForAct(actIndex);
-            if (!IsTransitioning && ActiveWorldSceneName != target)
-                StartCoroutine(SwitchWorldSceneRoutine(target, ActStageDatabaseSO.GetActLabel(actIndex)));
+            if (ActiveWorldSceneName == target) return;
+            if (IsTransitioning)
+            {
+                _pendingActSwitch = actIndex;
+                return;
+            }
+            StartCoroutine(SwitchWorldSceneRoutine(target, ActStageDatabaseSO.GetActLabel(actIndex)));
         }
 
         public bool SwitchToArenaScene(string targetSceneName, string displayTitle, Action onFailed = null)
@@ -125,6 +132,7 @@ namespace KhiVanChiTu.Remake
                 RemakeVfxPool.Instance?.ClearTransientEffects();
                 RemakeLootOrbPool.Instance?.ClearAll();
                 RemakeArenaController.Instance?.ResetForStageChange();
+                GameplayEngine.Instance?.NotifyArenaReady();
                 return true;
             }
             StartCoroutine(SwitchWorldSceneRoutine(targetSceneName, displayTitle, onFailed));
@@ -279,6 +287,12 @@ namespace KhiVanChiTu.Remake
             GameplayEngine.Instance?.NotifyArenaReady();
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;
+            if (_pendingActSwitch >= 0)
+            {
+                int queuedAct = _pendingActSwitch;
+                _pendingActSwitch = -1;
+                SwitchWorldAct(queuedAct);
+            }
         }
 
         private IEnumerator ReturnToMainMenuRoutine()
