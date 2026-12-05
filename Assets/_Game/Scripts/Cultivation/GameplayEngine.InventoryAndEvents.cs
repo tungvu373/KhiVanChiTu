@@ -714,6 +714,7 @@ namespace KhiVanChiTu.Remake
             save.swordRidingUnlocked = true;
             save.swordRidingLevel = 1;
             save.swordRidingActive = true;
+            MarkFeatureTutorialCompleted(RemakeFeatureId.SwordRiding);
             _statCacheDirty = true;
             SaveService.Save();
             RemakeAudioService.Instance?.PlayBreakthrough();

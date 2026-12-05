@@ -1726,6 +1726,10 @@ namespace KhiVanChiTu.Remake
                     if (CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Formation1, save.realmIndex, save.subStage))
                         eng.MarkFeatureTutorialCompleted(RemakeFeatureId.Formation1);
                     break;
+                case DrawerKind.SwordRiding:
+                    if (CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SwordRiding, save.realmIndex, save.subStage))
+                        eng.MarkFeatureTutorialCompleted(RemakeFeatureId.SwordRiding);
+                    break;
                 case DrawerKind.Companions:
                     if (CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Companions, save.realmIndex, save.subStage))
                         eng.MarkFeatureTutorialCompleted(RemakeFeatureId.Companions);
@@ -2869,6 +2873,11 @@ namespace KhiVanChiTu.Remake
                 var st = steps[i];
                 if (!CultivationTable.IsFeatureUnlocked(st.fid, save.realmIndex, save.subStage)) continue;
                 if (engine.IsFeatureTutorialCompleted(st.fid)) continue;
+                if (st.fid == RemakeFeatureId.SwordRiding && save.swordRidingUnlocked)
+                {
+                    engine.MarkFeatureTutorialCompleted(RemakeFeatureId.SwordRiding);
+                    continue;
+                }
 
                 if (st.hostGroup == 1)
                 {
