@@ -3276,13 +3276,49 @@ namespace KhiVanChiTu.Remake
         // =========================================================
         // 10. SETTINGS, LEADERBOARD, WORLD CHAT, FRIENDS, IMMORTAL GATE
         // =========================================================
+        private static int _settingsSecuritySubTab; // 0=Collapsed, 1=Email, 2=Password, 3=RecoveryCode, 4=CloudBackups
+        private static bool _confirmUnsyncedLogout;
+        private static RemakeOnlineService.CloudBackupsResponse _cachedCloudBackups;
+        private static string _settingsFeedbackText = "";
+        private static bool _settingsFeedbackIsError;
+
+        private static string FormatCloudEpochLocal(long unixMs)
+        {
+            if (unixMs <= 0) return "Chưa rõ";
+            try
+            {
+                return DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime().ToString("dd/MM HH:mm");
+            }
+            catch { return "Chưa rõ"; }
+        }
+
+        private static string BuildDiagnosticCode()
+        {
+            var save = SaveService.Current;
+            var online = RemakeOnlineService.Instance;
+            var eng = GameplayEngine.Instance;
+            string mode = online != null ? online.SessionMode : "offline";
+            string conn = online != null && online.IsConnected ? "ON" : "OFF";
+            long seq = online != null ? online.CurrentCloudSeq : 0;
+            string err = online != null && !string.IsNullOrEmpty(online.LastErrorCode) ? online.LastErrorCode : "NONE";
+            string arena = eng != null ? eng.ActiveArenaMode.ToString() : "None";
+            return $"KVCT-DIAG|v{Application.version}|s{SaveService.CurrentSchemaVersion}|r{save.saveRevision}|c{seq}|{mode}:{conn}|err:{err}|slot:{SaveService.ActiveSlotIndex + 1}|R{save.realmIndex}.{save.subStage}|A{save.activeAct + 1}-{save.activeStage}|{arena}|{Screen.width}x{Screen.height}|{(PlatformWebBridge.IsTouchPlatform() ? "Touch" : "PC")}";
+        }
+
         public static void BuildSettings(VisualElement body)
         {
             var g = SaveService.Current.graphics;
             var svc = GraphicsSettingsService.Instance;
             var online = RemakeOnlineService.Instance;
+            var eng = GameplayEngine.Instance;
 
-            // 0. ACCOUNT & CLOUD SAVE CARD
+            void RebuildSettings()
+            {
+                body.Clear();
+                BuildSettings(body);
+            }
+
+            // 0. ACCOUNT & 5-LAYER CLOUD STORAGE CARD
             var cardAcc = new VisualElement();
             cardAcc.AddToClassList("card-light");
             cardAcc.style.marginBottom = 8;
@@ -3291,16 +3327,134 @@ namespace KhiVanChiTu.Remake
             cardAcc.Add(accHeading);
 
             bool isAcc = online != null && online.IsAccountSession;
+            string syncStamp = online != null && online.LastCloudSyncUtc.HasValue
+                ? $"Đã đồng bộ {online.LastCloudSyncUtc.Value.ToLocalTime():HH:mm:ss} · Bản #{online.CurrentCloudSeq}"
+                : (online != null && online.IsConnected ? $"Trực tuyến · Bản #{online.CurrentCloudSeq}" : "Ngoại tuyến · Đang bảo lưu cục bộ");
             string modeDesc = online == null
                 ? "Đang chơi Ngoại Tuyến (Lưu trên thiết bị)"
                 : isAcc
-                    ? $"Tài Khoản: {online.AccountUsername} · {online.StatusText}"
+                    ? $"Tài Khoản: {online.AccountUsername} · {syncStamp}"
                     : $"Phiên Khách (Lưu trên thiết bị) · {online.StatusText}";
-            cardAcc.Add(new Label(modeDesc)
+            var modeLbl = new Label(modeDesc)
             {
-                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.28f, 0.24f), whiteSpace = WhiteSpace.Normal, marginBottom = 6 }
-            });
+                enableRichText = false,
+                style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.14f, 0.28f, 0.24f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
+            };
+            cardAcc.Add(modeLbl);
 
+            if (isAcc)
+            {
+                string emailLine = online.AccountHasRealEmail && !string.IsNullOrEmpty(online.AccountMaskedEmail)
+                    ? $"Email khôi phục: {online.AccountMaskedEmail}"
+                    : "Cảnh báo: Tài khoản chưa gắn Email khôi phục! Hãy gắn Email ngay để tránh mất tài khoản nếu quên mật khẩu.";
+                cardAcc.Add(new Label(emailLine)
+                {
+                    enableRichText = false,
+                    style =
+                    {
+                        fontSize = 11f,
+                        unityFontStyleAndWeight = online.AccountHasRealEmail ? FontStyle.Normal : FontStyle.Bold,
+                        color = online.AccountHasRealEmail ? new Color(0.28f, 0.42f, 0.36f) : new Color(0.84f, 0.34f, 0.14f),
+                        whiteSpace = WhiteSpace.Normal,
+                        marginBottom = 6
+                    }
+                });
+            }
+
+            // 2-DEVICE CLOUD CONFLICT RESOLUTION BANNER (Hybrid OCC)
+            if (online != null && online.PendingCloudConflict != null)
+            {
+                var cf = online.PendingCloudConflict;
+                var cfBox = new VisualElement
+                {
+                    style =
+                    {
+                        paddingTop = 8, paddingBottom = 8, paddingLeft = 9, paddingRight = 9,
+                        backgroundColor = new Color(0.28f, 0.12f, 0.08f, 0.98f), marginBottom = 8
+                    }
+                };
+                SetBorderAndRadius(cfBox, new Color(0.95f, 0.62f, 0.18f), 2f, 8f);
+                cfBox.Add(new Label($"PHÁT HIỆN XUNG ĐỘT 2 THIẾT BỊ (Bản Đám Mây #{cf.serverSeq} từ {cf.serverDevice})")
+                {
+                    enableRichText = false,
+                    style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(1.0f, 0.86f, 0.42f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
+                });
+                cfBox.Add(new Label($"• Bản trên máy này: {cf.localSummaryText}\n• Bản trên Đám Mây ({FormatCloudEpochLocal(cf.serverUpdatedAtMs)}): {cf.cloudSummaryText}\n(Hệ thống luôn tự tạo bản sao lưu trước khi ghi đè)")
+                {
+                    enableRichText = false,
+                    style = { fontSize = 11f, color = new Color(0.96f, 0.92f, 0.84f), whiteSpace = WhiteSpace.Normal, marginBottom = 6 }
+                });
+                var cfBtns = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+                var btnUseCloud = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    online.ResolveCloudConflict(true, (ok, msg) =>
+                    {
+                        _settingsFeedbackText = msg ?? "";
+                        _settingsFeedbackIsError = !ok;
+                        BootOverlayController.Instance?.ShowNotification(ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning, msg ?? "", RemakeNotifyZone.GrandTop, !ok);
+                        RebuildSettings();
+                    });
+                }) { text = "Tải Bản Đám Mây (Khuyên Dùng)", style = { flexGrow = 1, minHeight = 36, marginRight = 4, marginBottom = 4, fontSize = 11f } };
+                btnUseCloud.AddToClassList("btn-primary");
+                var btnKeepLocal = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    online.ResolveCloudConflict(false, (ok, msg) =>
+                    {
+                        _settingsFeedbackText = msg ?? "";
+                        _settingsFeedbackIsError = !ok;
+                        BootOverlayController.Instance?.ShowNotification(ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning, msg ?? "", RemakeNotifyZone.GrandTop, !ok);
+                        RebuildSettings();
+                    });
+                }) { text = "Giữ Máy Này & Ghi Đè Mây", style = { flexGrow = 1, minHeight = 36, marginBottom = 4, fontSize = 11f } };
+                btnKeepLocal.AddToClassList("btn-danger");
+                cfBtns.Add(btnUseCloud);
+                cfBtns.Add(btnKeepLocal);
+                cfBox.Add(cfBtns);
+                cardAcc.Add(cfBox);
+            }
+
+            if (!string.IsNullOrEmpty(_settingsFeedbackText))
+            {
+                cardAcc.Add(new Label(_settingsFeedbackText)
+                {
+                    enableRichText = false,
+                    style =
+                    {
+                        fontSize = 11.5f,
+                        unityFontStyleAndWeight = FontStyle.Bold,
+                        color = _settingsFeedbackIsError ? new Color(0.84f, 0.22f, 0.18f) : new Color(0.14f, 0.56f, 0.38f),
+                        whiteSpace = WhiteSpace.Normal,
+                        marginBottom = 6
+                    }
+                });
+            }
+
+            if (online != null && !string.IsNullOrEmpty(online.LastIssuedRecoveryCode))
+            {
+                var rcBox = new VisualElement
+                {
+                    style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8, backgroundColor = new Color(0.16f, 0.22f, 0.18f), marginBottom = 6 }
+                };
+                SetBorderAndRadius(rcBox, new Color(0.36f, 0.78f, 0.54f), 1.5f, 8f);
+                rcBox.Add(new Label($"MÃ KHÔI PHỤC 1 LẦN (hãy ghi lại nơi an toàn):\n{online.LastIssuedRecoveryCode}")
+                {
+                    enableRichText = false,
+                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.98f, 0.88f, 0.52f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
+                });
+                var btnCopyRc = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    GUIUtility.systemCopyBuffer = online.LastIssuedRecoveryCode;
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.QuestDiary, "Đã sao chép Mã Khôi Phục vào bộ nhớ tạm!", RemakeNotifyZone.GrandTop);
+                }) { text = "Sao Chép Mã Khôi Phục", style = { height = 30, fontSize = 11f } };
+                btnCopyRc.AddToClassList("btn-secondary");
+                rcBox.Add(btnCopyRc);
+                cardAcc.Add(rcBox);
+            }
+
+            // GUEST -> ACCOUNT LINK BOX
             if (online != null && !isAcc)
             {
                 var linkBox = new VisualElement
@@ -3312,77 +3466,345 @@ namespace KhiVanChiTu.Remake
                     }
                 };
                 SetBorderAndRadius(linkBox, new Color(0.32f, 0.68f, 0.54f), 1.5f, 8f);
-                linkBox.Add(new Label("Liên kết Tài Khoản để bảo toàn 3 Ô Nhân Vật lên Đám Mây:")
+                linkBox.Add(new Label("Liên kết Tài Khoản & Email để bảo toàn 3 Ô Nhân Vật lên Đám Mây:")
                 {
                     style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.11f, 0.42f, 0.32f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
                 });
                 var tfUser = new TextField("Tài khoản:") { value = "", maxLength = 20 };
-                tfUser.style.height = 30; tfUser.style.marginBottom = 4;
-                var tfPass = new TextField("Mật khẩu:") { value = "", maxLength = 32, isPasswordField = true };
-                tfPass.style.height = 30; tfPass.style.marginBottom = 4;
+                tfUser.style.height = 32; tfUser.style.marginBottom = 4;
+                BootOverlayController.AttachTouchKeyboard(tfUser, "Nhập Tên Tài Khoản (4–20 ký tự)", 20, 0);
+
+                var tfEmail = new TextField("Email KP:") { value = "", maxLength = 120 };
+                tfEmail.style.height = 32; tfEmail.style.marginBottom = 4;
+                BootOverlayController.AttachTouchKeyboard(tfEmail, "Nhập Email Khôi Phục", 120, 2);
+
+                var tfPass = new TextField("Mật khẩu:") { value = "", maxLength = 64, isPasswordField = true };
+                tfPass.style.height = 32; tfPass.style.marginBottom = 4;
+                BootOverlayController.AttachTouchKeyboard(tfPass, "Nhập Mật Khẩu (6–64 ký tự)", 64, 1);
+
+                var tfConfirm = new TextField("Nhập lại MK:") { value = "", maxLength = 64, isPasswordField = true };
+                tfConfirm.style.height = 32; tfConfirm.style.marginBottom = 4;
+                BootOverlayController.AttachTouchKeyboard(tfConfirm, "Xác Nhận Mật Khẩu", 64, 1);
+
                 var linkMsg = new Label("") { style = { fontSize = 11f, color = new Color(0.72f, 0.16f, 0.12f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 } };
                 var btnLink = new Button(() =>
                 {
                     RemakeAudioService.Instance?.PlayClick();
-                    online.LinkGuestToAccount(tfUser.value, tfPass.value, (ok, msg) =>
+                    online.LinkGuestToAccount(tfUser.value, tfEmail.value, tfPass.value, tfConfirm.value, res =>
                     {
-                        linkMsg.text = msg ?? "";
+                        bool ok = res != null && res.ok;
+                        string msg = res?.message ?? "Không thể liên kết.";
+                        linkMsg.text = msg;
                         linkMsg.style.color = ok ? new Color(0.10f, 0.46f, 0.34f) : new Color(0.72f, 0.16f, 0.12f);
+                        _settingsFeedbackText = msg;
+                        _settingsFeedbackIsError = !ok;
                         if (ok)
                         {
                             BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.QuestDiary, msg, RemakeNotifyZone.GrandTop);
-                            body.Clear();
-                            BuildSettings(body);
+                            RebuildSettings();
                         }
                     });
                 })
                 {
                     text = "Liên Kết Tài Khoản & Lưu Đám Mây",
-                    style = { height = 34, fontSize = 12f }
+                    style = { height = 36, fontSize = 12f }
                 };
                 btnLink.AddToClassList("btn-primary");
                 linkBox.Add(tfUser);
+                linkBox.Add(tfEmail);
                 linkBox.Add(tfPass);
+                linkBox.Add(tfConfirm);
                 linkBox.Add(linkMsg);
                 linkBox.Add(btnLink);
                 cardAcc.Add(linkBox);
             }
 
-            var accBtnRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween } };
+            // ACCOUNT SECURITY & CLOUD BACKUP SUB-TABS
+            if (online != null && isAcc)
+            {
+                var secTabs = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginBottom = 6 } };
+                void AddSecTab(string lbl, int tabId, Action onOpen = null)
+                {
+                    var b = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        _settingsSecuritySubTab = (_settingsSecuritySubTab == tabId) ? 0 : tabId;
+                        if (_settingsSecuritySubTab == tabId) onOpen?.Invoke();
+                        RebuildSettings();
+                    }) { text = lbl, style = { flexGrow = 1, marginRight = 4, marginBottom = 4, minHeight = 32, fontSize = 10.5f } };
+                    b.AddToClassList("btn-compact");
+                    b.EnableInClassList("selected", _settingsSecuritySubTab == tabId);
+                    secTabs.Add(b);
+                }
+
+                AddSecTab(online.AccountHasRealEmail ? "Đổi Email" : "Gắn Email*", 1);
+                AddSecTab("Đổi Mật Khẩu", 2);
+                AddSecTab("Mã Khôi Phục", 3);
+                AddSecTab("Khôi Phục Mây", 4, () =>
+                {
+                    online.FetchCloudBackups(resp =>
+                    {
+                        _cachedCloudBackups = resp;
+                        if (body.panel != null) RebuildSettings();
+                    });
+                });
+                cardAcc.Add(secTabs);
+
+                if (_settingsSecuritySubTab == 1)
+                {
+                    var box = new VisualElement { style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8, marginBottom = 6, backgroundColor = new Color(0.14f, 0.11f, 0.10f) } };
+                    SetBorderAndRadius(box, new Color(0.55f, 0.42f, 0.28f), 1.2f, 8f);
+                    var tfNewEmail = new TextField("Email mới:") { maxLength = 120 };
+                    tfNewEmail.style.height = 32; tfNewEmail.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfNewEmail, "Nhập Email Khôi Phục Mới", 120, 2);
+                    var tfCurPw = new TextField("Mật khẩu:") { maxLength = 64, isPasswordField = true };
+                    tfCurPw.style.height = 32; tfCurPw.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfCurPw, "Nhập Mật Khẩu Hiện Tại", 64, 1);
+                    var btnSaveEmail = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        online.UpdateRecoveryEmail(tfNewEmail.value, tfCurPw.value, res =>
+                        {
+                            _settingsFeedbackText = res?.message ?? "";
+                            _settingsFeedbackIsError = res == null || !res.ok;
+                            if (res != null && res.ok) _settingsSecuritySubTab = 0;
+                            RebuildSettings();
+                        });
+                    }) { text = "Lưu Email Khôi Phục", style = { height = 34, fontSize = 11.5f } };
+                    btnSaveEmail.AddToClassList("btn-primary");
+                    box.Add(tfNewEmail); box.Add(tfCurPw); box.Add(btnSaveEmail);
+                    cardAcc.Add(box);
+                }
+                else if (_settingsSecuritySubTab == 2)
+                {
+                    var box = new VisualElement { style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8, marginBottom = 6, backgroundColor = new Color(0.14f, 0.11f, 0.10f) } };
+                    SetBorderAndRadius(box, new Color(0.55f, 0.42f, 0.28f), 1.2f, 8f);
+                    var tfCurPw = new TextField("MK hiện tại:") { maxLength = 64, isPasswordField = true };
+                    tfCurPw.style.height = 32; tfCurPw.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfCurPw, "Mật Khẩu Hiện Tại", 64, 1);
+                    var tfNewPw = new TextField("MK mới:") { maxLength = 64, isPasswordField = true };
+                    tfNewPw.style.height = 32; tfNewPw.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfNewPw, "Mật Khẩu Mới (6–64 ký tự)", 64, 1);
+                    var tfConfPw = new TextField("Nhập lại:") { maxLength = 64, isPasswordField = true };
+                    tfConfPw.style.height = 32; tfConfPw.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfConfPw, "Xác Nhận Mật Khẩu Mới", 64, 1);
+                    var btnChgPw = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        online.ChangePassword(tfCurPw.value, tfNewPw.value, tfConfPw.value, res =>
+                        {
+                            _settingsFeedbackText = res?.message ?? "";
+                            _settingsFeedbackIsError = res == null || !res.ok;
+                            if (res != null && res.ok) _settingsSecuritySubTab = 0;
+                            RebuildSettings();
+                        });
+                    }) { text = "Cập Nhật Mật Khẩu", style = { height = 34, fontSize = 11.5f } };
+                    btnChgPw.AddToClassList("btn-primary");
+                    box.Add(tfCurPw); box.Add(tfNewPw); box.Add(tfConfPw); box.Add(btnChgPw);
+                    cardAcc.Add(box);
+                }
+                else if (_settingsSecuritySubTab == 3)
+                {
+                    var box = new VisualElement { style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8, marginBottom = 6, backgroundColor = new Color(0.14f, 0.11f, 0.10f) } };
+                    SetBorderAndRadius(box, new Color(0.55f, 0.42f, 0.28f), 1.2f, 8f);
+                    box.Add(new Label("Tạo mới Mã Khôi Phục 1 Lần (KVCT-XXXX-XXXX-XXXX) để đặt lại mật khẩu khi không có Email:")
+                    { style = { fontSize = 11f, whiteSpace = WhiteSpace.Normal, marginBottom = 4 } });
+                    var tfCurPw = new TextField("Mật khẩu:") { maxLength = 64, isPasswordField = true };
+                    tfCurPw.style.height = 32; tfCurPw.style.marginBottom = 4;
+                    BootOverlayController.AttachTouchKeyboard(tfCurPw, "Nhập Mật Khẩu Xác Nhận", 64, 1);
+                    var btnGenRc = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        online.RotateRecoveryCode(tfCurPw.value, res =>
+                        {
+                            _settingsFeedbackText = res?.message ?? "";
+                            _settingsFeedbackIsError = res == null || !res.ok;
+                            if (res != null && res.ok) _settingsSecuritySubTab = 0;
+                            RebuildSettings();
+                        });
+                    }) { text = "Tạo Mã Khôi Phục Mới", style = { height = 34, fontSize = 11.5f } };
+                    btnGenRc.AddToClassList("btn-primary");
+                    box.Add(tfCurPw); box.Add(btnGenRc);
+                    cardAcc.Add(box);
+                }
+                else if (_settingsSecuritySubTab == 4)
+                {
+                    var box = new VisualElement { style = { paddingTop = 6, paddingBottom = 6, paddingLeft = 8, paddingRight = 8, marginBottom = 6, backgroundColor = new Color(0.14f, 0.11f, 0.10f) } };
+                    SetBorderAndRadius(box, new Color(0.36f, 0.72f, 0.56f), 1.2f, 8f);
+                    box.Add(new Label("Lịch Sử Bản Lưu Đám Mây (5 mốc tự động) & Thùng Rác 7 Ngày:")
+                    { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, whiteSpace = WhiteSpace.Normal, marginBottom = 5 } });
+
+                    if (_cachedCloudBackups == null)
+                    {
+                        box.Add(new Label("Đang tải danh sách bản sao lưu từ máy chủ...") { style = { fontSize = 11f, marginBottom = 4 } });
+                    }
+                    else
+                    {
+                        var snaps = _cachedCloudBackups.snapshots;
+                        if (snaps != null && snaps.Length > 0)
+                        {
+                            for (int i = 0; i < snaps.Length; i++)
+                            {
+                                var s = snaps[i];
+                                string snapId = s.id;
+                                int occ = s.summary != null ? s.summary.occupiedCount : 0;
+                                var sRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 4 } };
+                                sRow.Add(new Label($"#{s.cloudSeq} · {FormatCloudEpochLocal(s.createdAtMs)} ({occ} NV · {s.reason})")
+                                { enableRichText = false, style = { fontSize = 10.5f, flexGrow = 1, whiteSpace = WhiteSpace.Normal, marginRight = 4 } });
+                                var bRest = new Button(() =>
+                                {
+                                    RemakeAudioService.Instance?.PlayClick();
+                                    online.RestoreCloudBackup(snapId, (ok, msg) =>
+                                    {
+                                        _settingsFeedbackText = msg ?? "";
+                                        _settingsFeedbackIsError = !ok;
+                                        BootOverlayController.Instance?.ShowNotification(ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning, msg ?? "", RemakeNotifyZone.GrandTop, !ok);
+                                        RebuildSettings();
+                                    });
+                                }) { text = "Khôi Phục", style = { minHeight = 28, fontSize = 10.5f, flexShrink = 0 } };
+                                bRest.AddToClassList("btn-secondary");
+                                sRow.Add(bRest);
+                                box.Add(sRow);
+                            }
+                        }
+                        else
+                        {
+                            box.Add(new Label("Chưa có bản sao lưu lịch sử nào (bản sao lưu tự tạo mỗi khi cập nhật Đám Mây).") { style = { fontSize = 10.5f, whiteSpace = WhiteSpace.Normal, marginBottom = 4 } });
+                        }
+
+                        var trash = _cachedCloudBackups.deletedSlots;
+                        if (trash != null && trash.Length > 0)
+                        {
+                            box.Add(new Label("Thùng Rác Nhân Vật Đã Xóa (Lưu 7 ngày):")
+                            { style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold, marginTop = 6, marginBottom = 4, color = new Color(0.95f, 0.78f, 0.36f) } });
+                            for (int i = 0; i < trash.Length; i++)
+                            {
+                                var tr = trash[i];
+                                string trId = tr.id;
+                                int targetSlot = tr.slotIndex;
+                                string dao = tr.summary != null && !string.IsNullOrEmpty(tr.summary.daoName) ? tr.summary.daoName : $"Ô #{targetSlot + 1}";
+                                var tRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 4 } };
+                                tRow.Add(new Label($"{dao} (Ô #{targetSlot + 1} · Xóa {FormatCloudEpochLocal(tr.deletedAtMs)})")
+                                { enableRichText = false, style = { fontSize = 10.5f, flexGrow = 1, whiteSpace = WhiteSpace.Normal, marginRight = 4 } });
+                                var bTr = new Button(() =>
+                                {
+                                    RemakeAudioService.Instance?.PlayClick();
+                                    online.RestoreDeletedSlot(trId, targetSlot, (ok, msg) =>
+                                    {
+                                        _settingsFeedbackText = msg ?? "";
+                                        _settingsFeedbackIsError = !ok;
+                                        BootOverlayController.Instance?.ShowNotification(ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning, msg ?? "", RemakeNotifyZone.GrandTop, !ok);
+                                        online.FetchCloudBackups(r2 => { _cachedCloudBackups = r2; if (body.panel != null) RebuildSettings(); });
+                                    });
+                                }) { text = "Phục Hồi", style = { minHeight = 28, fontSize = 10.5f, flexShrink = 0 } };
+                                bTr.AddToClassList("btn-primary");
+                                tRow.Add(bTr);
+                                box.Add(tRow);
+                            }
+                        }
+                    }
+                    cardAcc.Add(box);
+                }
+            }
+
+            // PRIMARY SYNC & EXPORT & LOGOUT ROW
+            var accBtnRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.SpaceBetween } };
             var btnSyncCloud = new Button(() =>
             {
                 RemakeAudioService.Instance?.PlayClick();
                 if (online == null) return;
                 online.ForceCloudSyncNow((ok, msg) =>
                 {
+                    _settingsFeedbackText = string.IsNullOrEmpty(msg) ? (ok ? "Đã đồng bộ Đám Mây!" : "Chưa kết nối máy chủ.") : msg;
+                    _settingsFeedbackIsError = !ok;
                     BootOverlayController.Instance?.ShowNotification(
                         ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning,
-                        string.IsNullOrEmpty(msg) ? (ok ? "Đã đồng bộ Đám Mây!" : "Chưa kết nối máy chủ.") : msg,
-                        RemakeNotifyZone.GrandTop);
+                        _settingsFeedbackText,
+                        RemakeNotifyZone.GrandTop,
+                        !ok);
+                    if (body.panel != null) RebuildSettings();
                 });
             })
             {
                 text = "Đồng Bộ Đám Mây",
-                style = { flexGrow = 1, marginRight = 6, height = 34, fontSize = 11.5f }
+                style = { flexGrow = 1, marginRight = 4, marginBottom = 5, minHeight = 36, fontSize = 11f }
             };
             btnSyncCloud.AddToClassList("btn-secondary");
+
+            var btnExportBackup = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                string json = SaveService.ExportFullProfileBackupJson();
+                string fname = $"KhiVanChiTu_Backup_{DateTime.Now:yyyyMMdd_HHmm}.json";
+                bool ok = PlatformWebBridge.TryDownloadTextFile(fname, json);
+                BootOverlayController.Instance?.ShowNotification(
+                    ok ? RemakeNotifyCategory.QuestDiary : RemakeNotifyCategory.Warning,
+                    ok ? $"Đã xuất bản sao lưu {fname}!" : "Không thể xuất tệp sao lưu trên thiết bị này.",
+                    RemakeNotifyZone.GrandTop,
+                    !ok);
+            })
+            {
+                text = "Tải Sao Lưu (.json)",
+                style = { flexGrow = 1, marginRight = 4, marginBottom = 5, minHeight = 36, fontSize = 11f }
+            };
+            btnExportBackup.AddToClassList("btn-compact");
 
             var btnLogout = new Button(() =>
             {
                 RemakeAudioService.Instance?.PlayClick();
-                online?.LogoutToLoginScreen();
-                OnRequestCloseDrawer?.Invoke();
-                SceneFlowController.Instance?.ReturnToMainMenu();
+                if (online != null && online.HasPendingCloudDirty && !online.IsConnected && !_confirmUnsyncedLogout)
+                {
+                    _confirmUnsyncedLogout = true;
+                    _settingsFeedbackText = "Cảnh báo: Có tiến độ mới chưa đồng bộ lên Đám Mây (đang ngoại tuyến). Bấm 'Xác Nhận Đăng Xuất' lần nữa nếu vẫn muốn thoát.";
+                    _settingsFeedbackIsError = true;
+                    RebuildSettings();
+                    return;
+                }
+                _confirmUnsyncedLogout = false;
+                if (online != null)
+                {
+                    online.LogoutToLoginScreen(false, (ok, msg) =>
+                    {
+                        OnRequestCloseDrawer?.Invoke();
+                        SceneFlowController.Instance?.ReturnToMainMenu();
+                    });
+                }
+                else
+                {
+                    OnRequestCloseDrawer?.Invoke();
+                    SceneFlowController.Instance?.ReturnToMainMenu();
+                }
             })
             {
-                text = "Đăng Xuất / Đổi TK",
-                style = { flexGrow = 1, height = 34, fontSize = 11.5f }
+                text = _confirmUnsyncedLogout ? "Xác Nhận Đăng Xuất" : "Đăng Xuất / Đổi TK",
+                style = { flexGrow = 1, marginBottom = 5, minHeight = 36, fontSize = 11f }
             };
             btnLogout.AddToClassList("btn-danger");
 
             accBtnRow.Add(btnSyncCloud);
+            accBtnRow.Add(btnExportBackup);
             accBtnRow.Add(btnLogout);
             cardAcc.Add(accBtnRow);
+
+            if (online != null && isAcc)
+            {
+                var btnLogoutAll = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    online.LogoutAllDevices(res =>
+                    {
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, res?.message ?? "Đã đăng xuất tất cả thiết bị.", RemakeNotifyZone.GrandTop);
+                        OnRequestCloseDrawer?.Invoke();
+                        SceneFlowController.Instance?.ReturnToMainMenu();
+                    });
+                })
+                {
+                    text = "Đăng Xuất Khỏi Tất Cả Thiết Bị Khác",
+                    style = { marginTop = 2, minHeight = 32, fontSize = 11f }
+                };
+                btnLogoutAll.AddToClassList("btn-compact");
+                cardAcc.Add(btnLogoutAll);
+            }
             body.Add(cardAcc);
 
             // 1. AUDIO & LIVE VOLUME SLIDERS CARD
@@ -3395,6 +3817,7 @@ namespace KhiVanChiTu.Remake
 
             AddChoiceRow(cardAudio, "Âm thanh SFX:", new[] { "Tắt", "Bật" }, g.soundEnabled ? 1 : 0, idx => svc?.SetAudioEnabled(idx == 1, g.musicEnabled));
             AddChoiceRow(cardAudio, "Nhạc nền:", new[] { "Tắt", "Bật" }, g.musicEnabled ? 1 : 0, idx => svc?.SetAudioEnabled(g.soundEnabled, idx == 1));
+            AddChoiceRow(cardAudio, "Rung xúc giác:", new[] { "Tắt", "Bật" }, g.hapticsEnabled ? 1 : 0, idx => svc?.SetHapticsEnabled(idx == 1));
             AddVolumeSliderRow(cardAudio, "slider-vol-master", "Âm lượng tổng:", g.masterVolume, (v, save) => svc?.SetMasterVolume(v, save), true);
             AddVolumeSliderRow(cardAudio, "slider-vol-music", "Nhạc nền (BGM):", g.musicVolume, (v, save) => svc?.SetMusicVolume(v, save), false);
             AddVolumeSliderRow(cardAudio, "slider-vol-ambience", "Môi trường:", g.ambienceVolume, (v, save) => svc?.SetAmbienceVolume(v, save), false);
@@ -3442,6 +3865,45 @@ namespace KhiVanChiTu.Remake
                 cardGfx.Add(warnBox);
             }
             body.Add(cardGfx);
+
+            // 3. FAULT RECOVERY & SUPPORT CARD
+            var cardSupport = new VisualElement();
+            cardSupport.AddToClassList("card-light");
+            cardSupport.style.marginBottom = 8;
+            var supHeading = HeadingLabel("Hỗ Trợ & Xử Lý Sự Cố", 15.5f);
+            supHeading.style.marginBottom = 6;
+            cardSupport.Add(supHeading);
+            var supRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            var btnRescue = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                eng?.RescueUnstuckPlayer();
+                OnRequestCloseDrawer?.Invoke();
+            })
+            {
+                name = "btn-settings-rescue",
+                text = "Thoát Kẹt / Về Thành An Toàn",
+                style = { flexGrow = 1, marginRight = 6, marginBottom = 4, minHeight = 36, fontSize = 11.5f }
+            };
+            btnRescue.AddToClassList("btn-secondary");
+            var btnCopyDiag = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                string diag = BuildDiagnosticCode();
+                GUIUtility.systemCopyBuffer = diag;
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.QuestDiary, $"Đã chép mã chẩn đoán: {diag}", RemakeNotifyZone.GrandTop);
+            })
+            {
+                name = "btn-settings-diag",
+                text = "Sao Chép Mã Chẩn Đoán",
+                style = { flexGrow = 1, marginBottom = 4, minHeight = 36, fontSize = 11.5f }
+            };
+            btnCopyDiag.AddToClassList("btn-compact");
+            supRow.Add(btnRescue);
+            supRow.Add(btnCopyDiag);
+            cardSupport.Add(supRow);
+            body.Add(cardSupport);
+
             ApplyDarkThemeContrastPass(body);
         }
 
@@ -3522,7 +3984,7 @@ namespace KhiVanChiTu.Remake
                 {
                     0 => !string.IsNullOrEmpty(r.powerText) ? $"LC {r.powerText}" : $"LC {CultivationTable.FormatNumber(r.score)}",
                     1 => !string.IsNullOrEmpty(r.realmMeta) ? r.realmMeta : $"Tầng {r.score / 100}",
-                    2 => $"Tầng {r.score} · {r.subscore}★",
+                    2 => $"Tầng {Mathf.Max(r.towerFloor, (int)r.score)} · LC {CultivationTable.FormatNumber(r.subscore)}",
                     _ => $"Ải {Mathf.Max(1, (int)(r.score / 1000000))} · {r.subscore} Quái"
                 };
             }
@@ -3665,6 +4127,7 @@ namespace KhiVanChiTu.Remake
                         bool isMe = svc != null && rowData.ownerId == svc.MyUserId;
                         var nameLbl = new Label(isMe ? $"{rowData.displayName} (Bạn)" : rowData.displayName)
                         {
+                            enableRichText = false,
                             pickingMode = PickingMode.Ignore,
                             style =
                             {
@@ -3763,6 +4226,7 @@ namespace KhiVanChiTu.Remake
                         var txtWrap = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1 } };
                         txtWrap.Add(new Label(isMe ? $"{r.displayName} (Bạn)" : r.displayName)
                         {
+                            enableRichText = false,
                             pickingMode = PickingMode.Ignore,
                             style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, color = isMe ? new Color(0.08f, 0.46f, 0.34f) : new Color(0.16f, 0.24f, 0.22f), overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap }
                         });
@@ -3861,6 +4325,7 @@ namespace KhiVanChiTu.Remake
             var info = new VisualElement { style = { flexGrow = 1 } };
             info.Add(new Label($"Hồ Sơ Đạo Hữu · {p.daoName}")
             {
+                enableRichText = false,
                 style = { fontSize = 13.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.12f, 0.30f, 0.24f) }
             });
             info.Add(new Label($"{p.realmText} · Lực Chiến: {p.combatPowerText}")
@@ -3939,6 +4404,7 @@ namespace KhiVanChiTu.Remake
                 bool isAnnounce = c.kind == "announce";
                 var lbl = new Label(isAnnounce ? c.message : $"{c.daoName}: {c.message}")
                 {
+                    enableRichText = false,
                     style =
                     {
                         fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, marginBottom = 4,
@@ -3986,6 +4452,7 @@ namespace KhiVanChiTu.Remake
             var tf = new TextField { name = "world-chat-input", value = _worldChatDraft, maxLength = 160 };
             tf.style.flexGrow = 1; tf.style.height = 34; tf.style.marginRight = 6;
             tf.RegisterValueChangedCallback(evt => _worldChatDraft = evt.newValue ?? "");
+            BootOverlayController.AttachTouchKeyboard(tf, "Nhập Tin Nhắn Thế Giới", 160, 0);
             void SubmitChat()
             {
                 if (string.IsNullOrWhiteSpace(tf.value)) return;
@@ -4045,8 +4512,9 @@ namespace KhiVanChiTu.Remake
             meCard.Add(new Label($"Mã Đạo Hữu: {(svc != null && !string.IsNullOrEmpty(svc.MyUsername) ? svc.MyUsername : "(Chưa kết nối)")}") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal } });
             meCard.Add(new Label($"Hộ Pháp đang chờ hỗ trợ đột phá: +{save.hoPhapBonusSteps}/3% · Dùng Truyền Công +5% Tu Vi 1 lần/ngày.") { style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
             var addRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
-            var tfFriend = new TextField { value = "" };
+            var tfFriend = new TextField { value = "", maxLength = 40 };
             tfFriend.style.flexGrow = 1; tfFriend.style.height = 32; tfFriend.style.marginRight = 6;
+            BootOverlayController.AttachTouchKeyboard(tfFriend, "Nhập Tên Tài Khoản Bạn Bè", 40, 0);
             addRow.Add(tfFriend);
             var btnAdd = new Button(() => svc?.AddFriendByUsernameOrId(tfFriend.value)) { text = "Kết Bạn" };
             btnAdd.AddToClassList("btn-compact");
@@ -4070,9 +4538,9 @@ namespace KhiVanChiTu.Remake
             {
                 foreach (var f in svc.Friends)
                 {
-                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.86f, 0.89f, 0.86f) } };
+                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.86f, 0.89f, 0.86f) } };
                     string stLbl = f.state == 0 ? (f.online ? "Online" : "Offline") : f.state == 2 ? "Chờ chấp nhận" : "Đã gửi lời mời";
-                    row.Add(new Label($"{f.displayName} ({stLbl})") { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1 } });
+                    row.Add(new Label($"{f.displayName} ({stLbl})") { enableRichText = false, style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, marginBottom = 2 } });
 
                     var acts = new VisualElement { style = { flexDirection = FlexDirection.Row } };
                     if (f.state == 2)
@@ -4100,11 +4568,12 @@ namespace KhiVanChiTu.Remake
                 dmCard.AddToClassList("card-light");
                 dmCard.Add(new Label("Nhắn Riêng Đạo Hữu:") { style = { unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 4 } });
                 foreach (var dm in svc.ActiveDmHistory)
-                    dmCard.Add(new Label($"{dm.fromName}: {dm.message}") { style = { fontSize = 11, whiteSpace = WhiteSpace.Normal, marginBottom = 2 } });
+                    dmCard.Add(new Label($"{dm.fromName}: {dm.message}") { enableRichText = false, style = { fontSize = 11, whiteSpace = WhiteSpace.Normal, marginBottom = 2 } });
 
                 var dmRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
-                var tfDm = new TextField { value = "" };
+                var tfDm = new TextField { value = "", maxLength = 200 };
                 tfDm.style.flexGrow = 1; tfDm.style.height = 30; tfDm.style.marginRight = 6;
+                BootOverlayController.AttachTouchKeyboard(tfDm, "Nhập Tin Nhắn Riêng", 200, 0);
                 dmRow.Add(tfDm);
                 var btnDmSend = new Button(() => { svc.SendDm(svc.ActiveDmFriendId, tfDm.value); tfDm.value = ""; }) { text = "Gửi DM" };
                 btnDmSend.AddToClassList("btn-compact");

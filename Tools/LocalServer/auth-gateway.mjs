@@ -160,8 +160,9 @@ export function maskEmail(email) {
 }
 
 export function computeLegacyCustomAuthId(normUser, password) {
+  // Byte-for-byte match with C# RemakeTextSanitizer.ComputeAccountCustomAuthId ("kvacc-" + first 24 bytes = 48 hex chars)
   const digest = createHash('sha256').update(`kvct-auth-v1:${normUser}:${password}`, 'utf8').digest('hex');
-  return 'kvct_' + digest;
+  return 'kvacc-' + digest.slice(0, 48);
 }
 
 export function hashSecretWithSalt(secret, salt) {

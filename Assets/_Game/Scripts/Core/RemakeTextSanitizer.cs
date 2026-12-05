@@ -63,12 +63,43 @@ namespace KhiVanChiTu.Remake
 
         private static int _randomCursor;
 
+        private static readonly HashSet<string> WeakPasswords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "123456", "1234567", "12345678", "123456789", "1234567890", "000000", "111111", "666666", "888888",
+            "abcdef", "abc123", "qwerty", "qwerty123", "password", "password1", "pass123", "admin123", "khivanchitu"
+        };
+
+        private static readonly Regex EmailPattern = new Regex(@"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,24}$", RegexOptions.Compiled);
+
+        public static string StripInvisibleAndControls(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            var sb = new StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if ((c >= '\u200B' && c <= '\u200F') || (c >= '\u202A' && c <= '\u202E') || c == '\u2060' || c == '\uFEFF')
+                    continue;
+                if (c < ' ' && !char.IsWhiteSpace(c)) continue;
+                sb.Append(c);
+            }
+            return sb.ToString().Normalize(NormalizationForm.FormC);
+        }
+
+        public static string StripRichTextTags(string raw)
+        {
+            string clean = StripInvisibleAndControls(raw);
+            if (clean.IndexOf('<') < 0 && clean.IndexOf('>') < 0) return clean;
+            return clean.Replace("<", "").Replace(">", "");
+        }
+
         public static string CollapseWhitespace(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            var sb = new StringBuilder(raw.Length);
+            string stripped = StripInvisibleAndControls(raw);
+            if (string.IsNullOrWhiteSpace(stripped)) return string.Empty;
+            var sb = new StringBuilder(stripped.Length);
             bool prevSpace = false;
-            string trimmed = raw.Trim();
+            string trimmed = stripped.Trim();
             for (int i = 0; i < trimmed.Length; i++)
             {
                 char c = trimmed[i];
@@ -111,21 +142,63 @@ namespace KhiVanChiTu.Remake
             return ascii.Replace(" ", "");
         }
 
-        public static bool ValidateUsername(string rawUser, out string normalized, out string error)
+        public static string BuildSafeAccountProfileId(string rawUsername)
+        {
+            string norm = CollapseWhitespace(rawUsername).ToLowerInvariant();
+            if (string.IsNullOrEmpty(norm)) return "acc_user";
+            var sb = new StringBuilder("acc_", 40);
+            for (int i = 0; i < norm.Length && sb.Length < 38; i++)
+            {
+                char c = norm[i];
+                if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+                    sb.Append(c);
+                else if (c == '.')
+                    sb.Append("__");
+                else
+                    sb.Append('_');
+            }
+            string id = sb.ToString();
+            if (id.Length > 40) id = id.Substring(0, 40);
+            return id;
+        }
+
+        public static bool ValidateUsername(string rawUser, out string normalized, out string error, bool allowLegacyDot = false)
         {
             normalized = CollapseWhitespace(rawUser).ToLowerInvariant();
+            if (string.IsNullOrEmpty(normalized))
+            {
+                error = "Vui lòng nhập tên tài khoản.";
+                return false;
+            }
             if (normalized.Length < 4 || normalized.Length > 20)
             {
-                error = "Tên tài khoản cần từ 4 đến 20 ký tự.";
+                error = "Tên tài khoản phải dài từ 4 đến 20 ký tự.";
                 return false;
             }
             for (int i = 0; i < normalized.Length; i++)
             {
                 char c = normalized[i];
-                bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+                bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || (allowLegacyDot && c == '.');
                 if (!ok)
                 {
-                    error = "Tên tài khoản chỉ gồm chữ thường (a-z), số (0-9), dấu chấm hoặc gạch dưới.";
+                    error = "Tên tài khoản chỉ dùng chữ thường không dấu (a-z), số (0-9) và dấu gạch dưới (_).";
+                    return false;
+                }
+            }
+            if (!allowLegacyDot)
+            {
+                string compact = normalized.Replace("_", "");
+                for (int i = 0; i < ReservedSystemPrefixes.Length; i++)
+                {
+                    if (compact == ReservedSystemPrefixes[i] || compact.StartsWith(ReservedSystemPrefixes[i], StringComparison.Ordinal))
+                    {
+                        error = "Tên tài khoản này thuộc danh xưng hệ thống, vui lòng chọn tên khác.";
+                        return false;
+                    }
+                }
+                if (ContainsProfanity(normalized))
+                {
+                    error = "Tên tài khoản chứa từ ngữ không phù hợp thuần phong mỹ tục.";
                     return false;
                 }
             }
@@ -133,17 +206,61 @@ namespace KhiVanChiTu.Remake
             return true;
         }
 
-        public static bool ValidatePassword(string rawPass, out string error)
+        public static bool ValidateEmail(string rawEmail, out string normalized, out string error)
         {
-            if (string.IsNullOrEmpty(rawPass) || rawPass.Length < 6)
+            normalized = CollapseWhitespace(rawEmail).ToLowerInvariant();
+            if (string.IsNullOrEmpty(normalized))
             {
-                error = "Mật khẩu phải có tối thiểu 6 ký tự.";
+                error = "Vui lòng nhập Email để khôi phục khi quên mật khẩu.";
                 return false;
             }
-            if (rawPass.Length > 64)
+            if (normalized.Length > 120 || !EmailPattern.IsMatch(normalized) || normalized.EndsWith("@kvct.local", StringComparison.Ordinal))
             {
-                error = "Mật khẩu tối đa 64 ký tự.";
+                error = "Địa chỉ Email không hợp lệ (ví dụ: tenban@gmail.com).";
                 return false;
+            }
+            error = null;
+            return true;
+        }
+
+        public static bool ValidatePassword(string rawPass, out string error, string username = null, string email = null, bool checkWeak = false)
+        {
+            if (string.IsNullOrEmpty(rawPass))
+            {
+                error = "Vui lòng nhập mật khẩu.";
+                return false;
+            }
+            if (rawPass.Length < 6 || rawPass.Length > 64)
+            {
+                error = "Mật khẩu phải dài từ 6 đến 64 ký tự.";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(rawPass))
+            {
+                error = "Mật khẩu không được chỉ gồm khoảng trắng.";
+                return false;
+            }
+            for (int i = 0; i < rawPass.Length; i++)
+            {
+                if (rawPass[i] < ' ' || rawPass[i] == 127)
+                {
+                    error = "Mật khẩu không được chứa ký tự điều khiển hoặc xuống dòng.";
+                    return false;
+                }
+            }
+            if (checkWeak)
+            {
+                bool allSame = true;
+                for (int i = 1; i < rawPass.Length; i++)
+                    if (rawPass[i] != rawPass[0]) { allSame = false; break; }
+                string emailLocal = !string.IsNullOrEmpty(email) && email.Contains("@") ? email.Split('@')[0] : "";
+                if (allSame || WeakPasswords.Contains(rawPass) ||
+                    (!string.IsNullOrEmpty(username) && string.Equals(rawPass, username, StringComparison.OrdinalIgnoreCase)) ||
+                    (emailLocal.Length >= 4 && string.Equals(rawPass, emailLocal, StringComparison.OrdinalIgnoreCase)))
+                {
+                    error = "Mật khẩu quá đơn giản (không trùng tên tài khoản hoặc dãy số/chữ dễ đoán).";
+                    return false;
+                }
             }
             error = null;
             return true;
@@ -233,14 +350,15 @@ namespace KhiVanChiTu.Remake
 
         public static bool ContainsProfanity(string text)
         {
-            if (string.IsNullOrWhiteSpace(text)) return false;
-            string lowerNorm = text.Normalize(NormalizationForm.FormC).ToLowerInvariant();
+            string clean = StripInvisibleAndControls(text);
+            if (string.IsNullOrWhiteSpace(clean)) return false;
+            string lowerNorm = clean.Normalize(NormalizationForm.FormC).ToLowerInvariant();
             for (int i = 0; i < AccentedVnBadWords.Length; i++)
             {
                 if (lowerNorm.Contains(AccentedVnBadWords[i]))
                     return true;
             }
-            string ascii = FoldVietnameseToAsciiLower(text)
+            string ascii = FoldVietnameseToAsciiLower(clean)
                 .Replace('0', 'o')
                 .Replace('1', 'i')
                 .Replace('3', 'e')

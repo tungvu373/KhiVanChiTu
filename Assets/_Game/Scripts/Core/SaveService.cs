@@ -1,21 +1,35 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using KhiVanChiTu.Collaboration;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace KhiVanChiTu.Remake
 {
+    [Serializable]
+    public sealed class RemakeSlotsManifest
+    {
+        public long lastCloudSeq;
+        public long lastSyncedUtcTicks;
+        public long[] slotDeletedAtMs = new long[SaveService.MaxCharacterSlots];
+        public long[] slotDeletedRevision = new long[SaveService.MaxCharacterSlots];
+    }
+
     public static class SaveService
     {
         public const string BaseSaveFileName = "KhiVanChiTu_RemakeSave.json";
+        public const string SlotsManifestFileName = "KhiVanChiTu_SlotsManifest.json";
         public const string TestAllProfileId = "test_all";
-        public const int CurrentSchemaVersion = 7;
+        public const int CurrentSchemaVersion = 8;
         public const int MaxCharacterSlots = 3;
         private static string _profileOverride;
         private static int _activeSlotIndex;
         private static RemakeSaveData _cached;
+        private static RemakeSlotsManifest _manifestCached;
+        private static string _manifestPathCached;
         private static string _loadedSavePath;
         private static bool _primaryIsKnownGood;
 
@@ -24,6 +38,8 @@ namespace KhiVanChiTu.Remake
         public static event Action OnSaveWritten;
 
         public static bool IsTestAllProfileActive => string.Equals(_profileOverride, TestAllProfileId, StringComparison.Ordinal);
+
+        public static string BuildAccountProfileId(string username) => RemakeTextSanitizer.BuildSafeAccountProfileId(username);
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")]
@@ -35,13 +51,29 @@ namespace KhiVanChiTu.Remake
         {
             _profileOverride = null;
             _activeSlotIndex = 0;
+            OnSaveWritten = null;
             ClearLoadedSave();
         }
 
         public static void SetProfileOverride(string profileId)
         {
-            _profileOverride = string.IsNullOrEmpty(profileId) ? null : profileId;
+            string sanitized = string.IsNullOrEmpty(profileId) ? null : profileId;
+            if (!string.IsNullOrEmpty(sanitized) && sanitized.StartsWith("acc_", StringComparison.Ordinal))
+            {
+                // Sanitize any legacy dotted account username before WorkspaceSaveProfile.ValidateId sees it!
+                sanitized = BuildAccountProfileId(sanitized.Substring(4));
+            }
+            _profileOverride = sanitized;
             _activeSlotIndex = 0;
+            _manifestCached = null;
+            _manifestPathCached = null;
+            ClearLoadedSave();
+        }
+
+        public static void ReloadFromDiskAfterHydration()
+        {
+            _manifestCached = null;
+            _manifestPathCached = null;
             ClearLoadedSave();
         }
 
@@ -99,9 +131,55 @@ namespace KhiVanChiTu.Remake
             return loaded;
         }
 
-        public static bool DeleteSlot(int slotIndex)
+        public static string GetSlotsManifestPath()
+        {
+            string profile = ResolveProfileId();
+            string fileName = WorkspaceSaveProfile.FileName(SlotsManifestFileName, profile);
+            return Path.Combine(Application.persistentDataPath, fileName);
+        }
+
+        public static RemakeSlotsManifest LoadSlotsManifest()
+        {
+            string path = GetSlotsManifestPath();
+            if (_manifestCached != null && _manifestPathCached == path)
+                return _manifestCached;
+            RemakeSlotsManifest m = null;
+            foreach (string candidate in new[] { path, path + ".bak" })
+            {
+                try
+                {
+                    if (!File.Exists(candidate)) continue;
+                    string raw = File.ReadAllText(candidate);
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    var parsed = JsonUtility.FromJson<RemakeSlotsManifest>(raw);
+                    if (parsed != null) { m = parsed; break; }
+                }
+                catch { }
+            }
+            if (m == null) m = new RemakeSlotsManifest();
+            if (m.slotDeletedAtMs == null || m.slotDeletedAtMs.Length != MaxCharacterSlots)
+                m.slotDeletedAtMs = new long[MaxCharacterSlots];
+            if (m.slotDeletedRevision == null || m.slotDeletedRevision.Length != MaxCharacterSlots)
+                m.slotDeletedRevision = new long[MaxCharacterSlots];
+            _manifestCached = m;
+            _manifestPathCached = path;
+            return m;
+        }
+
+        public static void SaveSlotsManifest(RemakeSlotsManifest manifest)
+        {
+            if (manifest == null) return;
+            string path = GetSlotsManifestPath();
+            WriteFileAtomic(path, JsonUtility.ToJson(manifest), keepBackup: true);
+            _manifestCached = manifest;
+            _manifestPathCached = path;
+        }
+
+        public static bool DeleteSlot(int slotIndex, bool recordTombstone = true)
         {
             int clamped = Mathf.Clamp(slotIndex, 0, MaxCharacterSlots - 1);
+            var existing = PeekSlot(clamped);
+            long prevRev = existing != null ? existing.saveRevision : 0;
             string path = GetSaveFilePathForSlot(clamped);
             bool deleted = false;
             foreach (string candidate in new[] { path, path + ".bak", path + ".tmp" })
@@ -112,12 +190,55 @@ namespace KhiVanChiTu.Remake
                     deleted = true;
                 }
             }
+            if (recordTombstone && (deleted || (existing != null && existing.hasCreatedCharacter)))
+            {
+                var manifest = LoadSlotsManifest();
+                manifest.slotDeletedAtMs[clamped] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                manifest.slotDeletedRevision[clamped] = Math.Max(manifest.slotDeletedRevision[clamped], prevRev) + 1;
+                SaveSlotsManifest(manifest);
+            }
             if (clamped == _activeSlotIndex)
                 ClearLoadedSave();
+            if (deleted && recordTombstone)
+                OnSaveWritten?.Invoke();
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (deleted) WebGLBridge_SyncIndexedDb();
 #endif
             return deleted;
+        }
+
+        public static void ApplyCloudDeletionTombstone(int slotIndex, long deletedAtMs)
+        {
+            int clamped = Mathf.Clamp(slotIndex, 0, MaxCharacterSlots - 1);
+            if (deletedAtMs <= 0) return;
+            var manifest = LoadSlotsManifest();
+            var local = PeekSlot(clamped);
+            if (local != null && local.hasCreatedCharacter)
+            {
+                long localSavedMs = local.lastSavedUtcTicks > 0
+                    ? new DateTimeOffset(local.lastSavedUtcTicks, TimeSpan.Zero).ToUnixTimeMilliseconds()
+                    : 0;
+                if (deletedAtMs >= localSavedMs)
+                {
+                    DeleteSlot(clamped, recordTombstone: false);
+                }
+            }
+            manifest.slotDeletedAtMs[clamped] = Math.Max(manifest.slotDeletedAtMs[clamped], deletedAtMs);
+            SaveSlotsManifest(manifest);
+        }
+
+        public static void DeleteAllLocalSlotsForCurrentProfile()
+        {
+            for (int i = 0; i < MaxCharacterSlots; i++)
+                DeleteSlot(i, recordTombstone: false);
+            string mPath = GetSlotsManifestPath();
+            foreach (string c in new[] { mPath, mPath + ".bak", mPath + ".tmp" })
+            {
+                if (File.Exists(c)) File.Delete(c);
+            }
+            _manifestCached = null;
+            _manifestPathCached = null;
+            ClearLoadedSave();
         }
 
         public static int FindFirstOccupiedSlotOrDefault()
@@ -172,56 +293,30 @@ namespace KhiVanChiTu.Remake
             long savedAt = DateTime.UtcNow.Ticks;
             long previousSavedAt = target.lastSavedUtcTicks;
             long previousTick = target.lastTickUtcTicks;
-            target.lastSavedUtcTicks = savedAt;
+            long previousRev = target.saveRevision;
+            target.schemaVersion = CurrentSchemaVersion;
+            target.lastSavedUtcTicks = Math.Max(savedAt, previousSavedAt);
             if (target.lastTickUtcTicks <= 0)
                 target.lastTickUtcTicks = savedAt;
+            target.saveRevision = previousRev + 1;
+            target.integrityChecksum = ComputeIntegrityChecksum(target);
 
-            string tmpPath = path + ".tmp";
-            string bakPath = path + ".bak";
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                using (var stream = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false), 4096, true))
-                        writer.Write(JsonUtility.ToJson(target));
-#if UNITY_WEBGL && !UNITY_EDITOR
-                    stream.Flush();
-#else
-                    stream.Flush(true);
-#endif
-                }
-
-                if (File.Exists(path))
-                {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                    // MEMFS changes are flushed to IndexedDB as one transaction after the rename.
-                    if (_primaryIsKnownGood)
-                    {
-                        File.Delete(bakPath);
-                        File.Move(path, bakPath);
-                    }
-                    else
-                    {
-                        File.Delete(path);
-                    }
-                    File.Move(tmpPath, path);
-#else
-                    File.Replace(tmpPath, path, _primaryIsKnownGood ? bakPath : null);
-#endif
-                }
-                else
-                {
-                    File.Move(tmpPath, path);
-                }
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
+            if (!WriteFileAtomic(path, JsonUtility.ToJson(target), _primaryIsKnownGood))
             {
                 target.lastSavedUtcTicks = previousSavedAt;
                 target.lastTickUtcTicks = previousTick;
-                Debug.LogWarning($"[SaveService] Could not write save: {ex.Message}");
+                target.saveRevision = previousRev;
                 return;
+            }
+
+            if (target.hasCreatedCharacter)
+            {
+                var manifest = LoadSlotsManifest();
+                if (manifest.slotDeletedAtMs[_activeSlotIndex] != 0)
+                {
+                    manifest.slotDeletedAtMs[_activeSlotIndex] = 0;
+                    SaveSlotsManifest(manifest);
+                }
             }
 
             _cached = target;
@@ -233,6 +328,73 @@ namespace KhiVanChiTu.Remake
 #endif
         }
 
+        private static bool WriteFileAtomic(string path, string content, bool keepBackup)
+        {
+            string tmpPath = path + ".tmp";
+            string bakPath = path + ".bak";
+            try
+            {
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                using (var stream = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    using (var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, true))
+                        writer.Write(content ?? "");
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    stream.Flush();
+#else
+                    stream.Flush(true);
+#endif
+                }
+
+                if (File.Exists(path))
+                {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    if (keepBackup)
+                    {
+                        File.Delete(bakPath);
+                        File.Move(path, bakPath);
+                    }
+                    else
+                    {
+                        File.Delete(path);
+                    }
+                    File.Move(tmpPath, path);
+#else
+                    File.Replace(tmpPath, path, keepBackup ? bakPath : null);
+#endif
+                }
+                else
+                {
+                    File.Move(tmpPath, path);
+                }
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is NotSupportedException)
+            {
+                Debug.LogWarning($"[SaveService] Atomic write failed for {path}: {ex.Message}");
+                return false;
+            }
+        }
+
+        public static string ComputeIntegrityChecksum(RemakeSaveData d)
+        {
+            if (d == null) return "";
+            string canonical = string.Concat(
+                d.schemaVersion, "|", d.saveRevision, "|", d.daoName ?? "", "|",
+                d.realmIndex, "|", d.subStage, "|",
+                Math.Round(d.tuVi, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
+                Math.Round(d.linhThach, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
+                d.coDuyen, "|", d.daoPoints, "|", d.highestUnlockedLinearStage, "|kvct-v8");
+            using (var sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(Encoding.UTF8.GetBytes(canonical));
+                var sb = new StringBuilder(16);
+                for (int i = 0; i < 8; i++) sb.Append(h[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
         public static string ExportSlotJson(int slotIndex)
         {
             var data = slotIndex == _activeSlotIndex && _cached != null ? _cached : PeekSlot(slotIndex);
@@ -240,7 +402,31 @@ namespace KhiVanChiTu.Remake
             return JsonUtility.ToJson(data);
         }
 
-        public static bool ImportSlotJsonIfNewer(int slotIndex, string rawJson)
+        public static long GetSlotRevision(int slotIndex)
+        {
+            var data = slotIndex == _activeSlotIndex && _cached != null ? _cached : PeekSlot(slotIndex);
+            return data != null && data.hasCreatedCharacter ? Math.Max(1, data.saveRevision) : 0;
+        }
+
+        public static string ExportFullProfileBackupJson()
+        {
+            var m = LoadSlotsManifest();
+            var sb = new StringBuilder(4096);
+            sb.Append("{\"exportedAtUtc\":\"").Append(DateTime.UtcNow.ToString("O")).Append("\",");
+            sb.Append("\"schemaVersion\":").Append(CurrentSchemaVersion).Append(",");
+            sb.Append("\"cloudSeq\":").Append(m.lastCloudSeq).Append(",");
+            sb.Append("\"activeSlot\":").Append(_activeSlotIndex).Append(",\"slots\":[");
+            for (int i = 0; i < MaxCharacterSlots; i++)
+            {
+                if (i > 0) sb.Append(',');
+                string s = ExportSlotJson(i);
+                sb.Append(string.IsNullOrEmpty(s) ? "null" : s);
+            }
+            sb.Append("]}");
+            return sb.ToString();
+        }
+
+        public static bool ImportSlotJsonIfNewer(int slotIndex, string rawJson, bool forceAccept = false)
         {
             if (string.IsNullOrWhiteSpace(rawJson)) return false;
             try
@@ -249,16 +435,34 @@ namespace KhiVanChiTu.Remake
                 JsonUtility.FromJsonOverwrite(rawJson, incoming);
                 if (incoming.schemaVersion <= 0 || incoming.schemaVersion > CurrentSchemaVersion || !incoming.hasCreatedCharacter)
                     return false;
+                if (string.IsNullOrWhiteSpace(incoming.daoName))
+                    return false;
 
                 Migrate(incoming, PlatformWebBridge.IsTouchPlatform());
                 var local = PeekSlot(slotIndex);
-                if (local != null && local.hasCreatedCharacter && local.lastSavedUtcTicks > incoming.lastSavedUtcTicks)
-                    return false; // Local slot is strictly newer
+                if (!forceAccept && local != null && local.hasCreatedCharacter)
+                {
+                    // Prefer strictly higher monotonic saveRevision; fall back to lastSavedUtcTicks when migrating from v7
+                    bool localNewer = (local.saveRevision > 0 || incoming.saveRevision > 0)
+                        ? local.saveRevision > incoming.saveRevision
+                        : local.lastSavedUtcTicks > incoming.lastSavedUtcTicks;
+                    if (localNewer) return false;
+                }
 
+                incoming.integrityChecksum = ComputeIntegrityChecksum(incoming);
                 string path = GetSaveFilePathForSlot(slotIndex);
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, JsonUtility.ToJson(incoming), new System.Text.UTF8Encoding(false));
-                if (slotIndex == _activeSlotIndex)
+                if (!WriteFileAtomic(path, JsonUtility.ToJson(incoming), keepBackup: File.Exists(path)))
+                    return false;
+
+                var manifest = LoadSlotsManifest();
+                int clamped = Mathf.Clamp(slotIndex, 0, MaxCharacterSlots - 1);
+                if (manifest.slotDeletedAtMs[clamped] != 0)
+                {
+                    manifest.slotDeletedAtMs[clamped] = 0;
+                    SaveSlotsManifest(manifest);
+                }
+
+                if (clamped == _activeSlotIndex)
                     ClearLoadedSave();
 #if UNITY_WEBGL && !UNITY_EDITOR
                 WebGLBridge_SyncIndexedDb();
@@ -353,6 +557,15 @@ namespace KhiVanChiTu.Remake
                 if (parsed.schemaVersion <= CurrentSchemaVersion &&
                     (parsed.hasCreatedCharacter ? string.IsNullOrWhiteSpace(parsed.daoName) : parsed.createdUtcTicks <= 0))
                     return null;
+                if (parsed.schemaVersion >= 8 && !string.IsNullOrEmpty(parsed.integrityChecksum))
+                {
+                    string expected = ComputeIntegrityChecksum(parsed);
+                    if (!string.Equals(expected, parsed.integrityChecksum, StringComparison.Ordinal))
+                    {
+                        Debug.LogWarning($"[SaveService] Integrity checksum mismatch at {filePath}; trying fallback.");
+                        return null;
+                    }
+                }
                 return parsed;
             }
             catch (Exception ex)
@@ -410,9 +623,30 @@ namespace KhiVanChiTu.Remake
                 data.equippedGear = new System.Collections.Generic.List<RemakeEquipmentItem>();
             if (data.equipmentBag == null)
                 data.equipmentBag = new System.Collections.Generic.List<RemakeEquipmentItem>();
+            // Defensive sanitization against NaN, Infinity, negative currencies & out-of-bounds progression
+            if (double.IsNaN(data.tuVi) || double.IsInfinity(data.tuVi) || data.tuVi < 0) data.tuVi = 0;
+            if (double.IsNaN(data.linhThach) || double.IsInfinity(data.linhThach) || data.linhThach < 0) data.linhThach = 0;
+            if (double.IsNaN(data.measuredKillsPerSec) || double.IsInfinity(data.measuredKillsPerSec) || data.measuredKillsPerSec <= 0.01)
+                data.measuredKillsPerSec = 0.45;
+            data.measuredKillsPerSec = Math.Min(data.measuredKillsPerSec, 12.0);
+            if (double.IsNaN(data.playerHpRatio) || double.IsInfinity(data.playerHpRatio)) data.playerHpRatio = 1.0;
+            data.playerHpRatio = Math.Max(0.0, Math.Min(1.0, data.playerHpRatio));
+            data.realmIndex = Mathf.Clamp(data.realmIndex, 0, CultivationTable.RealmNames.Length - 1);
+            data.subStage = Mathf.Clamp(data.subStage, 1, 10);
+            data.activeDifficulty = Mathf.Clamp(data.activeDifficulty, 0, 3);
+            data.activeAct = Mathf.Clamp(data.activeAct, 0, 2);
+            data.activeStage = Mathf.Clamp(data.activeStage, 1, 10);
+            data.highestUnlockedLinearStage = Mathf.Clamp(data.highestUnlockedLinearStage, 0, 119);
+            if (data.coDuyen < 0) data.coDuyen = 0;
+            if (data.ore < 0) data.ore = 0;
+            if (data.herbDust < 0) data.herbDust = 0;
+            if (data.fairyDust < 0) data.fairyDust = 0;
+            if (data.daoPoints < 0) data.daoPoints = 0;
+            if (data.loiPhatLevel < 1) data.loiPhatLevel = 1;
             if (data.yinYangLevel < 1) data.yinYangLevel = 1;
             if (data.swordRainLevel < 1) data.swordRainLevel = 1;
             if (data.palmLevel < 1) data.palmLevel = 1;
+            if (data.saveRevision < 0) data.saveRevision = 0;
             if (data.schemaVersion < 2)
             {
                 data.forgeTalismanCount = Math.Max(data.forgeTalismanCount, 1);

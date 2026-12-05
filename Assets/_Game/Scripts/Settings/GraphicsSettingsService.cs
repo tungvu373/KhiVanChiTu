@@ -156,6 +156,14 @@ namespace KhiVanChiTu.Remake
             OnGraphicsChanged?.Invoke();
         }
 
+        public void SetHapticsEnabled(bool enabled)
+        {
+            if (Settings.hapticsEnabled == enabled) return;
+            Settings.hapticsEnabled = enabled;
+            SaveService.Save();
+            OnGraphicsChanged?.Invoke();
+        }
+
         public void SetAudioEnabled(bool sound, bool music)
         {
             Settings.soundEnabled = sound;

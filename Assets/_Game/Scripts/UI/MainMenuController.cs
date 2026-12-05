@@ -5,6 +5,8 @@ namespace KhiVanChiTu.Remake
 {
     public sealed class MainMenuController : MonoBehaviour
     {
+        private enum AuthTabMode { Login = 0, Register = 1, Forgot = 2 }
+
         [SerializeField] private UIDocument uiDocument;
 
         private Label _fpsLabel;
@@ -28,7 +30,15 @@ namespace KhiVanChiTu.Remake
         private VisualElement _authPortalBox;
         private Button _btnTabLogin;
         private Button _btnTabRegister;
+        private Button _btnTabForgot;
+        private Label _lblUsername;
         private TextField _inputUsername;
+        private VisualElement _wrapEmail;
+        private TextField _inputEmail;
+        private VisualElement _wrapOtp;
+        private TextField _inputOtp;
+        private Button _btnSendOtp;
+        private Label _lblPassword;
         private TextField _inputPassword;
         private VisualElement _wrapConfirm;
         private TextField _inputConfirm;
@@ -36,8 +46,11 @@ namespace KhiVanChiTu.Remake
         private Button _btnAuthSubmit;
         private Button _btnAuthGuest;
 
-        private bool _isRegisterTab;
+        private AuthTabMode _tabMode = AuthTabMode.Login;
         private bool _authBusy;
+        private float _rateLimitUntilTime;
+        private float _otpCooldownUntilTime;
+        private int _lastRateLimitShownSec = -1;
 
         private VisualElement _sunbeamGlint;
         private float _nextSunbeamTime;
@@ -67,6 +80,45 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
+            float now = Time.unscaledTime;
+            if (_rateLimitUntilTime > now)
+            {
+                int rem = Mathf.CeilToInt(_rateLimitUntilTime - now);
+                if (rem != _lastRateLimitShownSec)
+                {
+                    _lastRateLimitShownSec = rem;
+                    if (_btnAuthSubmit != null)
+                    {
+                        _btnAuthSubmit.SetEnabled(false);
+                        _btnAuthSubmit.text = $"Tạm khóa · Thử lại sau {rem}s";
+                    }
+                }
+            }
+            else if (_lastRateLimitShownSec >= 0)
+            {
+                _lastRateLimitShownSec = -1;
+                if (!_authBusy && _btnAuthSubmit != null)
+                {
+                    _btnAuthSubmit.SetEnabled(true);
+                    RefreshAuthTab();
+                }
+            }
+
+            if (_btnSendOtp != null)
+            {
+                if (_otpCooldownUntilTime > now)
+                {
+                    int rem = Mathf.CeilToInt(_otpCooldownUntilTime - now);
+                    _btnSendOtp.SetEnabled(false);
+                    _btnSendOtp.text = $"Gửi lại ({rem}s)";
+                }
+                else if (!_authBusy && !_btnSendOtp.enabledSelf)
+                {
+                    _btnSendOtp.SetEnabled(true);
+                    _btnSendOtp.text = "Gửi Mã OTP";
+                }
+            }
+
             if (_sunbeamGlint == null) return;
             var gfx = GraphicsSettingsService.Instance;
             if (gfx != null && (gfx.ReduceFlash || gfx.Settings.vfxDensity == RemakeVfxDensity.Minimal))
@@ -74,7 +126,6 @@ namespace KhiVanChiTu.Remake
                 _sunbeamGlint.style.opacity = 0f;
                 return;
             }
-            float now = Time.unscaledTime;
             if (_sunbeamAnimProgress < 0f)
             {
                 if (now >= _nextSunbeamTime) _sunbeamAnimProgress = 0f;
@@ -152,13 +203,35 @@ namespace KhiVanChiTu.Remake
             _authPortalBox = root.Q("auth-portal-box");
             _btnTabLogin = root.Q<Button>("btn-tab-login");
             _btnTabRegister = root.Q<Button>("btn-tab-register");
+            _btnTabForgot = root.Q<Button>("btn-tab-forgot");
+            _lblUsername = root.Q<Label>("lbl-auth-username");
             _inputUsername = root.Q<TextField>("input-auth-username");
+            _wrapEmail = root.Q("wrap-auth-email");
+            _inputEmail = root.Q<TextField>("input-auth-email");
+            _wrapOtp = root.Q("wrap-auth-otp");
+            _inputOtp = root.Q<TextField>("input-auth-otp");
+            _btnSendOtp = root.Q<Button>("btn-auth-send-otp");
+            _lblPassword = root.Q<Label>("lbl-auth-password");
             _inputPassword = root.Q<TextField>("input-auth-password");
             _wrapConfirm = root.Q("wrap-auth-confirm");
             _inputConfirm = root.Q<TextField>("input-auth-confirm");
             _authFeedbackLabel = root.Q<Label>("auth-feedback-label");
             _btnAuthSubmit = root.Q<Button>("btn-auth-submit");
             _btnAuthGuest = root.Q<Button>("btn-auth-guest");
+
+            // Bind iPhone Safari / Android native modal keyboards (with password masking & email/OTP modes!)
+            BootOverlayController.AttachTouchKeyboard(_inputUsername, "Nhập Tên Tài Khoản hoặc Email", 120, inputKind: 0);
+            BootOverlayController.AttachTouchKeyboard(_inputEmail, "Nhập Email Khôi Phục", 120, inputKind: 2);
+            BootOverlayController.AttachTouchKeyboard(_inputOtp, "Nhập Mã OTP 6 số hoặc Mã Khôi Phục", 24, inputKind: 0);
+            BootOverlayController.AttachTouchKeyboard(_inputPassword, "Nhập Mật Khẩu", 64, inputKind: 1);
+            BootOverlayController.AttachTouchKeyboard(_inputConfirm, "Nhập Lại Mật Khẩu", 64, inputKind: 1);
+
+            // PC keyboard ergonomics: Enter submits active form cleanly
+            RegisterSubmitOnEnter(_inputUsername);
+            RegisterSubmitOnEnter(_inputEmail);
+            RegisterSubmitOnEnter(_inputOtp);
+            RegisterSubmitOnEnter(_inputPassword);
+            RegisterSubmitOnEnter(_inputConfirm);
 
             _btnGfxLow?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Low));
             _btnGfxMed?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Medium));
@@ -169,31 +242,22 @@ namespace KhiVanChiTu.Remake
                 SelectPreset((RemakeGraphicsPreset)(((int)cur + 1) % 3));
             });
 
-            _btnTabLogin?.RegisterCallback<ClickEvent>(_ =>
-            {
-                RemakeAudioService.Instance?.PlayClick();
-                _isRegisterTab = false;
-                SetAuthFeedback("", false);
-                RefreshAuthTab();
-            });
+            _btnTabLogin?.RegisterCallback<ClickEvent>(_ => SwitchTab(AuthTabMode.Login));
+            _btnTabRegister?.RegisterCallback<ClickEvent>(_ => SwitchTab(AuthTabMode.Register));
+            _btnTabForgot?.RegisterCallback<ClickEvent>(_ => SwitchTab(AuthTabMode.Forgot));
 
-            _btnTabRegister?.RegisterCallback<ClickEvent>(_ =>
-            {
-                RemakeAudioService.Instance?.PlayClick();
-                _isRegisterTab = true;
-                SetAuthFeedback("", false);
-                RefreshAuthTab();
-            });
-
+            _btnSendOtp?.RegisterCallback<ClickEvent>(_ => OnSendOtpClicked());
             _btnAuthSubmit?.RegisterCallback<ClickEvent>(_ => OnAuthSubmitClicked());
             _btnAuthGuest?.RegisterCallback<ClickEvent>(_ => OnPlayGuestClicked());
 
             _btnAuthLogout?.RegisterCallback<ClickEvent>(_ =>
             {
                 RemakeAudioService.Instance?.PlayClick();
-                RemakeOnlineService.Instance?.LogoutToLoginScreen();
-                SetAuthFeedback("Đã đăng xuất. Chọn tài khoản khác hoặc Chơi Nhanh.", false);
-                RefreshUi();
+                RemakeOnlineService.Instance?.LogoutToLoginScreen(false, (_, msg) =>
+                {
+                    SetAuthFeedback(string.IsNullOrEmpty(msg) ? "Đã đăng xuất an toàn." : msg, false);
+                    RefreshUi();
+                });
             });
 
             _btnOpenCharSelect?.RegisterCallback<ClickEvent>(_ =>
@@ -209,52 +273,204 @@ namespace KhiVanChiTu.Remake
             });
         }
 
-        private void OnAuthSubmitClicked()
+        private void RegisterSubmitOnEnter(TextField tf)
         {
-            if (_authBusy) return;
-            RemakeAudioService.Instance?.PlayClick();
-
-            string user = _inputUsername != null ? _inputUsername.value : "";
-            string pass = _inputPassword != null ? _inputPassword.value : "";
-
-            if (!RemakeTextSanitizer.ValidateUsername(user, out string normUser, out string uErr))
+            if (tf == null) return;
+            tf.RegisterCallback<KeyDownEvent>(evt =>
             {
-                SetAuthFeedback(uErr, true);
-                return;
-            }
-
-            if (!RemakeTextSanitizer.ValidatePassword(pass, out string pErr))
-            {
-                SetAuthFeedback(pErr, true);
-                return;
-            }
-
-            if (_isRegisterTab)
-            {
-                string conf = _inputConfirm != null ? _inputConfirm.value : "";
-                if (conf != pass)
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
                 {
-                    SetAuthFeedback("Mật khẩu nhập lại không khớp.", true);
+                    evt.StopPropagation();
+                    OnAuthSubmitClicked();
+                }
+            });
+        }
+
+        private void SwitchTab(AuthTabMode mode)
+        {
+            RemakeAudioService.Instance?.PlayClick();
+            _tabMode = mode;
+            ClearFieldHighlights();
+            SetAuthFeedback("", false);
+            RefreshAuthTab();
+        }
+
+        private void ClearFieldHighlights()
+        {
+            SetFieldBorder(_inputUsername, false);
+            SetFieldBorder(_inputEmail, false);
+            SetFieldBorder(_inputOtp, false);
+            SetFieldBorder(_inputPassword, false);
+            SetFieldBorder(_inputConfirm, false);
+        }
+
+        private void HighlightErrorField(string fieldName)
+        {
+            ClearFieldHighlights();
+            switch (fieldName)
+            {
+                case "username": SetFieldBorder(_inputUsername, true); break;
+                case "email": SetFieldBorder(_inputEmail, true); break;
+                case "otp": SetFieldBorder(_inputOtp, true); break;
+                case "password": SetFieldBorder(_inputPassword, true); break;
+                case "confirm": SetFieldBorder(_inputConfirm, true); break;
+            }
+        }
+
+        private static void SetFieldBorder(TextField tf, bool isError)
+        {
+            if (tf == null) return;
+            Color c = isError ? new Color(0.92f, 0.28f, 0.24f) : new Color(0.55f, 0.44f, 0.34f, 0.55f);
+            float w = isError ? 2f : 1f;
+            tf.style.borderTopWidth = w;
+            tf.style.borderBottomWidth = w;
+            tf.style.borderLeftWidth = w;
+            tf.style.borderRightWidth = w;
+            tf.style.borderTopColor = c;
+            tf.style.borderBottomColor = c;
+            tf.style.borderLeftColor = c;
+            tf.style.borderRightColor = c;
+        }
+
+        private void OnSendOtpClicked()
+        {
+            if (_authBusy || _otpCooldownUntilTime > Time.unscaledTime) return;
+            RemakeAudioService.Instance?.PlayClick();
+            ClearFieldHighlights();
+
+            string ident = _inputUsername != null ? _inputUsername.value : "";
+            var svc = RemakeOnlineService.Instance;
+            if (svc == null)
+            {
+                SetAuthFeedback("Không có dịch vụ mạng để gửi mã OTP.", true);
+                return;
+            }
+
+            SetAuthBusy(true, "Đang gửi yêu cầu mã OTP 6 số...");
+            svc.RequestPasswordReset(ident, res =>
+            {
+                SetAuthBusy(false, "");
+                if (res == null || !res.ok)
+                {
+                    HighlightErrorField(res?.field);
+                    if (res != null && res.retryAfterSec > 0)
+                        _otpCooldownUntilTime = Time.unscaledTime + res.retryAfterSec;
+                    SetAuthFeedback(res?.message ?? "Không thể gửi mã OTP lúc này.", true);
                     return;
                 }
-            }
+                _otpCooldownUntilTime = Time.unscaledTime + 60f;
+                SetAuthFeedback(res.message, false);
+            });
+        }
+
+        private void OnAuthSubmitClicked()
+        {
+            if (_authBusy || _rateLimitUntilTime > Time.unscaledTime) return;
+            RemakeAudioService.Instance?.PlayClick();
+            ClearFieldHighlights();
+
+            string user = _inputUsername != null ? _inputUsername.value : "";
+            string email = _inputEmail != null ? _inputEmail.value : "";
+            string otp = _inputOtp != null ? _inputOtp.value : "";
+            string pass = _inputPassword != null ? _inputPassword.value : "";
+            string conf = _inputConfirm != null ? _inputConfirm.value : "";
 
             var svc = RemakeOnlineService.Instance;
             if (svc == null)
             {
-                // Offline fallback (no online service in standalone scene test)
                 SceneFlowController.Instance?.OpenCharacterSelect();
                 return;
             }
 
-            SetAuthBusy(true, _isRegisterTab ? "Đang đăng ký tài khoản Tiên Giới..." : "Đang xác thực & tải dữ liệu Đám Mây...");
-            if (_isRegisterTab)
+            if (_tabMode == AuthTabMode.Register)
             {
-                svc.RegisterNewAccount(normUser, pass, HandleAuthCompleted);
+                if (!RemakeTextSanitizer.ValidateUsername(user, out string normUser, out string uErr))
+                {
+                    HighlightErrorField("username");
+                    SetAuthFeedback(uErr, true);
+                    return;
+                }
+                if (!RemakeTextSanitizer.ValidateEmail(email, out string normEmail, out string eErr))
+                {
+                    HighlightErrorField("email");
+                    SetAuthFeedback(eErr, true);
+                    return;
+                }
+                if (!RemakeTextSanitizer.ValidatePassword(pass, out string pErr, normUser, normEmail, checkWeak: true))
+                {
+                    HighlightErrorField("password");
+                    SetAuthFeedback(pErr, true);
+                    return;
+                }
+                if (conf != pass)
+                {
+                    HighlightErrorField("confirm");
+                    SetAuthFeedback("Mật khẩu nhập lại không khớp.", true);
+                    return;
+                }
+                SetAuthBusy(true, "Đang đăng ký tài khoản & khởi tạo Đám Mây...");
+                svc.RegisterNewAccount(normUser, normEmail, pass, conf, HandleStructuredAuthResult);
+            }
+            else if (_tabMode == AuthTabMode.Forgot)
+            {
+                if (string.IsNullOrWhiteSpace(user))
+                {
+                    HighlightErrorField("username");
+                    SetAuthFeedback("Vui lòng nhập Tên tài khoản hoặc Email đã đăng ký.", true);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(otp))
+                {
+                    HighlightErrorField("otp");
+                    SetAuthFeedback("Vui lòng bấm 'Gửi Mã OTP' rồi nhập mã 6 số (hoặc Mã Khôi Phục KVCT-...).", true);
+                    return;
+                }
+                if (!RemakeTextSanitizer.ValidatePassword(pass, out string pErr, user, user, checkWeak: true))
+                {
+                    HighlightErrorField("password");
+                    SetAuthFeedback(pErr, true);
+                    return;
+                }
+                if (conf != pass)
+                {
+                    HighlightErrorField("confirm");
+                    SetAuthFeedback("Mật khẩu mới nhập lại không khớp.", true);
+                    return;
+                }
+                SetAuthBusy(true, "Đang xác minh mã & đặt lại mật khẩu...");
+                svc.ConfirmPasswordReset(user, otp, pass, conf, res =>
+                {
+                    SetAuthBusy(false, "");
+                    if (res == null || !res.ok)
+                    {
+                        HighlightErrorField(res?.field ?? "otp");
+                        SetAuthFeedback(res?.message ?? "Đặt lại mật khẩu thất bại.", true);
+                        return;
+                    }
+                    _tabMode = AuthTabMode.Login;
+                    if (_inputPassword != null) _inputPassword.value = "";
+                    if (_inputConfirm != null) _inputConfirm.value = "";
+                    if (_inputOtp != null) _inputOtp.value = "";
+                    RefreshAuthTab();
+                    SetAuthFeedback(res.message, false);
+                });
             }
             else
             {
-                svc.LoginWithAccount(normUser, pass, HandleAuthCompleted);
+                if (string.IsNullOrWhiteSpace(user))
+                {
+                    HighlightErrorField("username");
+                    SetAuthFeedback("Vui lòng nhập tên tài khoản hoặc Email.", true);
+                    return;
+                }
+                if (!RemakeTextSanitizer.ValidatePassword(pass, out string pErr, checkWeak: false))
+                {
+                    HighlightErrorField("password");
+                    SetAuthFeedback(pErr, true);
+                    return;
+                }
+                SetAuthBusy(true, "Đang xác thực & đồng bộ Đám Mây...");
+                svc.LoginWithAccount(user, pass, HandleStructuredAuthResult);
             }
         }
 
@@ -277,26 +493,34 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance?.ReloadFromActiveProfile();
                 BootOverlayController.Instance?.ShowNotification(
                     RemakeNotifyCategory.QuestDiary,
-                    string.IsNullOrEmpty(msg) ? "Đã vào Chế Độ Khách!" : msg,
+                    string.IsNullOrEmpty(msg) ? "Đã vào Chế Độ Khách (Nên liên kết Email trong Cài Đặt để bảo vệ dữ liệu)!" : msg,
                     RemakeNotifyZone.GrandTop);
                 SceneFlowController.Instance?.OpenCharacterSelect();
             });
         }
 
-        private void HandleAuthCompleted(bool ok, string message)
+        private void HandleStructuredAuthResult(RemakeOnlineService.RemakeAuthResult res)
         {
             SetAuthBusy(false, "");
-            if (!ok)
+            if (res == null || !res.ok)
             {
-                SetAuthFeedback(string.IsNullOrEmpty(message) ? "Không thể đăng nhập. Vui lòng thử lại." : message, true);
+                HighlightErrorField(res?.field);
+                if (res != null && res.code == "AUTH_WRONG_PASSWORD" && _inputPassword != null)
+                    _inputPassword.value = "";
+                if (res != null && res.code == "AUTH_RATE_LIMITED" && res.retryAfterSec > 0)
+                    _rateLimitUntilTime = Time.unscaledTime + res.retryAfterSec;
+                SetAuthFeedback(string.IsNullOrEmpty(res?.message) ? "Không thể đăng nhập. Vui lòng thử lại." : res.message, true);
                 return;
             }
 
-            SetAuthFeedback(message, false);
+            ClearFieldHighlights();
+            if (_inputPassword != null) _inputPassword.value = "";
+            if (_inputConfirm != null) _inputConfirm.value = "";
+            SetAuthFeedback(res.message, false);
             GameplayEngine.Instance?.ReloadFromActiveProfile();
             BootOverlayController.Instance?.ShowNotification(
                 RemakeNotifyCategory.QuestDiary,
-                string.IsNullOrEmpty(message) ? "Đăng nhập thành công!" : message,
+                string.IsNullOrEmpty(res.message) ? "Đăng nhập thành công!" : res.message,
                 RemakeNotifyZone.GrandTop);
             SceneFlowController.Instance?.OpenCharacterSelect();
         }
@@ -304,8 +528,9 @@ namespace KhiVanChiTu.Remake
         private void SetAuthBusy(bool busy, string statusMsg)
         {
             _authBusy = busy;
-            _btnAuthSubmit?.SetEnabled(!busy);
+            _btnAuthSubmit?.SetEnabled(!busy && _rateLimitUntilTime <= Time.unscaledTime);
             _btnAuthGuest?.SetEnabled(!busy);
+            _btnSendOtp?.SetEnabled(!busy && _otpCooldownUntilTime <= Time.unscaledTime);
             if (!string.IsNullOrEmpty(statusMsg))
                 SetAuthFeedback(statusMsg, false);
         }
@@ -315,18 +540,44 @@ namespace KhiVanChiTu.Remake
             if (_authFeedbackLabel == null) return;
             _authFeedbackLabel.text = msg ?? "";
             _authFeedbackLabel.style.color = isError
-                ? new Color(0.74f, 0.16f, 0.12f)
-                : new Color(0.11f, 0.46f, 0.34f);
+                ? new Color(0.98f, 0.42f, 0.36f)
+                : new Color(0.46f, 0.88f, 0.66f);
         }
 
         private void RefreshAuthTab()
         {
-            _btnTabLogin?.EnableInClassList("selected", !_isRegisterTab);
-            _btnTabRegister?.EnableInClassList("selected", _isRegisterTab);
+            _btnTabLogin?.EnableInClassList("selected", _tabMode == AuthTabMode.Login);
+            _btnTabRegister?.EnableInClassList("selected", _tabMode == AuthTabMode.Register);
+            _btnTabForgot?.EnableInClassList("selected", _tabMode == AuthTabMode.Forgot);
+
+            if (_lblUsername != null)
+            {
+                _lblUsername.text = _tabMode == AuthTabMode.Register
+                    ? "Tên Tài Khoản (4–20 ký tự · a-z, 0-9, _):"
+                    : "Tên Tài Khoản hoặc Email:";
+            }
+            if (_lblPassword != null)
+            {
+                _lblPassword.text = _tabMode == AuthTabMode.Forgot
+                    ? "Mật Khẩu Mới (6–64 ký tự):"
+                    : "Mật Khẩu (6–64 ký tự):";
+            }
+            if (_wrapEmail != null)
+                _wrapEmail.style.display = _tabMode == AuthTabMode.Register ? DisplayStyle.Flex : DisplayStyle.None;
+            if (_wrapOtp != null)
+                _wrapOtp.style.display = _tabMode == AuthTabMode.Forgot ? DisplayStyle.Flex : DisplayStyle.None;
             if (_wrapConfirm != null)
-                _wrapConfirm.style.display = _isRegisterTab ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_btnAuthSubmit != null)
-                _btnAuthSubmit.text = _isRegisterTab ? "TẠO TÀI KHOẢN & VÀO CHƠI" : "ĐĂNG NHẬP & ĐỒNG BỘ";
+                _wrapConfirm.style.display = (_tabMode == AuthTabMode.Register || _tabMode == AuthTabMode.Forgot) ? DisplayStyle.Flex : DisplayStyle.None;
+
+            if (_btnAuthSubmit != null && _rateLimitUntilTime <= Time.unscaledTime)
+            {
+                _btnAuthSubmit.text = _tabMode switch
+                {
+                    AuthTabMode.Register => "TẠO TÀI KHOẢN & LƯU ĐÁM MÂY",
+                    AuthTabMode.Forgot => "XÁC NHẬN ĐẶT LẠI MẬT KHẨU",
+                    _ => "ĐĂNG NHẬP & ĐỒNG BỘ"
+                };
+            }
         }
 
         private void SelectPreset(RemakeGraphicsPreset preset)
@@ -343,7 +594,7 @@ namespace KhiVanChiTu.Remake
 
             var save = SaveService.Current;
             var svc = RemakeOnlineService.Instance;
-            bool hasSession = svc != null && svc.HasSelectedSessionMode;
+            bool hasSession = svc != null && svc.HasSelectedSessionMode && !svc.SessionExpiredNeedsLogin;
             bool hasChar = save.hasCreatedCharacter;
 
             int occupiedCount = 0;
@@ -358,17 +609,27 @@ namespace KhiVanChiTu.Remake
             if (_authPortalBox != null)
                 _authPortalBox.style.display = hasSession ? DisplayStyle.None : DisplayStyle.Flex;
 
+            if (svc != null && svc.SessionExpiredNeedsLogin && !string.IsNullOrEmpty(svc.AccountUsername))
+            {
+                if (_inputUsername != null && string.IsNullOrEmpty(_inputUsername.value))
+                    _inputUsername.SetValueWithoutNotify(svc.AccountUsername);
+                SetAuthFeedback("Phiên đăng nhập đã hết hạn, vui lòng nhập lại mật khẩu.", true);
+            }
+
             if (hasSession && svc != null)
             {
                 if (_authSignedInTitle != null)
                 {
                     _authSignedInTitle.text = svc.IsAccountSession
                         ? $"Tài Khoản: {svc.AccountUsername}"
-                        : "Phiên Khách (Có thể liên kết trong Cài Đặt)";
+                        : "Phiên Khách (Nên liên kết Email trong Cài Đặt)";
                 }
                 if (_authSignedInSub != null)
                 {
-                    _authSignedInSub.text = $"{svc.StatusText} · {occupiedCount}/3 Ô Nhân Vật";
+                    string emailNote = svc.IsAccountSession
+                        ? (svc.AccountHasRealEmail ? $" · Email: {svc.AccountMaskedEmail}" : " · Chưa gắn Email khôi phục")
+                        : "";
+                    _authSignedInSub.text = $"{svc.StatusText}{emailNote} · {occupiedCount}/3 Ô Nhân Vật";
                 }
             }
 
@@ -376,7 +637,7 @@ namespace KhiVanChiTu.Remake
             {
                 _authServerStatus.text = svc.IsConnected
                     ? $"Máy chủ Tiên Giới trực tuyến · {svc.StatusText}"
-                    : "Lưu Trữ Đám Mây · Đồng Bộ 3 Ô Nhân Vật";
+                    : "Lưu Trữ Đám Mây 5 Lớp · Đồng Bộ 3 Ô Nhân Vật";
             }
 
             if (_btnOpenCharSelect != null)
@@ -439,7 +700,23 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            uiDocument.rootVisualElement.EnableInClassList("desktop-wide", isLandscapeDesktop);
+            var root = uiDocument.rootVisualElement;
+            root.EnableInClassList("desktop-wide", isLandscapeDesktop);
+
+            // Apply safe-area padding for notched mobile devices
+            Rect safe = Screen.safeArea;
+            float panelH = root.resolvedStyle.height;
+            if (panelH > 0f && sh > 0)
+            {
+                float topPx = Mathf.Max(0f, (sh - (safe.y + safe.height)) * (panelH / sh));
+                float botPx = Mathf.Max(0f, safe.y * (panelH / sh));
+                var menuRoot = root.Q("menu-root");
+                if (menuRoot != null)
+                {
+                    menuRoot.style.paddingTop = 14f + topPx;
+                    menuRoot.style.paddingBottom = 14f + botPx;
+                }
+            }
         }
     }
 }

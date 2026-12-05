@@ -46,6 +46,8 @@
       inset: 0;
       width: 100%;
       height: 100dvh;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      background: #140E0C;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -286,14 +288,60 @@
       });
 
       window.KhiVanWebBridge = {
-        openInput: function (go, method, title, initialValue, maxLength) {
+        openInput: function (go, method, title, initialValue, maxLength, inputKind) {
           pending = { go: go, method: method };
           titleEl.textContent = title || "Nhập nội dung";
+          var kind = Number(inputKind || 0);
+          if (kind === 1) {
+            inputEl.type = "password";
+            inputEl.setAttribute("inputmode", "text");
+            inputEl.setAttribute("autocomplete", "current-password");
+          } else if (kind === 2) {
+            inputEl.type = "email";
+            inputEl.setAttribute("inputmode", "email");
+            inputEl.setAttribute("autocomplete", "email");
+          } else if (kind === 3) {
+            inputEl.type = "text";
+            inputEl.setAttribute("inputmode", "numeric");
+            inputEl.setAttribute("autocomplete", "one-time-code");
+          } else {
+            inputEl.type = "text";
+            inputEl.setAttribute("inputmode", "text");
+            inputEl.setAttribute("autocomplete", "off");
+          }
           inputEl.value = initialValue || "";
           if (maxLength && maxLength > 0) inputEl.maxLength = maxLength;
           else inputEl.removeAttribute("maxLength");
           modal.style.display = "flex";
-          setTimeout(function () { inputEl.focus(); inputEl.select(); }, 30);
+          setTimeout(function () { inputEl.focus(); if (kind !== 1) inputEl.select(); }, 30);
+        },
+        sendKeepalivePost: function (url, bearerToken, bodyJson) {
+          try {
+            if (!url || !bodyJson || typeof fetch !== "function") return;
+            var headers = { "Content-Type": "application/json" };
+            if (bearerToken) headers["Authorization"] = "Bearer " + bearerToken;
+            fetch(url, { method: "POST", headers: headers, body: bodyJson, keepalive: true }).catch(function () { });
+          } catch (e) { }
+        },
+        downloadTextFile: function (filename, content) {
+          try {
+            var blob = new Blob([content || ""], { type: "application/json;charset=utf-8" });
+            var link = document.createElement("a");
+            var objUrl = URL.createObjectURL(blob);
+            link.href = objUrl;
+            link.download = filename || "KhiVanChiTu_Backup.json";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(function () { URL.revokeObjectURL(objUrl); }, 2500);
+          } catch (e) { }
+        },
+        vibrate: function (ms) {
+          try {
+            if (navigator && typeof navigator.vibrate === "function") {
+              navigator.vibrate(Math.max(5, Math.min(80, Number(ms || 15))));
+            }
+          } catch (e) { }
         }
       };
 

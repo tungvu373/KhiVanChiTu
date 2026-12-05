@@ -15,6 +15,7 @@ namespace KhiVanChiTu.Remake
         public bool showFpsCounter = true;
         public bool afkDimMode = false;
         public bool reduceFlash = false;
+        public bool hapticsEnabled = true;
         public bool soundEnabled = true;
         public bool musicEnabled = true;
         [Range(0f, 1f)] public float masterVolume = 1.0f;
@@ -79,6 +80,9 @@ namespace KhiVanChiTu.Remake
         public long createdUtcTicks = 0;
         public long lastTickUtcTicks = 0;
         public long lastSavedUtcTicks = 0;
+        public long saveRevision = 0;
+        public string ownerUserId = "";
+        public string integrityChecksum = "";
 
         // Cultivation & Breakthrough
         public int realmIndex = 0;

@@ -133,6 +133,7 @@ namespace KhiVanChiTu.Remake
                 _userEditedName = true;
                 UpdateDaoNameValidationUi();
             });
+            BootOverlayController.AttachTouchKeyboard(_inputDaoName, "Nhập Đạo Hiệu (3–16 ký tự)", RemakeTextSanitizer.MaxDaoNameLength, 0);
 
             _btnRandomName?.RegisterCallback<ClickEvent>(_ =>
             {
@@ -179,9 +180,9 @@ namespace KhiVanChiTu.Remake
                     if (oldSlot != null && oldSlot.hasCreatedCharacter && !string.IsNullOrWhiteSpace(oldSlot.daoName))
                         RemakeOnlineService.Instance?.ReleaseDaoName(_pendingDeleteSlot, oldSlot.daoName);
 
-                    SaveService.DeleteSlot(_pendingDeleteSlot);
+                    SaveService.DeleteSlot(_pendingDeleteSlot, true);
                     RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, $"Đã xóa nhân vật tại Ô #{_pendingDeleteSlot + 1}!", RemakeNotifyZone.GrandTop);
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, $"Đã xóa nhân vật Ô #{_pendingDeleteSlot + 1} (Lưu Thùng Rác Đám Mây 7 ngày).", RemakeNotifyZone.GrandTop);
                     _selectedSlot = _pendingDeleteSlot;
                 }
                 _pendingDeleteSlot = -1;
@@ -618,7 +619,7 @@ namespace KhiVanChiTu.Remake
                 _deleteMessage.text = $"Bạn có chắc chắn muốn xóa nhân vật tại Ô #{slotIdx + 1}?\n\n" +
                     $"• Đạo Hiệu: {data.daoName} ({gLbl})\n" +
                     $"• Cảnh Giới: {realm} · Ải {data.activeAct + 1}-{data.activeStage}\n\n" +
-                    "Toàn bộ Tu Vi, Phi Kiếm & Trang Bị ở ô này sẽ bị xóa vĩnh viễn!";
+                    "Nhân vật sẽ bị xóa khỏi máy và đưa vào Thùng Rác Đám Mây (có thể khôi phục trong 7 ngày tại Cài Đặt nếu đã đăng nhập Tài Khoản).";
             }
             if (_deleteModal != null) _deleteModal.style.display = DisplayStyle.Flex;
         }
@@ -646,7 +647,17 @@ namespace KhiVanChiTu.Remake
                 }
             }
             uiDocument.rootVisualElement.EnableInClassList("desktop-wide", isLandscapeDesktop);
-            var mainPanel = uiDocument.rootVisualElement.Q("cs-main-panel");
+            Rect safe = Screen.safeArea;
+            float scale = uiDocument.panelSettings != null && uiDocument.panelSettings.referenceResolution.y > 0
+                ? (uiDocument.panelSettings.referenceResolution.y / (float)sh)
+                : 1f;
+            var rootEl = uiDocument.rootVisualElement;
+            rootEl.style.paddingTop = Mathf.Max(0f, (sh - safe.yMax) * scale);
+            rootEl.style.paddingBottom = Mathf.Max(0f, safe.yMin * scale);
+            rootEl.style.paddingLeft = Mathf.Max(0f, safe.xMin * scale);
+            rootEl.style.paddingRight = Mathf.Max(0f, (sw - safe.xMax) * scale);
+
+            var mainPanel = rootEl.Q("cs-main-panel");
             if (mainPanel != null)
             {
                 mainPanel.style.alignSelf = isLandscapeDesktop ? Align.FlexStart : Align.Center;

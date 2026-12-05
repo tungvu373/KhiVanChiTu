@@ -11,9 +11,102 @@ namespace KhiVanChiTu.Remake
     {
         public static RemakeOnlineService Instance { get; private set; }
 
-        private const string PrefSessionMode = "KVCT_AUTH_MODE";         // "" | "guest" | "account"
+        private const string PrefSessionMode = "KVCT_AUTH_MODE";           // "" | "guest" | "account"
         private const string PrefAccountUser = "KVCT_AUTH_USERNAME";
-        private const string PrefAccountCustomId = "KVCT_AUTH_CUSTOM_ID";
+        private const string PrefRefreshToken = "KVCT_AUTH_REFRESH_TOKEN";
+        private const string PrefLegacyCustomId = "KVCT_AUTH_CUSTOM_ID";   // Retired — auto-deleted on migrate/logout
+        private const string PrefGuestDeviceId = "KVCT_LAN_GUEST_DEVICE_ID";
+
+        [Serializable]
+        public sealed class RemakeAuthResult
+        {
+            public bool ok;
+            public string code;
+            public string field;
+            public string message;
+            public int retryAfterSec;
+            public int remainingAttempts;
+            public string token;
+            public string refresh_token;
+            public string userId;
+            public string username;
+            public string email;
+            public string maskedEmail;
+            public bool hasRealEmail;
+            public bool hasRecoveryCode;
+            public bool upgradedLegacy;
+            public string recoveryCode;
+            public string delivery;
+            public int expiresInSec;
+        }
+
+        [Serializable]
+        public sealed class CloudSlotPayload
+        {
+            public long rev;
+            public long deletedAtMs;
+            public string json;
+        }
+
+        [Serializable]
+        public sealed class CloudSlotSummary
+        {
+            public bool occupied;
+            public string daoName;
+            public int realmIndex;
+            public int subStage;
+            public string stageCode;
+        }
+
+        [Serializable]
+        public sealed class CloudSnapshotInfo
+        {
+            public string id;
+            public long createdAtMs;
+            public string reason;
+            public long cloudSeq;
+            public string device;
+            public CloudSummaryWrapper summary;
+        }
+
+        [Serializable]
+        public sealed class CloudSummaryWrapper
+        {
+            public int occupiedCount;
+            public CloudSlotSummary[] slots;
+        }
+
+        [Serializable]
+        public sealed class DeletedSlotTrashInfo
+        {
+            public string id;
+            public int slotIndex;
+            public long deletedAtMs;
+            public long expiresAtMs;
+            public CloudSlotSummary summary;
+        }
+
+        [Serializable]
+        public sealed class CloudBackupsResponse
+        {
+            public bool ok;
+            public CloudSnapshotInfo[] snapshots;
+            public DeletedSlotTrashInfo[] deletedSlots;
+            public long serverTimeMs;
+        }
+
+        public sealed class CloudConflictInfo
+        {
+            public long serverSeq;
+            public long localSeq;
+            public string serverDevice;
+            public long serverUpdatedAtMs;
+            public int serverActiveSlot;
+            public CloudSlotPayload[] serverSlots;
+            public int conflictingSlotIndex;
+            public string localSummaryText;
+            public string cloudSummaryText;
+        }
 
         [Serializable]
         public sealed class ChatEntry
@@ -52,6 +145,10 @@ namespace KhiVanChiTu.Remake
             public string realmText;
             public string combatPowerText;
             public int mainSwordLv = 1;
+            public int bestSwordLevel = 1;
+            public double combatPower;
+            public int realmIndex;
+            public int subStage;
             public string formationName;
             public int towerFloor;
             public string stageCode;
@@ -77,17 +174,27 @@ namespace KhiVanChiTu.Remake
 
         public bool IsConnected { get; private set; }
         public bool IsConnecting { get; private set; }
+        public bool SessionExpiredNeedsLogin { get; private set; }
+        public bool HasPendingCloudDirty => _cloudDirty;
         public bool HasSelectedSessionMode => !string.IsNullOrEmpty(SessionMode);
         public string SessionMode { get; private set; } = ""; // "" | "guest" | "account"
         public bool IsGuestSession => SessionMode == "guest";
         public bool IsAccountSession => SessionMode == "account";
         public string AccountUsername { get; private set; } = "";
+        public string AccountMaskedEmail { get; private set; } = "";
+        public bool AccountHasRealEmail { get; private set; }
+        public bool AccountHasRecoveryCode { get; private set; }
+        public string LastIssuedRecoveryCode { get; private set; } = "";
         public string StatusText { get; private set; } = "Chưa đăng nhập";
+        public string LastErrorCode { get; private set; } = "";
         public string MyUserId { get; private set; } = "";
         public string MyUsername { get; private set; } = "";
+        public long CurrentCloudSeq { get; private set; }
+        public long ServerTimeOffsetMs { get; private set; }
         public string LatestChatTicker { get; private set; } = "Chat Thế Giới (Chạm để mở)";
         public float ChatCooldownRemaining => Mathf.Max(0f, _nextAllowedChatTime - Time.unscaledTime);
         public DateTime? LastCloudSyncUtc { get; private set; }
+        public CloudConflictInfo PendingCloudConflict { get; private set; }
 
         public readonly List<ChatEntry> WorldChat = new List<ChatEntry>();
         public readonly Dictionary<string, List<LeaderboardEntry>> Leaderboards = new Dictionary<string, List<LeaderboardEntry>>();
@@ -96,17 +203,31 @@ namespace KhiVanChiTu.Remake
         public string ActiveDmFriendId { get; private set; } = "";
 
         public event Action OnOnlineStateUpdated;
+        public event Action<CloudConflictInfo> OnCloudConflictDetected;
 
         private string _baseUrl = "http://127.0.0.1:8080";
         private string _serverKey = "";
         private string _bearerToken = "";
-        private string _customAuthId = "";
+        private string _refreshToken = "";
+        private string _sessionNonce = "";
+        private string _lastChatDigest = "";
+        private int _lastHoPhapCount = -1;
+        private int _sessionEpoch = 1;
         private float _pollTimer;
         private float _scoreSyncTimer;
         private float _cloudPushTimer;
         private bool _cloudDirty;
+        private bool _hasCompletedInitialCloudPull;
+        private bool _isRefreshingToken;
+        private bool _isPushingCloud;
+        private bool _isPollingChat;
+        private bool _isSyncingScores;
         private float _nextAllowedChatTime;
         private Coroutine _authRoutine;
+
+        private int _pendingDaoClaimSlot = -1;
+        private string _pendingDaoClaimName = "";
+        private string _pendingDaoClaimPrev = "";
 
         private void StopAuthRoutine()
         {
@@ -132,6 +253,7 @@ namespace KhiVanChiTu.Remake
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
             _baseUrl = ResolveBaseUrl();
+            _sessionNonce = "sess_" + Guid.NewGuid().ToString("N").Substring(0, 16);
             RestoreSavedSessionPrefs();
         }
 
@@ -156,23 +278,60 @@ namespace KhiVanChiTu.Remake
             _cloudDirty = true;
         }
 
+        public long GetAuthoritativeUtcNowMs()
+        {
+            return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + ServerTimeOffsetMs;
+        }
+
+        public long GetAuthoritativeUtcDayKey()
+        {
+            DateTime dt = DateTimeOffset.FromUnixTimeMilliseconds(GetAuthoritativeUtcNowMs()).UtcDateTime;
+            return dt.Year * 10000L + dt.Month * 100L + dt.Day;
+        }
+
+        private static string GetDeviceLabel()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return PlatformWebBridge.IsTouchPlatform() ? "Mobile Web" : "PC Web";
+#else
+            return PlatformWebBridge.IsTouchPlatform() ? "Mobile App" : "PC Desktop";
+#endif
+        }
+
         private void RestoreSavedSessionPrefs()
         {
-            // Do not override explicit unit-test profile isolation
             if (!string.IsNullOrEmpty(SaveService.ResolveProfileId()) && !SaveService.ResolveProfileId().StartsWith("acc_", StringComparison.Ordinal))
                 return;
 
+            // Retire insecure legacy static password hash pref cleanly
+            if (PlayerPrefs.HasKey(PrefLegacyCustomId))
+            {
+                PlayerPrefs.DeleteKey(PrefLegacyCustomId);
+                PlayerPrefs.Save();
+            }
+
             SessionMode = PlayerPrefs.GetString(PrefSessionMode, "");
             AccountUsername = PlayerPrefs.GetString(PrefAccountUser, "");
-            _customAuthId = PlayerPrefs.GetString(PrefAccountCustomId, "");
-            if (SessionMode == "account" && !string.IsNullOrEmpty(AccountUsername) && !string.IsNullOrEmpty(_customAuthId))
+            _refreshToken = PlayerPrefs.GetString(PrefRefreshToken, "");
+            if (SessionMode == "account" && !string.IsNullOrEmpty(AccountUsername))
             {
-                SaveService.SetProfileOverride("acc_" + AccountUsername);
-                StatusText = $"Tài khoản: {AccountUsername} (Đang chờ đồng bộ)";
+                SaveService.SetProfileOverride(SaveService.BuildAccountProfileId(AccountUsername));
+                CurrentCloudSeq = SaveService.LoadSlotsManifest().lastCloudSeq;
+                if (!string.IsNullOrEmpty(_refreshToken))
+                {
+                    SessionExpiredNeedsLogin = false;
+                    StatusText = $"Tài khoản: {AccountUsername} (Đang kết nối lại...)";
+                }
+                else
+                {
+                    SessionExpiredNeedsLogin = true;
+                    StatusText = $"Tài khoản: {AccountUsername} (Cần đăng nhập lại)";
+                }
             }
             else if (SessionMode == "guest")
             {
                 SaveService.SetProfileOverride(null);
+                CurrentCloudSeq = SaveService.LoadSlotsManifest().lastCloudSeq;
                 StatusText = "Chế độ Khách (Lưu trên thiết bị)";
             }
             else
@@ -184,13 +343,12 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
-            if (_cloudDirty && IsConnected)
+            if (_cloudDirty && IsConnected && _hasCompletedInitialCloudPull && PendingCloudConflict == null && !_isPushingCloud)
             {
                 _cloudPushTimer += Time.unscaledDeltaTime;
                 if (_cloudPushTimer >= 18f)
                 {
                     _cloudPushTimer = 0f;
-                    _cloudDirty = false;
                     StartCoroutine(PushCloudSlotsRoutine(null));
                 }
             }
@@ -198,7 +356,7 @@ namespace KhiVanChiTu.Remake
             if (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) return;
             if (!SaveService.Current.hasCreatedCharacter) return;
 
-            if (!IsConnected && !IsConnecting && HasSelectedSessionMode)
+            if (!IsConnected && !IsConnecting && HasSelectedSessionMode && !SessionExpiredNeedsLogin)
             {
                 _pollTimer += Time.unscaledDeltaTime;
                 if (_pollTimer >= 12f)
@@ -212,14 +370,14 @@ namespace KhiVanChiTu.Remake
             if (!IsConnected) return;
 
             _pollTimer += Time.unscaledDeltaTime;
-            if (_pollTimer >= 4.5f)
+            if (_pollTimer >= 4.5f && !_isPollingChat)
             {
                 _pollTimer = 0f;
                 StartCoroutine(PollWorldChatAndHoPhapRoutine());
             }
 
             _scoreSyncTimer += Time.unscaledDeltaTime;
-            if (_scoreSyncTimer >= 22f)
+            if (_scoreSyncTimer >= 22f && !_isSyncingScores)
             {
                 _scoreSyncTimer = 0f;
                 StartCoroutine(PushLeaderboardsRoutine());
@@ -227,166 +385,392 @@ namespace KhiVanChiTu.Remake
         }
 
         // =========================================================
-        // AUTHENTICATION: LOGIN / REGISTER / GUEST / LINK / LOGOUT
+        // AUTHENTICATION: REGISTER (EMAIL) / LOGIN / FORGOT / RESET / GUEST / LINK / LOGOUT
         // =========================================================
         public void PlayAsGuest(Action<bool, string> onDone = null)
         {
-            StopAuthRoutine();
+            _sessionEpoch++;
+            StopAllCoroutines();
+            ResetInFlightFlags();
             IsConnecting = false;
             IsConnected = false;
+            SessionExpiredNeedsLogin = false;
+            PendingCloudConflict = null;
+            _hasCompletedInitialCloudPull = false;
             _bearerToken = "";
+            _refreshToken = "";
             SessionMode = "guest";
             AccountUsername = "";
-            _customAuthId = "";
+            AccountMaskedEmail = "";
+            AccountHasRealEmail = false;
+            AccountHasRecoveryCode = false;
+            LastIssuedRecoveryCode = "";
             PlayerPrefs.SetString(PrefSessionMode, "guest");
             PlayerPrefs.DeleteKey(PrefAccountUser);
-            PlayerPrefs.DeleteKey(PrefAccountCustomId);
+            PlayerPrefs.DeleteKey(PrefRefreshToken);
+            PlayerPrefs.DeleteKey(PrefLegacyCustomId);
             PlayerPrefs.Save();
 
             SaveService.SetProfileOverride(null);
-            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, onDone));
+            CurrentCloudSeq = SaveService.LoadSlotsManifest().lastCloudSeq;
+            StartAuthRoutine(GuestAuthenticateRoutine(_sessionEpoch, onDone));
         }
 
+        // Legacy 3-arg overload preserved for compatibility
         public void LoginWithAccount(string rawUsername, string rawPassword, Action<bool, string> onDone)
         {
-            if (!RemakeTextSanitizer.ValidateUsername(rawUsername, out string normUser, out string uErr))
-            {
-                onDone?.Invoke(false, uErr);
-                return;
-            }
-            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr))
-            {
-                onDone?.Invoke(false, pErr);
-                return;
-            }
-
-            StopAuthRoutine();
-            IsConnecting = false;
-            IsConnected = false;
-            _bearerToken = "";
-            SessionMode = "account";
-            AccountUsername = normUser;
-            _customAuthId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
-            SaveService.SetProfileOverride("acc_" + normUser);
-
-            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, (ok, msg) =>
-            {
-                if (ok)
-                {
-                    PlayerPrefs.SetString(PrefSessionMode, "account");
-                    PlayerPrefs.SetString(PrefAccountUser, normUser);
-                    PlayerPrefs.SetString(PrefAccountCustomId, _customAuthId);
-                    PlayerPrefs.Save();
-                }
-                else
-                {
-                    SessionMode = "";
-                    AccountUsername = "";
-                    _customAuthId = "";
-                    SaveService.SetProfileOverride(null);
-                }
-                onDone?.Invoke(ok, msg);
-            }));
+            LoginWithAccount(rawUsername, rawPassword, res => onDone?.Invoke(res != null && res.ok, res?.message));
         }
 
+        public void LoginWithAccount(string rawIdentifier, string rawPassword, Action<RemakeAuthResult> onDone)
+        {
+            string ident = RemakeTextSanitizer.CollapseWhitespace(rawIdentifier).ToLowerInvariant();
+            if (string.IsNullOrEmpty(ident))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_USERNAME_EMPTY", field = "username", message = "Vui lòng nhập tên tài khoản hoặc Email." });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr, checkWeak: false))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_INVALID", field = "password", message = pErr });
+                return;
+            }
+
+            _sessionEpoch++;
+            int epoch = _sessionEpoch;
+            StopAllCoroutines();
+            ResetInFlightFlags();
+            IsConnecting = true;
+            IsConnected = false;
+            SessionExpiredNeedsLogin = false;
+            PendingCloudConflict = null;
+            _hasCompletedInitialCloudPull = false;
+            _bearerToken = "";
+            _refreshToken = "";
+            StatusText = "Đang xác thực tài khoản...";
+            OnOnlineStateUpdated?.Invoke();
+
+            StartAuthRoutine(AuthGatewayLoginRoutine(epoch, ident, rawPassword, onDone));
+        }
+
+        // Legacy 3-arg overload preserved
         public void RegisterNewAccount(string rawUsername, string rawPassword, Action<bool, string> onDone)
         {
+            RegisterNewAccount(rawUsername, "", rawPassword, rawPassword, res => onDone?.Invoke(res != null && res.ok, res?.message));
+        }
+
+        public void RegisterNewAccount(string rawUsername, string rawEmail, string rawPassword, string confirmPassword, Action<RemakeAuthResult> onDone)
+        {
             if (!RemakeTextSanitizer.ValidateUsername(rawUsername, out string normUser, out string uErr))
             {
-                onDone?.Invoke(false, uErr);
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_USERNAME_INVALID_CHARS", field = "username", message = uErr });
                 return;
             }
-            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr))
+            if (!RemakeTextSanitizer.ValidateEmail(rawEmail, out string normEmail, out string eErr))
             {
-                onDone?.Invoke(false, pErr);
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_EMAIL_INVALID", field = "email", message = eErr });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr, normUser, normEmail, checkWeak: true))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_INVALID", field = "password", message = pErr });
+                return;
+            }
+            if (!string.Equals(rawPassword, confirmPassword, StringComparison.Ordinal))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_MISMATCH", field = "confirm", message = "Mật khẩu nhập lại không khớp." });
                 return;
             }
 
-            StopAuthRoutine();
-            IsConnecting = false;
+            _sessionEpoch++;
+            int epoch = _sessionEpoch;
+            StopAllCoroutines();
+            ResetInFlightFlags();
+            IsConnecting = true;
             IsConnected = false;
+            SessionExpiredNeedsLogin = false;
+            PendingCloudConflict = null;
+            _hasCompletedInitialCloudPull = false;
             _bearerToken = "";
-            SessionMode = "account";
-            AccountUsername = normUser;
-            _customAuthId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
-            SaveService.SetProfileOverride("acc_" + normUser);
+            _refreshToken = "";
+            StatusText = "Đang đăng ký tài khoản Tiên Giới...";
+            OnOnlineStateUpdated?.Invoke();
 
-            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: true, isLinkGuest: false, (ok, msg) =>
+            StartAuthRoutine(AuthGatewayRegisterRoutine(epoch, normUser, normEmail, rawPassword, confirmPassword, onDone));
+        }
+
+        public void RequestPasswordReset(string rawIdentifier, Action<RemakeAuthResult> onDone)
+        {
+            string ident = RemakeTextSanitizer.CollapseWhitespace(rawIdentifier).ToLowerInvariant();
+            if (string.IsNullOrEmpty(ident))
             {
-                if (ok)
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_USERNAME_EMPTY", field = "username", message = "Vui lòng nhập Tên tài khoản hoặc Email đã đăng ký." });
+                return;
+            }
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/forgot", $"{{\"identifier\":\"{EscapeJson(ident)}\"}}", false, onDone));
+        }
+
+        public void ConfirmPasswordReset(string rawIdentifier, string rawCode, string newPassword, string confirmPassword, Action<RemakeAuthResult> onDone)
+        {
+            string ident = RemakeTextSanitizer.CollapseWhitespace(rawIdentifier).ToLowerInvariant();
+            string code = RemakeTextSanitizer.CollapseWhitespace(rawCode);
+            if (string.IsNullOrEmpty(ident))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_USERNAME_EMPTY", field = "username", message = "Vui lòng nhập Tên tài khoản hoặc Email." });
+                return;
+            }
+            if (string.IsNullOrEmpty(code))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_OTP_INVALID", field = "otp", message = "Vui lòng nhập mã OTP 6 số hoặc Mã Khôi Phục 1 Lần." });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidatePassword(newPassword, out string pErr, ident, ident, checkWeak: true))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_INVALID", field = "password", message = pErr });
+                return;
+            }
+            if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_MISMATCH", field = "confirm", message = "Mật khẩu nhập lại không khớp." });
+                return;
+            }
+            string body = $"{{\"identifier\":\"{EscapeJson(ident)}\",\"code\":\"{EscapeJson(code)}\",\"newPassword\":\"{EscapeJson(newPassword)}\",\"confirmPassword\":\"{EscapeJson(confirmPassword)}\"}}";
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/reset", body, false, onDone));
+        }
+
+        // Legacy 3-arg overload preserved
+        public void LinkGuestToAccount(string rawUsername, string rawPassword, Action<bool, string> onDone)
+        {
+            LinkGuestToAccount(rawUsername, "", rawPassword, rawPassword, res => onDone?.Invoke(res != null && res.ok, res?.message));
+        }
+
+        public void LinkGuestToAccount(string rawUsername, string rawEmail, string rawPassword, string confirmPassword, Action<RemakeAuthResult> onDone)
+        {
+            if (!RemakeTextSanitizer.ValidateUsername(rawUsername, out string normUser, out string uErr))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_USERNAME_INVALID_CHARS", field = "username", message = uErr });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidateEmail(rawEmail, out string normEmail, out string eErr))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_EMAIL_INVALID", field = "email", message = eErr });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr, normUser, normEmail, checkWeak: true))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_INVALID", field = "password", message = pErr });
+                return;
+            }
+            if (!string.Equals(rawPassword, confirmPassword, StringComparison.Ordinal))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_MISMATCH", field = "confirm", message = "Mật khẩu nhập lại không khớp." });
+                return;
+            }
+            StartAuthRoutine(LinkGuestFlowRoutine(_sessionEpoch, normUser, normEmail, rawPassword, confirmPassword, onDone));
+        }
+
+        public void ChangePassword(string currentPassword, string newPassword, string confirmPassword, Action<RemakeAuthResult> onDone)
+        {
+            if (string.IsNullOrEmpty(currentPassword))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_EMPTY", field = "password", message = "Vui lòng nhập mật khẩu hiện tại." });
+                return;
+            }
+            if (!RemakeTextSanitizer.ValidatePassword(newPassword, out string pErr, AccountUsername, null, checkWeak: true))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_INVALID", field = "password", message = pErr });
+                return;
+            }
+            if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_MISMATCH", field = "confirm", message = "Mật khẩu mới nhập lại không khớp." });
+                return;
+            }
+            string body = $"{{\"currentPassword\":\"{EscapeJson(currentPassword)}\",\"newPassword\":\"{EscapeJson(newPassword)}\",\"confirmPassword\":\"{EscapeJson(confirmPassword)}\"}}";
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/change-password", body, true, res =>
+            {
+                if (res != null && res.ok && !string.IsNullOrEmpty(res.token))
                 {
-                    PlayerPrefs.SetString(PrefSessionMode, "account");
-                    PlayerPrefs.SetString(PrefAccountUser, normUser);
-                    PlayerPrefs.SetString(PrefAccountCustomId, _customAuthId);
-                    PlayerPrefs.Save();
+                    _bearerToken = res.token;
+                    if (!string.IsNullOrEmpty(res.refresh_token))
+                    {
+                        _refreshToken = res.refresh_token;
+                        PlayerPrefs.SetString(PrefRefreshToken, _refreshToken);
+                        PlayerPrefs.Save();
+                    }
                 }
-                else
-                {
-                    SessionMode = "";
-                    AccountUsername = "";
-                    _customAuthId = "";
-                    SaveService.SetProfileOverride(null);
-                }
-                onDone?.Invoke(ok, msg);
+                onDone?.Invoke(res);
             }));
         }
 
-        public void LinkGuestToAccount(string rawUsername, string rawPassword, Action<bool, string> onDone)
+        public void UpdateRecoveryEmail(string rawEmail, string currentPassword, Action<RemakeAuthResult> onDone)
         {
-            if (!RemakeTextSanitizer.ValidateUsername(rawUsername, out string normUser, out string uErr))
+            if (!RemakeTextSanitizer.ValidateEmail(rawEmail, out string normEmail, out string eErr))
             {
-                onDone?.Invoke(false, uErr);
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_EMAIL_INVALID", field = "email", message = eErr });
                 return;
             }
-            if (!RemakeTextSanitizer.ValidatePassword(rawPassword, out string pErr))
+            if (string.IsNullOrEmpty(currentPassword))
             {
-                onDone?.Invoke(false, pErr);
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_EMPTY", field = "password", message = "Vui lòng nhập mật khẩu hiện tại để xác minh." });
                 return;
             }
-            string targetCustomId = RemakeTextSanitizer.ComputeAccountCustomAuthId(normUser, rawPassword);
-            StartAuthRoutine(LinkGuestFlowRoutine(normUser, targetCustomId, onDone));
+            string body = $"{{\"email\":\"{EscapeJson(normEmail)}\",\"currentPassword\":\"{EscapeJson(currentPassword)}\"}}";
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/update-email", body, true, res =>
+            {
+                if (res != null && res.ok)
+                {
+                    AccountMaskedEmail = res.maskedEmail ?? "";
+                    AccountHasRealEmail = true;
+                    OnOnlineStateUpdated?.Invoke();
+                }
+                onDone?.Invoke(res);
+            }));
         }
 
-        public void LogoutToLoginScreen()
+        public void RotateRecoveryCode(string currentPassword, Action<RemakeAuthResult> onDone)
         {
-            StopAuthRoutine();
+            if (string.IsNullOrEmpty(currentPassword))
+            {
+                onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_PASSWORD_EMPTY", field = "password", message = "Vui lòng nhập mật khẩu hiện tại." });
+                return;
+            }
+            string body = $"{{\"currentPassword\":\"{EscapeJson(currentPassword)}\"}}";
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/recovery-code", body, true, res =>
+            {
+                if (res != null && res.ok && !string.IsNullOrEmpty(res.recoveryCode))
+                {
+                    LastIssuedRecoveryCode = res.recoveryCode;
+                    AccountHasRecoveryCode = true;
+                    OnOnlineStateUpdated?.Invoke();
+                }
+                onDone?.Invoke(res);
+            }));
+        }
+
+        public void LogoutAllDevices(Action<RemakeAuthResult> onDone)
+        {
+            StartCoroutine(PostAuthGatewayRoutine("/api/auth/logout-all", "{}", true, res =>
+            {
+                onDone?.Invoke(res);
+                if (res != null && res.ok)
+                    LogoutToLoginScreen(skipCloudFlush: true);
+            }));
+        }
+
+        public void LogoutToLoginScreen(bool skipCloudFlush = false, Action<bool, string> onDone = null)
+        {
+            if (!skipCloudFlush && IsConnected && _hasCompletedInitialCloudPull && _cloudDirty && PendingCloudConflict == null)
+            {
+                StartCoroutine(FlushAndLogoutRoutine(onDone));
+                return;
+            }
+            FinalizeLocalLogout(revokeOnServer: IsConnected && !string.IsNullOrEmpty(_bearerToken));
+            onDone?.Invoke(true, "Đã đăng xuất an toàn.");
+        }
+
+        private IEnumerator FlushAndLogoutRoutine(Action<bool, string> onDone)
+        {
+            if (SaveService.Current.hasCreatedCharacter)
+                SaveService.Save();
+            bool flushed = false;
+            yield return PushCloudSlotsRoutine((ok, _) => flushed = ok);
+            FinalizeLocalLogout(revokeOnServer: true);
+            onDone?.Invoke(true, flushed ? "Đã sao lưu Đám Mây & đăng xuất an toàn!" : "Đã lưu cục bộ & đăng xuất.");
+        }
+
+        private void FinalizeLocalLogout(bool revokeOnServer)
+        {
+            string tokToRevoke = _bearerToken;
+            string refToRevoke = _refreshToken;
+            if (revokeOnServer && !string.IsNullOrEmpty(tokToRevoke))
+            {
+                // Fire-and-forget server session revocation using keepalive/coroutine before wiping
+                string logoutBody = $"{{\"refresh_token\":\"{EscapeJson(refToRevoke)}\"}}";
+                PlatformWebBridge.SendKeepalivePost(_baseUrl + "/api/auth/logout", tokToRevoke, logoutBody);
+            }
+
+            _sessionEpoch++;
+            StopAllCoroutines();
+            ResetInFlightFlags();
             IsConnected = false;
             IsConnecting = false;
+            SessionExpiredNeedsLogin = false;
+            PendingCloudConflict = null;
+            _hasCompletedInitialCloudPull = false;
+            _cloudDirty = false;
+            _cloudPushTimer = 0f;
             _bearerToken = "";
+            _refreshToken = "";
+            _lastChatDigest = "";
+            _lastHoPhapCount = -1;
+            _pendingDaoClaimSlot = -1;
+            _pendingDaoClaimName = "";
             SessionMode = "";
             AccountUsername = "";
-            _customAuthId = "";
+            AccountMaskedEmail = "";
+            AccountHasRealEmail = false;
+            AccountHasRecoveryCode = false;
+            LastIssuedRecoveryCode = "";
             MyUserId = "";
             MyUsername = "";
+            CurrentCloudSeq = 0;
+            LastCloudSyncUtc = null;
             StatusText = "Chưa đăng nhập";
             WorldChat.Clear();
             Leaderboards.Clear();
             Friends.Clear();
             ActiveDmHistory.Clear();
+            ActiveDmFriendId = "";
             PlayerPrefs.DeleteKey(PrefSessionMode);
             PlayerPrefs.DeleteKey(PrefAccountUser);
-            PlayerPrefs.DeleteKey(PrefAccountCustomId);
+            PlayerPrefs.DeleteKey(PrefRefreshToken);
+            PlayerPrefs.DeleteKey(PrefLegacyCustomId);
             PlayerPrefs.Save();
             SaveService.SetProfileOverride(null);
+            GameplayEngine.Instance?.ResetSessionTransientState();
             OnOnlineStateUpdated?.Invoke();
             SceneFlowController.Instance?.ReturnToMainMenu();
+        }
+
+        private void ResetInFlightFlags()
+        {
+            _isRefreshingToken = false;
+            _isPushingCloud = false;
+            _isPollingChat = false;
+            _isSyncingScores = false;
+            _authRoutine = null;
         }
 
         public void ConnectIfNeeded()
         {
             if (IsConnecting || IsConnected || !HasSelectedSessionMode) return;
-            StartAuthRoutine(AuthenticateFlowRoutine(isRegister: false, isLinkGuest: false, null));
+            if (IsAccountSession)
+            {
+                if (string.IsNullOrEmpty(_refreshToken))
+                {
+                    SessionExpiredNeedsLogin = true;
+                    StatusText = $"Phiên {AccountUsername} đã hết hạn — vui lòng đăng nhập lại";
+                    OnOnlineStateUpdated?.Invoke();
+                    return;
+                }
+                StartAuthRoutine(RefreshSavedAccountSessionRoutine(_sessionEpoch));
+            }
+            else if (IsGuestSession)
+            {
+                StartAuthRoutine(GuestAuthenticateRoutine(_sessionEpoch, null));
+            }
         }
 
         public void SwitchAccountProfile()
         {
             _cloudDirty = true;
-            if (IsConnected)
+            if (IsConnected && _hasCompletedInitialCloudPull && PendingCloudConflict == null)
             {
                 StartCoroutine(PushCloudSlotsRoutine(null));
                 StartCoroutine(SyncDisplayNameAndLeaderboardsRoutine());
             }
-            else if (HasSelectedSessionMode)
+            else if (HasSelectedSessionMode && !SessionExpiredNeedsLogin)
             {
                 ConnectIfNeeded();
             }
@@ -410,7 +794,116 @@ namespace KhiVanChiTu.Remake
                 onDone?.Invoke(false, "Chưa kết nối máy chủ để đồng bộ Đám Mây.");
                 return;
             }
+            if (!_hasCompletedInitialCloudPull)
+            {
+                onDone?.Invoke(false, "Đang tải dữ liệu Đám Mây ban đầu, vui lòng thử lại sau giây lát.");
+                return;
+            }
             StartCoroutine(PushCloudSlotsRoutine(onDone));
+        }
+
+        public void FlushKeepaliveCloudSave()
+        {
+            if (!IsConnected || !_hasCompletedInitialCloudPull || !_cloudDirty || PendingCloudConflict != null) return;
+            if (string.IsNullOrEmpty(_bearerToken)) return;
+            string innerPayload = BuildCloudSavePayloadJson(forceOverwrite: false);
+            string rpcBody = "\"" + EscapeJson(innerPayload) + "\"";
+            PlatformWebBridge.SendKeepalivePost(_baseUrl + "/v2/rpc/rpc_save_cloud_slots", _bearerToken, rpcBody);
+        }
+
+        public void ResolveCloudConflict(bool keepCloudVersion, Action<bool, string> onDone = null)
+        {
+            var conflict = PendingCloudConflict;
+            if (conflict == null)
+            {
+                onDone?.Invoke(true, "Không có xung đột cần xử lý.");
+                return;
+            }
+            PendingCloudConflict = null;
+            if (keepCloudVersion)
+            {
+                ApplyCloudSlotsLocally(conflict.serverSlots, conflict.serverSeq, conflict.serverActiveSlot, forceOverwriteLocal: true);
+                _cloudDirty = false;
+                LastCloudSyncUtc = DateTime.UtcNow;
+                OnOnlineStateUpdated?.Invoke();
+                onDone?.Invoke(true, "Đã tải bản mới nhất từ Đám Mây về máy!");
+            }
+            else
+            {
+                // Keep local & force overwrite Cloud (server auto-snapshots old Cloud state first!)
+                StartCoroutine(PushCloudSlotsRoutine((ok, msg) =>
+                {
+                    if (ok) OnOnlineStateUpdated?.Invoke();
+                    onDone?.Invoke(ok, msg);
+                }, forceOverwrite: true));
+            }
+        }
+
+        public void FetchCloudBackups(Action<CloudBackupsResponse> onDone)
+        {
+            if (!IsConnected)
+            {
+                onDone?.Invoke(new CloudBackupsResponse { ok = false });
+                return;
+            }
+            StartCoroutine(PostRpcRoutine("rpc_list_cloud_backups", "{}", json =>
+            {
+                var r = JsonUtility.FromJson<CloudBackupsResponse>(json);
+                onDone?.Invoke(r ?? new CloudBackupsResponse { ok = false });
+            }, () => onDone?.Invoke(new CloudBackupsResponse { ok = false })));
+        }
+
+        public void RestoreCloudBackup(string snapshotId, Action<bool, string> onDone)
+        {
+            if (!IsConnected || string.IsNullOrEmpty(snapshotId))
+            {
+                onDone?.Invoke(false, "Chưa kết nối máy chủ hoặc mã bản sao lưu không hợp lệ.");
+                return;
+            }
+            string inner = $"{{\"snapshotId\":\"{EscapeJson(snapshotId)}\"}}";
+            StartCoroutine(PostRpcRoutine("rpc_restore_cloud_backup", inner, json =>
+            {
+                var r = JsonUtility.FromJson<CloudSlotsResponse>(json);
+                if (r != null && r.ok && r.slots != null)
+                {
+                    ApplyCloudSlotsLocally(r.slots, r.cloudSeq, r.activeSlot, forceOverwriteLocal: true);
+                    _cloudDirty = false;
+                    LastCloudSyncUtc = DateTime.UtcNow;
+                    OnOnlineStateUpdated?.Invoke();
+                    onDone?.Invoke(true, "Đã khôi phục bản sao lưu Đám Mây thành công!");
+                }
+                else
+                {
+                    onDone?.Invoke(false, "Không thể khôi phục mốc sao lưu này.");
+                }
+            }, () => onDone?.Invoke(false, "Mất kết nối máy chủ khi khôi phục bản sao lưu.")));
+        }
+
+        public void RestoreDeletedSlot(string trashId, int targetSlotIndex, Action<bool, string> onDone)
+        {
+            if (!IsConnected || string.IsNullOrEmpty(trashId))
+            {
+                onDone?.Invoke(false, "Chưa kết nối máy chủ.");
+                return;
+            }
+            string slotPart = targetSlotIndex >= 0 ? $",\"targetSlotIndex\":{targetSlotIndex}" : "";
+            string inner = $"{{\"trashId\":\"{EscapeJson(trashId)}\"{slotPart}}}";
+            StartCoroutine(PostRpcRoutine("rpc_restore_deleted_slot", inner, json =>
+            {
+                var r = JsonUtility.FromJson<CloudSlotsResponse>(json);
+                if (r != null && r.ok && r.slots != null)
+                {
+                    ApplyCloudSlotsLocally(r.slots, r.cloudSeq, r.restoredSlotIndex, forceOverwriteLocal: true);
+                    _cloudDirty = false;
+                    LastCloudSyncUtc = DateTime.UtcNow;
+                    OnOnlineStateUpdated?.Invoke();
+                    onDone?.Invoke(true, $"Đã khôi phục nhân vật vào Ô #{r.restoredSlotIndex + 1}!");
+                }
+                else
+                {
+                    onDone?.Invoke(false, string.IsNullOrEmpty(r?.message) ? "Không thể khôi phục nhân vật (có thể cả 3 ô đã đầy)." : r.message);
+                }
+            }, () => onDone?.Invoke(false, "Không thể kết nối máy chủ khi khôi phục nhân vật.")));
         }
 
         // =========================================================
@@ -424,7 +917,6 @@ namespace KhiVanChiTu.Remake
                 return;
             }
 
-            // Also prevent duplicate DaoName across the user's own local 3 slots even when offline
             string targetKey = RemakeTextSanitizer.NormalizeCanonicalNameKey(cleanName);
             for (int s = 0; s < SaveService.MaxCharacterSlots; s++)
             {
@@ -440,7 +932,9 @@ namespace KhiVanChiTu.Remake
 
             if (!IsConnected)
             {
-                // Offline guest fallback: local validation passed, will claim on next online sync
+                _pendingDaoClaimSlot = slotIndex;
+                _pendingDaoClaimName = cleanName;
+                _pendingDaoClaimPrev = previousDaoName ?? "";
                 onDone?.Invoke(true, cleanName, null);
                 return;
             }
@@ -475,7 +969,17 @@ namespace KhiVanChiTu.Remake
             StartCoroutine(PostRpcRoutine("rpc_get_public_profile", inner, json =>
             {
                 var wrap = JsonUtility.FromJson<PublicProfileResponse>(json);
-                onDone?.Invoke(wrap != null && wrap.ok ? wrap.profile : null);
+                var card = wrap != null && wrap.ok ? wrap.profile : null;
+                if (card != null)
+                {
+                    if (string.IsNullOrEmpty(card.realmText))
+                        card.realmText = CultivationTable.GetRealmDisplayName(card.realmIndex, Math.Max(1, card.subStage));
+                    if (string.IsNullOrEmpty(card.combatPowerText) && card.combatPower > 0)
+                        card.combatPowerText = CultivationTable.FormatNumber(card.combatPower);
+                    if (card.mainSwordLv <= 1 && card.bestSwordLevel > 1)
+                        card.mainSwordLv = card.bestSwordLevel;
+                }
+                onDone?.Invoke(card);
             }, () => onDone?.Invoke(null)));
         }
 
@@ -508,8 +1012,8 @@ namespace KhiVanChiTu.Remake
 
         public void BroadcastThienDaoAnnouncement(string announcement)
         {
-            if (string.IsNullOrWhiteSpace(announcement) || !IsConnected) return;
-            StartCoroutine(PostWorldChatRoutine("announce", $"[Thiên Đạo] {announcement}"));
+            // Security hardening: client-forged system announcements are disabled on server.
+            // Local milestone feedback is already displayed via GrandTop / RevealOverlay.
         }
 
         public void AddFriendByUsernameOrId(string query)
@@ -558,19 +1062,22 @@ namespace KhiVanChiTu.Remake
         public void TryTruyenCongWithFriend(string friendName)
         {
             var save = SaveService.Current;
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastTruyenCongDayUtc == todayKey)
+            long todayKey = GetAuthoritativeUtcDayKey();
+            // Monotonic guard: prevents OS date toggle reset exploit
+            if (todayKey <= save.lastTruyenCongDayUtc)
             {
                 BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Hôm nay bạn đã Truyền Công rồi! Ngày mai quay lại.", RemakeNotifyZone.Auto, true);
                 return;
             }
             double req = GameplayEngine.Instance != null ? GameplayEngine.Instance.GetRequiredTuViForCurrent() : 1000;
             double bonusTuVi = Math.Max(20, Math.Round(req * 0.05));
-            save.tuVi = Math.Min(req, save.tuVi + bonusTuVi);
             save.lastTruyenCongDayUtc = todayKey;
+            if (GameplayEngine.Instance != null)
+                GameplayEngine.Instance.GrantBonusTuVi(bonusTuVi);
+            else
+                save.tuVi = Math.Min(req, save.tuVi + bonusTuVi);
             SaveService.Save();
             BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, $"Truyền Công cùng {friendName}: +{CultivationTable.FormatNumber(bonusTuVi)} Tu Vi (5%)!");
-            if (IsConnected) BroadcastThienDaoAnnouncement($"{GetSafeDaoName()} và {friendName} vừa cùng Truyền Công ngộ đạo!");
             OnOnlineStateUpdated?.Invoke();
         }
 
@@ -596,20 +1103,26 @@ namespace KhiVanChiTu.Remake
         private static string GetSafeDaoName()
         {
             string n = SaveService.Current.daoName;
-            return string.IsNullOrWhiteSpace(n) ? "Đạo Hữu" : n;
+            return string.IsNullOrWhiteSpace(n) ? "Đạo Hữu" : RemakeTextSanitizer.StripRichTextTags(n);
         }
 
         private string GetOrCreateDeviceId()
         {
-            const string prefKey = "KVCT_LAN_GUEST_DEVICE_ID";
-            string id = PlayerPrefs.GetString(prefKey, "");
+            string id = PlayerPrefs.GetString(PrefGuestDeviceId, "");
             if (string.IsNullOrEmpty(id))
             {
                 id = "kvguest-" + Guid.NewGuid().ToString("N");
-                PlayerPrefs.SetString(prefKey, id);
+                PlayerPrefs.SetString(PrefGuestDeviceId, id);
                 PlayerPrefs.Save();
             }
             return id;
+        }
+
+        private void RotateGuestDeviceId()
+        {
+            string fresh = "kvguest-" + Guid.NewGuid().ToString("N");
+            PlayerPrefs.SetString(PrefGuestDeviceId, fresh);
+            PlayerPrefs.Save();
         }
 
         private IEnumerator FetchServerKeyIfNeededRoutine()
@@ -617,7 +1130,7 @@ namespace KhiVanChiTu.Remake
             if (!string.IsNullOrEmpty(_serverKey)) yield break;
             using (var cfgReq = UnityWebRequest.Get(_baseUrl + "/api/config"))
             {
-                cfgReq.timeout = 3;
+                cfgReq.timeout = 4;
                 yield return cfgReq.SendWebRequest();
                 if (cfgReq.result == UnityWebRequest.Result.Success)
                 {
@@ -627,49 +1140,190 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private IEnumerator AuthenticateFlowRoutine(bool isRegister, bool isLinkGuest, Action<bool, string> onDone)
+        private IEnumerator PostAuthGatewayRoutine(string path, string bodyJson, bool requireBearer, Action<RemakeAuthResult> onDone)
+        {
+            using (var req = new UnityWebRequest(_baseUrl + path, "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(bodyJson ?? "{}"));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (requireBearer && !string.IsNullOrEmpty(_bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
+                req.timeout = 8;
+                yield return req.SendWebRequest();
+
+                string respText = req.downloadHandler != null ? req.downloadHandler.text : "";
+                RemakeAuthResult parsed = null;
+                if (!string.IsNullOrWhiteSpace(respText))
+                {
+                    try { parsed = JsonUtility.FromJson<RemakeAuthResult>(respText); } catch { }
+                }
+
+                if (parsed == null)
+                {
+                    bool netErr = req.result == UnityWebRequest.Result.ConnectionError || req.responseCode == 0 || req.responseCode >= 502;
+                    parsed = new RemakeAuthResult
+                    {
+                        ok = false,
+                        code = netErr ? "AUTH_SERVER_UNREACHABLE" : $"HTTP_{req.responseCode}",
+                        field = "general",
+                        message = netErr
+                            ? "Máy chủ đang bận hoặc không phản hồi, vui lòng thử lại sau giây lát — dữ liệu của bạn không bị ảnh hưởng."
+                            : "Yêu cầu xác thực thất bại, vui lòng thử lại."
+                    };
+                }
+                if (!parsed.ok) LastErrorCode = parsed.code ?? "";
+                onDone?.Invoke(parsed);
+            }
+        }
+
+        private IEnumerator AuthGatewayLoginRoutine(int epoch, string identifier, string password, Action<RemakeAuthResult> onDone)
+        {
+            yield return FetchServerKeyIfNeededRoutine();
+            if (epoch != _sessionEpoch) yield break;
+
+            string body = $"{{\"identifier\":\"{EscapeJson(identifier)}\",\"password\":\"{EscapeJson(password)}\"}}";
+            RemakeAuthResult res = null;
+            yield return PostAuthGatewayRoutine("/api/auth/login", body, false, r => res = r);
+            if (epoch != _sessionEpoch) yield break;
+
+            if (res == null || !res.ok || string.IsNullOrEmpty(res.token))
+            {
+                IsConnecting = false;
+                IsConnected = false;
+                StatusText = res?.message ?? "Đăng nhập thất bại.";
+                OnOnlineStateUpdated?.Invoke();
+                onDone?.Invoke(res ?? new RemakeAuthResult { ok = false, code = "AUTH_FAILED", field = "general", message = StatusText });
+                yield break;
+            }
+
+            ApplyAuthenticatedAccountSession(res);
+            yield return PostLoginHydrationRoutine(epoch);
+            if (epoch != _sessionEpoch) yield break;
+
+            if (res.upgradedLegacy)
+                res.message = $"Đăng nhập thành công ({AccountUsername}) · Đã tự động nâng cấp bảo mật mật khẩu!";
+            else if (string.IsNullOrEmpty(res.message))
+                res.message = $"Đăng nhập thành công: {AccountUsername}";
+            onDone?.Invoke(res);
+        }
+
+        private IEnumerator AuthGatewayRegisterRoutine(int epoch, string username, string email, string password, string confirmPassword, Action<RemakeAuthResult> onDone)
+        {
+            yield return FetchServerKeyIfNeededRoutine();
+            if (epoch != _sessionEpoch) yield break;
+
+            string body =
+                $"{{\"username\":\"{EscapeJson(username)}\"," +
+                $"\"email\":\"{EscapeJson(email)}\"," +
+                $"\"password\":\"{EscapeJson(password)}\"," +
+                $"\"confirmPassword\":\"{EscapeJson(confirmPassword)}\"}}";
+            RemakeAuthResult res = null;
+            yield return PostAuthGatewayRoutine("/api/auth/register", body, false, r => res = r);
+            if (epoch != _sessionEpoch) yield break;
+
+            if (res == null || !res.ok || string.IsNullOrEmpty(res.token))
+            {
+                IsConnecting = false;
+                IsConnected = false;
+                StatusText = res?.message ?? "Đăng ký thất bại.";
+                OnOnlineStateUpdated?.Invoke();
+                onDone?.Invoke(res ?? new RemakeAuthResult { ok = false, code = "AUTH_REGISTER_FAILED", field = "general", message = StatusText });
+                yield break;
+            }
+
+            ApplyAuthenticatedAccountSession(res);
+            yield return PostLoginHydrationRoutine(epoch);
+            if (epoch != _sessionEpoch) yield break;
+
+            res.message = !string.IsNullOrEmpty(res.recoveryCode)
+                ? $"Đăng ký thành công '{AccountUsername}'! Mã Khôi Phục 1 Lần: {res.recoveryCode} (hãy lưu lại)"
+                : $"Đăng ký thành công: {AccountUsername}";
+            onDone?.Invoke(res);
+        }
+
+        private void ApplyAuthenticatedAccountSession(RemakeAuthResult res)
+        {
+            SessionMode = "account";
+            AccountUsername = !string.IsNullOrEmpty(res.username) ? res.username : AccountUsername;
+            AccountMaskedEmail = res.maskedEmail ?? "";
+            AccountHasRealEmail = res.hasRealEmail;
+            if (!string.IsNullOrEmpty(res.recoveryCode))
+            {
+                LastIssuedRecoveryCode = res.recoveryCode;
+                AccountHasRecoveryCode = true;
+            }
+            _bearerToken = res.token ?? "";
+            _refreshToken = res.refresh_token ?? "";
+            MyUserId = res.userId ?? "";
+            MyUsername = AccountUsername;
+            SessionExpiredNeedsLogin = false;
+
+            SaveService.SetProfileOverride(SaveService.BuildAccountProfileId(AccountUsername));
+            CurrentCloudSeq = SaveService.LoadSlotsManifest().lastCloudSeq;
+
+            PlayerPrefs.SetString(PrefSessionMode, "account");
+            PlayerPrefs.SetString(PrefAccountUser, AccountUsername);
+            if (!string.IsNullOrEmpty(_refreshToken))
+                PlayerPrefs.SetString(PrefRefreshToken, _refreshToken);
+            PlayerPrefs.DeleteKey(PrefLegacyCustomId);
+            PlayerPrefs.Save();
+        }
+
+        private IEnumerator RefreshSavedAccountSessionRoutine(int epoch)
         {
             IsConnecting = true;
-            StatusText = "Đang kết nối máy chủ...";
+            StatusText = $"Đang kết nối lại tài khoản {AccountUsername}...";
             OnOnlineStateUpdated?.Invoke();
 
             yield return FetchServerKeyIfNeededRoutine();
+            if (epoch != _sessionEpoch) yield break;
             if (string.IsNullOrEmpty(_serverKey))
             {
                 IsConnecting = false;
                 IsConnected = false;
-                if (IsGuestSession)
-                {
-                    StatusText = "Chơi Khách (Ngoại tuyến)";
-                    OnOnlineStateUpdated?.Invoke();
-                    onDone?.Invoke(true, null);
-                }
-                else
-                {
-                    StatusText = "Máy chủ tạm thời bảo trì — vui lòng thử lại sau.";
-                    OnOnlineStateUpdated?.Invoke();
-                    onDone?.Invoke(false, "Không thể kết nối máy chủ đăng nhập lúc này. Bạn có thể thử lại hoặc chọn Chơi Nhanh (Khách)!");
-                }
+                StatusText = "Ngoại tuyến · Đang lưu trên máy (tự kết nối lại...)";
+                OnOnlineStateUpdated?.Invoke();
                 yield break;
             }
 
-            string endpoint;
-            string authBody;
-            if (IsAccountSession)
+            yield return TryRefreshSessionRoutine();
+            if (epoch != _sessionEpoch) yield break;
+
+            if (string.IsNullOrEmpty(_bearerToken))
             {
-                string createFlag = isRegister ? "true" : "false";
-                string unameQs = isRegister ? $"&username={UnityWebRequest.EscapeURL(AccountUsername)}" : "";
-                endpoint = $"{_baseUrl}/v2/account/authenticate/custom?create={createFlag}{unameQs}";
-                authBody = $"{{\"id\":\"{EscapeJson(_customAuthId)}\"}}";
-            }
-            else
-            {
-                endpoint = $"{_baseUrl}/v2/account/authenticate/device?create=true";
-                authBody = $"{{\"id\":\"{EscapeJson(GetOrCreateDeviceId())}\"}}";
+                IsConnecting = false;
+                IsConnected = false;
+                StatusText = SessionExpiredNeedsLogin
+                    ? $"Phiên {AccountUsername} đã hết hạn — vui lòng đăng nhập lại"
+                    : "Ngoại tuyến · Đang lưu trên máy (tự kết nối lại...)";
+                OnOnlineStateUpdated?.Invoke();
+                yield break;
             }
 
-            long httpCode = 0;
-            string errBody = "";
+            yield return PostLoginHydrationRoutine(epoch);
+        }
+
+        private IEnumerator GuestAuthenticateRoutine(int epoch, Action<bool, string> onDone)
+        {
+            IsConnecting = true;
+            StatusText = "Đang kết nối Chế độ Khách...";
+            OnOnlineStateUpdated?.Invoke();
+
+            yield return FetchServerKeyIfNeededRoutine();
+            if (epoch != _sessionEpoch) yield break;
+            if (string.IsNullOrEmpty(_serverKey))
+            {
+                IsConnecting = false;
+                IsConnected = false;
+                StatusText = "Chơi Khách (Ngoại tuyến · Lưu trên thiết bị)";
+                OnOnlineStateUpdated?.Invoke();
+                onDone?.Invoke(true, null);
+                yield break;
+            }
+
+            string endpoint = $"{_baseUrl}/v2/account/authenticate/device?create=true";
+            string authBody = $"{{\"id\":\"{EscapeJson(GetOrCreateDeviceId())}\"}}";
             using (var authReq = new UnityWebRequest(endpoint, "POST"))
             {
                 authReq.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(authBody));
@@ -677,169 +1331,144 @@ namespace KhiVanChiTu.Remake
                 authReq.SetRequestHeader("Content-Type", "application/json");
                 string basic = Convert.ToBase64String(Encoding.UTF8.GetBytes(_serverKey + ":"));
                 authReq.SetRequestHeader("Authorization", "Basic " + basic);
-                authReq.timeout = 5;
+                authReq.timeout = 6;
                 yield return authReq.SendWebRequest();
-                httpCode = authReq.responseCode;
-                errBody = authReq.downloadHandler != null ? authReq.downloadHandler.text : "";
+                if (epoch != _sessionEpoch) yield break;
 
                 if (authReq.result != UnityWebRequest.Result.Success)
                 {
                     IsConnecting = false;
                     IsConnected = false;
-                    string friendlyErr = isRegister
-                        ? (httpCode == 409 || errBody.Contains("already") ? "Tên tài khoản này đã có người đăng ký!" : "Đăng ký thất bại, vui lòng thử tên khác.")
-                        : (httpCode == 404 || httpCode == 401 ? "Sai tên tài khoản hoặc mật khẩu (hoặc tài khoản chưa đăng ký)!" : "Không thể xác thực tài khoản.");
-                    StatusText = friendlyErr;
+                    StatusText = "Chơi Khách (Ngoại tuyến)";
                     OnOnlineStateUpdated?.Invoke();
-                    onDone?.Invoke(false, friendlyErr);
+                    onDone?.Invoke(true, null);
                     yield break;
                 }
-
                 var tok = JsonUtility.FromJson<AuthResponse>(authReq.downloadHandler.text);
                 _bearerToken = tok != null ? tok.token : "";
                 _refreshToken = tok != null ? tok.refresh_token : "";
             }
 
-            if (string.IsNullOrEmpty(_bearerToken))
-            {
-                IsConnecting = false;
-                onDone?.Invoke(false, "Không nhận được phiên xác thực từ máy chủ.");
-                yield break;
-            }
+            yield return PostLoginHydrationRoutine(epoch);
+            if (epoch != _sessionEpoch) yield break;
+            onDone?.Invoke(true, null);
+        }
 
-            if (isRegister && IsAccountSession)
+        private IEnumerator PostLoginHydrationRoutine(int epoch)
+        {
+            // Wait up to 3s for WebGL IndexedDB boot hydration so we never compare against unhydrated empty MEMFS
+            float waitElapsed = 0f;
+            while (!PlatformWebBridge.IsIndexedDbHydrated && waitElapsed < 3f)
             {
-                bool metaOk = true;
-                string metaErr = null;
-                string inner = $"{{\"username\":\"{EscapeJson(AccountUsername)}\"}}";
-                yield return PostRpcRoutine("rpc_register_account_meta", inner, json =>
-                {
-                    var resp = JsonUtility.FromJson<BasicRpcResponse>(json);
-                    if (resp != null && !resp.ok)
-                    {
-                        metaOk = false;
-                        metaErr = resp.error;
-                    }
-                });
-                if (!metaOk)
-                {
-                    IsConnecting = false;
-                    IsConnected = false;
-                    _bearerToken = "";
-                    StatusText = metaErr ?? "Tên tài khoản đã tồn tại!";
-                    OnOnlineStateUpdated?.Invoke();
-                    onDone?.Invoke(false, StatusText);
-                    yield break;
-                }
+                waitElapsed += Time.unscaledDeltaTime;
+                yield return null;
             }
+            if (epoch != _sessionEpoch) yield break;
 
             yield return FetchAccountInfoRoutine();
+            if (epoch != _sessionEpoch) yield break;
+
+            if (IsAccountSession)
+            {
+                yield return PostAuthGatewayRoutine("/api/auth/status", "{}", true, st =>
+                {
+                    if (st != null && st.ok)
+                    {
+                        AccountHasRealEmail = st.hasRealEmail;
+                        AccountMaskedEmail = st.maskedEmail ?? "";
+                        AccountHasRecoveryCode = st.hasRecoveryCode;
+                    }
+                });
+                if (epoch != _sessionEpoch) yield break;
+            }
+
             IsConnecting = false;
             IsConnected = true;
             StatusText = IsAccountSession
                 ? $"Đã đăng nhập: {AccountUsername}"
                 : $"Khách ({MyUsername})";
 
-            // Pull & merge 3 Cloud Character Slots on login!
-            yield return PullAndMergeCloudSlotsRoutine();
+            yield return PullAndMergeCloudSlotsRoutine(epoch);
+            if (epoch != _sessionEpoch) yield break;
+
+            // Flush any queued offline DaoName claim on reconnect
+            if (_pendingDaoClaimSlot >= 0 && !string.IsNullOrEmpty(_pendingDaoClaimName))
+            {
+                int slot = _pendingDaoClaimSlot;
+                string nm = _pendingDaoClaimName;
+                string prev = _pendingDaoClaimPrev;
+                _pendingDaoClaimSlot = -1;
+                _pendingDaoClaimName = "";
+                yield return ClaimDaoNameRoutine(slot, nm, prev, (_, __, ___) => { });
+            }
+
             yield return SyncDisplayNameAndLeaderboardsRoutine();
+            if (epoch != _sessionEpoch) yield break;
             OnOnlineStateUpdated?.Invoke();
-            onDone?.Invoke(true, null);
         }
 
-        private IEnumerator LinkGuestFlowRoutine(string normUser, string targetCustomId, Action<bool, string> onDone)
+        private IEnumerator LinkGuestFlowRoutine(int epoch, string normUser, string normEmail, string password, string confirmPassword, Action<RemakeAuthResult> onDone)
         {
             if (!IsConnected)
             {
-                yield return AuthenticateFlowRoutine(false, false, null);
+                yield return GuestAuthenticateRoutine(epoch, null);
+                if (epoch != _sessionEpoch) yield break;
                 if (!IsConnected)
                 {
-                    onDone?.Invoke(false, "Cần kết nối máy chủ trước khi liên kết tài khoản!");
+                    onDone?.Invoke(new RemakeAuthResult { ok = false, code = "AUTH_SERVER_UNREACHABLE", field = "general", message = "Cần kết nối máy chủ trước khi liên kết tài khoản!" });
                     yield break;
                 }
             }
 
-            // First check account username availability read-only via RPC (does not reserve before link succeeds)
-            bool metaOk = true;
-            string metaErr = null;
-            yield return PostRpcRoutine("rpc_register_account_meta", $"{{\"username\":\"{EscapeJson(normUser)}\",\"checkOnly\":true}}", json =>
+            string currentGuestDevice = GetOrCreateDeviceId();
+            string body =
+                $"{{\"username\":\"{EscapeJson(normUser)}\"," +
+                $"\"email\":\"{EscapeJson(normEmail)}\"," +
+                $"\"password\":\"{EscapeJson(password)}\"," +
+                $"\"confirmPassword\":\"{EscapeJson(confirmPassword)}\"," +
+                $"\"guestDeviceId\":\"{EscapeJson(currentGuestDevice)}\"}}";
+
+            RemakeAuthResult res = null;
+            yield return PostAuthGatewayRoutine("/api/auth/link-guest", body, true, r => res = r);
+            if (epoch != _sessionEpoch) yield break;
+
+            if (res == null || !res.ok)
             {
-                var r = JsonUtility.FromJson<BasicRpcResponse>(json);
-                if (r != null && !r.ok) { metaOk = false; metaErr = r.error; }
-            }, () => { metaOk = false; metaErr = "Không kiểm tra được tên tài khoản trên máy chủ."; });
-            if (!metaOk)
-            {
-                onDone?.Invoke(false, metaErr ?? "Tên tài khoản này đã tồn tại!");
+                onDone?.Invoke(res ?? new RemakeAuthResult { ok = false, code = "AUTH_LINK_FAILED", field = "general", message = "Không thể liên kết tài khoản lúc này." });
                 yield break;
             }
 
-            string body = $"{{\"id\":\"{EscapeJson(targetCustomId)}\"}}";
-            using (var req = new UnityWebRequest($"{_baseUrl}/v2/account/link/custom", "POST"))
-            {
-                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 4;
-                yield return req.SendWebRequest();
-                if (req.result != UnityWebRequest.Result.Success)
-                {
-                    onDone?.Invoke(false, "Tài khoản này đã được liên kết với nhân vật khác!");
-                    yield break;
-                }
-            }
-
-            // Commit account username reservation ONLY AFTER Nakama custom auth link succeeded
-            yield return PostRpcRoutine("rpc_register_account_meta", $"{{\"username\":\"{EscapeJson(normUser)}\"}}", json =>
-            {
-                var r = JsonUtility.FromJson<BasicRpcResponse>(json);
-                if (r != null && !r.ok) { metaOk = false; metaErr = r.error; }
-            });
-            if (!metaOk)
-            {
-                onDone?.Invoke(false, metaErr ?? "Không thể giữ tên tài khoản sau khi liên kết!");
-                yield break;
-            }
-
-            // Copy current Guest 3 slots into the new Account local profile & push to PostgreSQL Cloud!
-            SaveService.CopyAllSlotsToProfile("acc_" + normUser);
+            // Copy Guest 3 slots atomically into the new Account local profile, then wipe Guest local slots & rotate device ID!
+            string targetProfile = SaveService.BuildAccountProfileId(normUser);
             int curSlot = SaveService.ActiveSlotIndex;
-            SaveService.SetProfileOverride("acc_" + normUser);
+            SaveService.CopyAllSlotsToProfile(targetProfile);
+            SaveService.DeleteAllLocalSlotsForCurrentProfile();
+            RotateGuestDeviceId();
+
+            ApplyAuthenticatedAccountSession(res);
             SaveService.SelectSlot(curSlot);
             GameplayEngine.Instance?.ReloadFromActiveProfile();
-
-            SessionMode = "account";
-            AccountUsername = normUser;
-            _customAuthId = targetCustomId;
-            PlayerPrefs.SetString(PrefSessionMode, "account");
-            PlayerPrefs.SetString(PrefAccountUser, normUser);
-            PlayerPrefs.SetString(PrefAccountCustomId, targetCustomId);
-            PlayerPrefs.Save();
-
+            _hasCompletedInitialCloudPull = true;
             StatusText = $"Đã liên kết: {normUser}";
-            yield return PushCloudSlotsRoutine(null);
+            yield return PushCloudSlotsRoutine(null, forceOverwrite: true);
+            if (epoch != _sessionEpoch) yield break;
             OnOnlineStateUpdated?.Invoke();
-            onDone?.Invoke(true, $"Liên kết thành công tài khoản '{normUser}' & đã lưu Đám Mây!");
+            onDone?.Invoke(res);
         }
 
         private IEnumerator FetchAccountInfoRoutine()
         {
-            using (var getAcc = UnityWebRequest.Get(_baseUrl + "/v2/account"))
+            yield return SendAuthedWebRequestRoutine("/v2/account", "GET", null, 4, req =>
             {
-                getAcc.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                getAcc.timeout = 3;
-                yield return getAcc.SendWebRequest();
-                if (getAcc.result == UnityWebRequest.Result.Success)
+                var acc = JsonUtility.FromJson<AccountWrapper>(req.downloadHandler.text);
+                if (acc?.user != null)
                 {
-                    var acc = JsonUtility.FromJson<AccountWrapper>(getAcc.downloadHandler.text);
-                    if (acc?.user != null)
-                    {
-                        MyUserId = acc.user.id;
-                        MyUsername = acc.user.username;
-                        SaveService.Current.nakamaUserId = MyUserId;
-                    }
+                    MyUserId = acc.user.id;
+                    MyUsername = acc.user.username;
+                    SaveService.Current.nakamaUserId = MyUserId;
+                    SaveService.Current.ownerUserId = MyUserId;
                 }
-            }
+            });
         }
 
         private IEnumerator SyncDisplayNameAndLeaderboardsRoutine()
@@ -848,20 +1477,12 @@ namespace KhiVanChiTu.Remake
             if (SaveService.Current.hasCreatedCharacter)
             {
                 string putAcc = $"{{\"display_name\":\"{EscapeJson(GetSafeDaoName())}\"}}";
-                using (var putReq = new UnityWebRequest(_baseUrl + "/v2/account", "PUT"))
-                {
-                    putReq.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(putAcc));
-                    putReq.downloadHandler = new DownloadHandlerBuffer();
-                    putReq.SetRequestHeader("Content-Type", "application/json");
-                    putReq.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                    putReq.timeout = 3;
-                    yield return putReq.SendWebRequest();
-                }
+                yield return SendAuthedWebRequestRoutine("/v2/account", "PUT", putAcc, 4, null);
             }
             yield return SyncAllRoutine();
         }
 
-        private IEnumerator PullAndMergeCloudSlotsRoutine()
+        private IEnumerator PullAndMergeCloudSlotsRoutine(int epoch)
         {
             bool hasLocalAny = false;
             for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
@@ -875,45 +1496,84 @@ namespace KhiVanChiTu.Remake
             {
                 cloud = JsonUtility.FromJson<CloudSlotsResponse>(json);
             });
+            if (epoch != _sessionEpoch) yield break;
+
+            if (cloud != null && cloud.serverTimeMs > 0)
+            {
+                long localMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                ServerTimeOffsetMs = cloud.serverTimeMs - localMs;
+            }
 
             if (cloud != null && cloud.ok && cloud.hasCloud)
             {
-                string[] incoming = { cloud.slot0, cloud.slot1, cloud.slot2 };
-                bool importedAny = false;
-                for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(incoming[i]))
-                    {
-                        if (SaveService.ImportSlotJsonIfNewer(i, incoming[i]))
-                            importedAny = true;
-                    }
-                }
-                if (importedAny)
-                {
-                    SaveService.SelectSlot(Mathf.Clamp(cloud.activeSlot, 0, SaveService.MaxCharacterSlots - 1));
-                    GameplayEngine.Instance?.ReloadFromActiveProfile();
-                }
+                CloudSlotPayload[] slots = NormalizeCloudSlotsArray(cloud);
+                ApplyCloudSlotsLocally(slots, cloud.cloudSeq, cloud.activeSlot, forceOverwriteLocal: false);
                 LastCloudSyncUtc = DateTime.UtcNow;
+                _hasCompletedInitialCloudPull = true;
             }
-            else if (hasLocalAny)
+            else
             {
-                yield return PushCloudSlotsRoutine(null);
+                _hasCompletedInitialCloudPull = true;
+                if (hasLocalAny)
+                    yield return PushCloudSlotsRoutine(null);
             }
         }
 
-        private IEnumerator PushCloudSlotsRoutine(Action<bool, string> onDone)
+        private static CloudSlotPayload[] NormalizeCloudSlotsArray(CloudSlotsResponse cloud)
         {
-            if (!IsConnected || string.IsNullOrEmpty(_bearerToken))
+            var arr = new CloudSlotPayload[SaveService.MaxCharacterSlots];
+            for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
             {
-                onDone?.Invoke(false, "Chưa kết nối máy chủ.");
-                yield break;
+                if (cloud.slots != null && i < cloud.slots.Length && cloud.slots[i] != null)
+                {
+                    arr[i] = cloud.slots[i];
+                }
+                else
+                {
+                    string legacyJson = i == 0 ? cloud.slot0 : (i == 1 ? cloud.slot1 : cloud.slot2);
+                    arr[i] = new CloudSlotPayload { rev = string.IsNullOrWhiteSpace(legacyJson) ? 0 : 1, deletedAtMs = 0, json = legacyJson ?? "" };
+                }
             }
+            return arr;
+        }
 
-            string s0 = SaveService.ExportSlotJson(0);
-            string s1 = SaveService.ExportSlotJson(1);
-            string s2 = SaveService.ExportSlotJson(2);
+        private void ApplyCloudSlotsLocally(CloudSlotPayload[] slots, long serverSeq, int serverActiveSlot, bool forceOverwriteLocal)
+        {
+            if (slots == null) return;
+            bool changedAny = false;
+            for (int i = 0; i < SaveService.MaxCharacterSlots && i < slots.Length; i++)
+            {
+                var s = slots[i];
+                if (s == null) continue;
+                if (s.deletedAtMs > 0 && string.IsNullOrWhiteSpace(s.json))
+                {
+                    SaveService.ApplyCloudDeletionTombstone(i, s.deletedAtMs);
+                    changedAny = true;
+                }
+                else if (!string.IsNullOrWhiteSpace(s.json))
+                {
+                    if (SaveService.ImportSlotJsonIfNewer(i, s.json, forceOverwriteLocal))
+                        changedAny = true;
+                }
+            }
+            CurrentCloudSeq = Math.Max(CurrentCloudSeq, serverSeq);
+            var manifest = SaveService.LoadSlotsManifest();
+            manifest.lastCloudSeq = CurrentCloudSeq;
+            manifest.lastSyncedUtcTicks = DateTime.UtcNow.Ticks;
+            SaveService.SaveSlotsManifest(manifest);
+
+            if (changedAny)
+            {
+                SaveService.SelectSlot(Mathf.Clamp(serverActiveSlot, 0, SaveService.MaxCharacterSlots - 1));
+                GameplayEngine.Instance?.ReloadFromActiveProfile();
+            }
+        }
+
+        private string BuildCloudSavePayloadJson(bool forceOverwrite)
+        {
             var cur = SaveService.Current;
             var eng = GameplayEngine.Instance;
+            var manifest = SaveService.LoadSlotsManifest();
 
             int bestSword = 1;
             if (cur.equippedSwordLevels != null)
@@ -928,39 +1588,175 @@ namespace KhiVanChiTu.Remake
 
             string cardJson =
                 $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\"," +
+                $"\"realmIndex\":{cur.realmIndex}," +
+                $"\"subStage\":{cur.subStage}," +
                 $"\"gender\":{(int)cur.gender}," +
                 $"\"avatarFrame\":{cur.equippedAvatarFrame}," +
-                $"\"realmText\":\"{EscapeJson(CultivationTable.GetRealmDisplayName(cur.realmIndex, cur.subStage))}\"," +
-                $"\"combatPowerText\":\"{EscapeJson(CultivationTable.FormatNumber(pwr))}\"," +
-                $"\"mainSwordLv\":{bestSword}," +
+                $"\"combatPower\":{Math.Round(pwr).ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
+                $"\"bestSwordLevel\":{bestSword}," +
                 $"\"formationName\":\"{EscapeJson(formName)}\"," +
-                $"\"towerFloor\":{cur.demonTowerHighestFloor}," +
                 $"\"stageCode\":\"{cur.activeAct + 1}-{cur.activeStage}\"}}";
 
-            string payload =
-                $"{{\"slot0\":\"{EscapeJson(s0)}\"," +
-                $"\"slot1\":\"{EscapeJson(s1)}\"," +
-                $"\"slot2\":\"{EscapeJson(s2)}\"," +
-                $"\"activeSlot\":{SaveService.ActiveSlotIndex}," +
-                $"\"publicProfile\":{cardJson}}}";
+            var sb = new StringBuilder(4096);
+            sb.Append("{\"expectedCloudSeq\":").Append(CurrentCloudSeq).Append(",");
+            sb.Append("\"forceOverwrite\":").Append(forceOverwrite ? "true" : "false").Append(",");
+            sb.Append("\"deviceLabel\":\"").Append(EscapeJson(GetDeviceLabel())).Append("\",");
+            sb.Append("\"sessionNonce\":\"").Append(EscapeJson(_sessionNonce)).Append("\",");
+            sb.Append("\"activeSlot\":").Append(SaveService.ActiveSlotIndex).Append(",\"slots\":[");
+            for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
+            {
+                if (i > 0) sb.Append(',');
+                string sJson = SaveService.ExportSlotJson(i);
+                long rev = !string.IsNullOrEmpty(sJson) ? SaveService.GetSlotRevision(i) : manifest.slotDeletedRevision[i];
+                long delAt = string.IsNullOrEmpty(sJson) ? manifest.slotDeletedAtMs[i] : 0;
+                sb.Append("{\"rev\":").Append(rev)
+                  .Append(",\"deletedAtMs\":").Append(delAt)
+                  .Append(",\"json\":\"").Append(EscapeJson(sJson)).Append("\"}");
+            }
+            sb.Append("],\"publicProfile\":").Append(cardJson).Append('}');
+            return sb.ToString();
+        }
 
-            bool ok = false;
+        private IEnumerator PushCloudSlotsRoutine(Action<bool, string> onDone, bool forceOverwrite = false)
+        {
+            if (!IsConnected || string.IsNullOrEmpty(_bearerToken))
+            {
+                onDone?.Invoke(false, "Chưa kết nối máy chủ.");
+                yield break;
+            }
+            if (_isPushingCloud)
+            {
+                onDone?.Invoke(false, "Đang đồng bộ Đám Mây...");
+                yield break;
+            }
+            _isPushingCloud = true;
+
+            string payload = BuildCloudSavePayloadJson(forceOverwrite);
+            CloudSlotsResponse resp = null;
             yield return PostRpcRoutine("rpc_save_cloud_slots", payload, json =>
             {
-                var r = JsonUtility.FromJson<BasicRpcResponse>(json);
-                ok = r != null && r.ok;
+                resp = JsonUtility.FromJson<CloudSlotsResponse>(json);
             });
+            _isPushingCloud = false;
 
-            if (ok)
+            if (resp != null && resp.ok)
             {
+                CurrentCloudSeq = Math.Max(CurrentCloudSeq, resp.cloudSeq);
+                var manifest = SaveService.LoadSlotsManifest();
+                manifest.lastCloudSeq = CurrentCloudSeq;
+                manifest.lastSyncedUtcTicks = DateTime.UtcNow.Ticks;
+                SaveService.SaveSlotsManifest(manifest);
+
                 _cloudDirty = false;
+                PendingCloudConflict = null;
                 LastCloudSyncUtc = DateTime.UtcNow;
-                onDone?.Invoke(true, "Đã sao lưu cả 3 ô nhân vật lên PostgreSQL Đám Mây!");
+                OnOnlineStateUpdated?.Invoke();
+                onDone?.Invoke(true, $"Đã đồng bộ 3 ô nhân vật lên Đám Mây (Bản #{CurrentCloudSeq})!");
+                yield break;
             }
-            else
+
+            if (resp != null && resp.code == "CLOUD_EMPTY_OVERWRITE_BLOCKED")
             {
-                onDone?.Invoke(false, "Sao lưu Đám Mây tạm gián đoạn, dữ liệu cục bộ vẫn an toàn.");
+                // Anti-Wipe triggered: restore Cloud snapshot instead of wiping!
+                ApplyCloudSlotsLocally(NormalizeCloudSlotsArray(resp), resp.cloudSeq > 0 ? resp.cloudSeq : resp.serverSeq, resp.activeSlot, forceOverwriteLocal: true);
+                _cloudDirty = false;
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, "Đã chặn ghi đè save rỗng — tự động khôi phục dữ liệu từ Đám Mây!", RemakeNotifyZone.GrandTop, false);
+                onDone?.Invoke(true, "Đã khôi phục dữ liệu an toàn từ Đám Mây!");
+                yield break;
             }
+
+            if (resp != null && resp.code == "CLOUD_CONFLICT")
+            {
+                CloudSlotPayload[] srvSlots = NormalizeCloudSlotsArray(resp);
+                long srvSeq = resp.serverSeq > 0 ? resp.serverSeq : resp.cloudSeq;
+                // Hybrid Smart Conflict Resolution: auto-merge if changes are on disjoint slots; prompt if same slot diverged!
+                if (TryAutoMergeDisjointSlots(srvSlots, srvSeq, resp.activeSlot))
+                {
+                    yield return PushCloudSlotsRoutine(onDone, forceOverwrite: false);
+                    yield break;
+                }
+
+                var conflict = BuildConflictInfo(srvSlots, srvSeq, resp.serverDevice, resp.updatedAtMs, resp.activeSlot);
+                PendingCloudConflict = conflict;
+                OnOnlineStateUpdated?.Invoke();
+                OnCloudConflictDetected?.Invoke(conflict);
+                onDone?.Invoke(false, "Phát hiện bản lưu mới hơn từ thiết bị khác — hãy chọn bản lưu muốn giữ!");
+                yield break;
+            }
+
+            onDone?.Invoke(false, "Sao lưu Đám Mây tạm gián đoạn, dữ liệu cục bộ vẫn an toàn.");
+        }
+
+        private bool TryAutoMergeDisjointSlots(CloudSlotPayload[] srvSlots, long srvSeq, int srvActiveSlot)
+        {
+            if (srvSlots == null) return false;
+            var manifest = SaveService.LoadSlotsManifest();
+            int divergedSameSlot = -1;
+            for (int i = 0; i < SaveService.MaxCharacterSlots && i < srvSlots.Length; i++)
+            {
+                string localJson = SaveService.ExportSlotJson(i);
+                string cloudJson = srvSlots[i]?.json ?? "";
+                if (string.Equals(localJson, cloudJson, StringComparison.Ordinal)) continue;
+                bool localExists = !string.IsNullOrEmpty(localJson);
+                bool cloudExists = !string.IsNullOrEmpty(cloudJson);
+                if (localExists && cloudExists)
+                {
+                    long localRev = SaveService.GetSlotRevision(i);
+                    long cloudRev = srvSlots[i].rev;
+                    // Same occupied slot modified differently on both devices -> require player choice!
+                    if (localRev > 0 && cloudRev > 0 && localRev != cloudRev)
+                    {
+                        divergedSameSlot = i;
+                        break;
+                    }
+                }
+            }
+            if (divergedSameSlot >= 0) return false;
+
+            // Disjoint slots: safely pull slots where cloud has data/tombstone & local is empty, then advance seq
+            for (int i = 0; i < SaveService.MaxCharacterSlots && i < srvSlots.Length; i++)
+            {
+                string localJson = SaveService.ExportSlotJson(i);
+                string cloudJson = srvSlots[i]?.json ?? "";
+                if (string.IsNullOrEmpty(localJson) && !string.IsNullOrEmpty(cloudJson) && manifest.slotDeletedAtMs[i] <= 0)
+                    SaveService.ImportSlotJsonIfNewer(i, cloudJson, forceAccept: true);
+            }
+            CurrentCloudSeq = srvSeq;
+            manifest.lastCloudSeq = srvSeq;
+            SaveService.SaveSlotsManifest(manifest);
+            return true;
+        }
+
+        private CloudConflictInfo BuildConflictInfo(CloudSlotPayload[] srvSlots, long srvSeq, string srvDevice, long srvUpdatedMs, int srvActiveSlot)
+        {
+            int idx = SaveService.ActiveSlotIndex;
+            var loc = SaveService.PeekSlot(idx);
+            string locSum = loc != null && loc.hasCreatedCharacter
+                ? $"{loc.daoName} · {CultivationTable.GetRealmShortName(loc.realmIndex, loc.subStage)} · Ải {loc.activeAct + 1}-{loc.activeStage} (Rev #{loc.saveRevision})"
+                : "Ô trống";
+            string cldSum = "Ô trống";
+            if (srvSlots != null && idx < srvSlots.Length && !string.IsNullOrWhiteSpace(srvSlots[idx]?.json))
+            {
+                try
+                {
+                    var tmp = new RemakeSaveData();
+                    JsonUtility.FromJsonOverwrite(srvSlots[idx].json, tmp);
+                    cldSum = $"{tmp.daoName} · {CultivationTable.GetRealmShortName(tmp.realmIndex, tmp.subStage)} · Ải {tmp.activeAct + 1}-{tmp.activeStage} (Bản #{srvSeq})";
+                }
+                catch { cldSum = $"Bản Đám Mây #{srvSeq}"; }
+            }
+            return new CloudConflictInfo
+            {
+                serverSeq = srvSeq,
+                localSeq = CurrentCloudSeq,
+                serverDevice = string.IsNullOrEmpty(srvDevice) ? "Thiết bị khác" : srvDevice,
+                serverUpdatedAtMs = srvUpdatedMs,
+                serverActiveSlot = srvActiveSlot,
+                serverSlots = srvSlots,
+                conflictingSlotIndex = idx,
+                localSummaryText = locSum,
+                cloudSummaryText = cldSum
+            };
         }
 
         private IEnumerator ClaimDaoNameRoutine(int slotIndex, string cleanName, string previousDaoName, Action<bool, string, string> onDone)
@@ -987,7 +1783,9 @@ namespace KhiVanChiTu.Remake
 
             if (!rpcReached)
             {
-                // Graceful fallback if LAN connection dropped mid-request during Guest play
+                _pendingDaoClaimSlot = slotIndex;
+                _pendingDaoClaimName = cleanName;
+                _pendingDaoClaimPrev = previousDaoName ?? "";
                 onDone?.Invoke(true, cleanName, null);
                 yield break;
             }
@@ -1008,137 +1806,102 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator PushLeaderboardsRoutine()
         {
+            if (_isSyncingScores || !IsConnected) yield break;
             var save = SaveService.Current;
             if (!save.hasCreatedCharacter) yield break;
-            var engine = GameplayEngine.Instance;
+            _isSyncingScores = true;
 
+            var engine = GameplayEngine.Instance;
             double rawPower = engine != null ? engine.GetPlayerCombatPowerEstimate() : CultivationTable.CalculateSwordDamage(1);
             long powerScore = (long)Math.Min(9_000_000_000_000.0, Math.Max(1.0, Math.Round(rawPower)));
-            long thienKieuScore = save.realmIndex * 100L + save.subStage;
-            long towerScore = save.demonTowerHighestFloor * 1000L + save.realmIndex * 10L + save.subStage;
-            long tramYeuScore = (save.highestUnlockedLinearStage + 1L) * 1000000L + Math.Min(999999L, save.totalKills);
-
-            int bestSword = 1;
-            if (save.equippedSwordLevels != null)
-            {
-                for (int i = 0; i < save.equippedSwordLevels.Count; i++)
-                    if (save.equippedSwordLevels[i] > bestSword) bestSword = save.equippedSwordLevels[i];
-            }
-            string formName = save.activeMainFormation >= 0 && save.activeMainFormation < RemakeCatalogs.Formations.Count
-                ? RemakeCatalogs.Formations[save.activeMainFormation].name
-                : "Chưa khai trận";
-
             string realmShort = CultivationTable.GetRealmShortName(save.realmIndex, save.subStage);
-            string pwrTxt = CultivationTable.FormatNumber(rawPower);
-            string rawMeta =
+
+            string inner =
                 $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\"," +
-                $"\"realm\":\"{EscapeJson(realmShort)}\"," +
-                $"\"gender\":{(int)save.gender}," +
-                $"\"frame\":{save.equippedAvatarFrame}," +
-                $"\"swordLv\":{bestSword}," +
-                $"\"tower\":{save.demonTowerHighestFloor}," +
-                $"\"formation\":\"{EscapeJson(formName)}\"," +
-                $"\"powerStr\":\"{EscapeJson(pwrTxt)}\"}}";
-            string metaJson = EscapeJson(rawMeta);
+                $"\"realmIndex\":{save.realmIndex}," +
+                $"\"subStage\":{save.subStage}," +
+                $"\"realmText\":\"{EscapeJson(realmShort)}\"," +
+                $"\"stageCode\":\"{save.activeAct + 1}-{save.activeStage}\"," +
+                $"\"powerScore\":{powerScore}," +
+                $"\"towerFloor\":{save.demonTowerHighestFloor}," +
+                $"\"totalKills\":{save.totalKills}," +
+                $"\"alchemyLevel\":{save.alchemistRank}," +
+                $"\"alchemyXp\":{save.alchemistXp}}}";
 
-            yield return SubmitRecordRoutine("luc_chien", powerScore, thienKieuScore, metaJson);
-            yield return SubmitRecordRoutine("thien_kieu", thienKieuScore, powerScore, metaJson);
-            yield return SubmitRecordRoutine("van_yeu_thap", towerScore, powerScore, metaJson);
-            yield return SubmitRecordRoutine("tram_yeu", tramYeuScore, save.totalKills, metaJson);
-        }
-
-        private IEnumerator SubmitRecordRoutine(string boardId, long score, long subscore, string escapedMeta)
-        {
-            string body = $"{{\"score\":{score},\"subscore\":{subscore},\"metadata\":\"{escapedMeta}\"}}";
-            using (var req = new UnityWebRequest($"{_baseUrl}/v2/leaderboard/{boardId}", "POST"))
-            {
-                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 3;
-                yield return req.SendWebRequest();
-            }
+            yield return PostRpcRoutine("rpc_submit_leaderboards", inner, null);
+            _isSyncingScores = false;
         }
 
         private IEnumerator FetchLeaderboardRoutine(string boardId)
         {
-            using (var req = UnityWebRequest.Get($"{_baseUrl}/v2/leaderboard/{boardId}?limit=50"))
+            yield return SendAuthedWebRequestRoutine($"/v2/leaderboard/{boardId}?limit=50", "GET", null, 5, req =>
             {
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 3;
-                yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success)
+                var parsed = JsonUtility.FromJson<LeaderboardResponse>(req.downloadHandler.text);
+                var list = new List<LeaderboardEntry>();
+                if (parsed?.records != null)
                 {
-                    var parsed = JsonUtility.FromJson<LeaderboardResponse>(req.downloadHandler.text);
-                    var list = new List<LeaderboardEntry>();
-                    if (parsed?.records != null)
+                    foreach (var r in parsed.records)
                     {
-                        foreach (var r in parsed.records)
+                        var entry = new LeaderboardEntry
                         {
-                            var entry = new LeaderboardEntry
+                            ownerId = r.owner_id,
+                            displayName = RemakeTextSanitizer.StripRichTextTags(r.username),
+                            realmMeta = "Luyện Khí T1",
+                            mainSwordLv = 1
+                        };
+                        if (!string.IsNullOrEmpty(r.metadata))
+                        {
+                            var meta = JsonUtility.FromJson<RecordMeta>(r.metadata);
+                            if (meta != null)
                             {
-                                ownerId = r.owner_id,
-                                displayName = r.username,
-                                realmMeta = "Luyện Khí T1",
-                                mainSwordLv = 1
-                            };
-                            if (!string.IsNullOrEmpty(r.metadata))
-                            {
-                                var meta = JsonUtility.FromJson<RecordMeta>(r.metadata);
-                                if (meta != null)
-                                {
-                                    if (!string.IsNullOrEmpty(meta.daoName)) entry.displayName = meta.daoName;
-                                    if (!string.IsNullOrEmpty(meta.realm)) entry.realmMeta = meta.realm;
-                                    entry.gender = meta.gender;
-                                    entry.avatarFrame = meta.frame;
-                                    entry.mainSwordLv = Mathf.Max(1, meta.swordLv);
-                                    entry.towerFloor = meta.tower;
-                                    entry.formationName = meta.formation;
-                                    entry.powerText = meta.powerStr;
-                                }
+                                if (!string.IsNullOrEmpty(meta.daoName)) entry.displayName = RemakeTextSanitizer.StripRichTextTags(meta.daoName);
+                                if (!string.IsNullOrEmpty(meta.realm)) entry.realmMeta = RemakeTextSanitizer.StripRichTextTags(meta.realm);
+                                entry.gender = meta.gender;
+                                entry.avatarFrame = meta.frame;
+                                entry.mainSwordLv = Mathf.Max(1, meta.swordLv);
+                                entry.towerFloor = meta.towerFloor > 0 ? meta.towerFloor : meta.tower;
+                                entry.formationName = RemakeTextSanitizer.StripRichTextTags(meta.formation);
+                                entry.powerText = !string.IsNullOrEmpty(meta.powerStr)
+                                    ? meta.powerStr
+                                    : (meta.power > 0 ? CultivationTable.FormatNumber(meta.power) : "");
                             }
-                            long.TryParse(r.score, out entry.score);
-                            long.TryParse(r.subscore, out entry.subscore);
-                            int.TryParse(r.rank, out entry.rank);
-                            list.Add(entry);
                         }
+                        long.TryParse(r.score, out entry.score);
+                        long.TryParse(r.subscore, out entry.subscore);
+                        int.TryParse(r.rank, out entry.rank);
+                        if (boardId == "van_yeu_thap" && entry.towerFloor <= 0 && entry.score >= 1000)
+                            entry.towerFloor = (int)(entry.score / 1000);
+                        list.Add(entry);
                     }
-                    Leaderboards[boardId] = list;
-                    OnOnlineStateUpdated?.Invoke();
                 }
-            }
+                Leaderboards[boardId] = list;
+                OnOnlineStateUpdated?.Invoke();
+            });
         }
 
         private IEnumerator FetchFriendsRoutine()
         {
-            using (var req = UnityWebRequest.Get($"{_baseUrl}/v2/friend?limit=50"))
+            yield return SendAuthedWebRequestRoutine("/v2/friend?limit=50", "GET", null, 5, req =>
             {
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 3;
-                yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success)
+                var parsed = JsonUtility.FromJson<FriendsResponse>(req.downloadHandler.text);
+                Friends.Clear();
+                if (parsed?.friends != null)
                 {
-                    var parsed = JsonUtility.FromJson<FriendsResponse>(req.downloadHandler.text);
-                    Friends.Clear();
-                    if (parsed?.friends != null)
+                    foreach (var f in parsed.friends)
                     {
-                        foreach (var f in parsed.friends)
+                        if (f?.user == null) continue;
+                        Friends.Add(new FriendEntry
                         {
-                            if (f?.user == null) continue;
-                            Friends.Add(new FriendEntry
-                            {
-                                userId = f.user.id,
-                                username = f.user.username,
-                                displayName = !string.IsNullOrEmpty(f.user.display_name) ? f.user.display_name : f.user.username,
-                                state = f.state,
-                                online = f.user.online
-                            });
-                        }
+                            userId = f.user.id,
+                            username = RemakeTextSanitizer.StripRichTextTags(f.user.username),
+                            displayName = RemakeTextSanitizer.StripRichTextTags(!string.IsNullOrEmpty(f.user.display_name) ? f.user.display_name : f.user.username),
+                            state = f.state,
+                            online = f.user.online
+                        });
                     }
-                    OnOnlineStateUpdated?.Invoke();
                 }
-            }
+                OnOnlineStateUpdated?.Invoke();
+            });
         }
 
         private IEnumerator AddFriendRoutine(string query)
@@ -1146,39 +1909,24 @@ namespace KhiVanChiTu.Remake
             string qs = query.Length >= 30 && query.Contains("-")
                 ? "ids=" + UnityWebRequest.EscapeURL(query)
                 : "usernames=" + UnityWebRequest.EscapeURL(query);
-            using (var req = new UnityWebRequest($"{_baseUrl}/v2/friend?{qs}", "POST"))
+            bool ok = false;
+            yield return SendAuthedWebRequestRoutine($"/v2/friend?{qs}", "POST", null, 5, _ => ok = true);
+            if (ok)
             {
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 3;
-                yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success)
-                {
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, $"Đã gửi/chấp nhận kết bạn: {query}");
-                    yield return FetchFriendsRoutine();
-                }
-                else
-                {
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Không tìm thấy Đạo Hữu! Kiểm tra mã tài khoản chính xác.", RemakeNotifyZone.Auto, true);
-                }
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, $"Đã gửi/chấp nhận kết bạn: {query}");
+                yield return FetchFriendsRoutine();
+            }
+            else
+            {
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Không tìm thấy Đạo Hữu! Kiểm tra mã tài khoản chính xác.", RemakeNotifyZone.Auto, true);
             }
         }
 
         private IEnumerator RemoveFriendRoutine(string uid)
         {
-            using (var req = new UnityWebRequest($"{_baseUrl}/v2/friend?ids={UnityWebRequest.EscapeURL(uid)}", "DELETE"))
-            {
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 3;
-                yield return req.SendWebRequest();
-                yield return FetchFriendsRoutine();
-            }
+            yield return SendAuthedWebRequestRoutine($"/v2/friend?ids={UnityWebRequest.EscapeURL(uid)}", "DELETE", null, 5, null);
+            yield return FetchFriendsRoutine();
         }
-
-        private string _refreshToken = "";
-        private string _lastChatDigest = "";
-        private int _lastHoPhapCount = -1;
 
         private static string NormalizeEmptyItemsArray(string json)
         {
@@ -1186,10 +1934,23 @@ namespace KhiVanChiTu.Remake
             return json.Replace("\"items\":{}", "\"items\":[]").Replace("\"items\": {}", "\"items\":[]");
         }
 
+        // Single-flight JWT refresh with strict concurrency lock
         private IEnumerator TryRefreshSessionRoutine()
         {
+            if (_isRefreshingToken)
+            {
+                float wait = 0f;
+                while (_isRefreshingToken && wait < 8f)
+                {
+                    wait += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+                yield break;
+            }
             if (string.IsNullOrEmpty(_refreshToken) || string.IsNullOrEmpty(_serverKey))
                 yield break;
+
+            _isRefreshingToken = true;
             string payload = $"{{\"token\":\"{EscapeJson(_refreshToken)}\"}}";
             using (var req = new UnityWebRequest($"{_baseUrl}/v2/account/session/refresh", "POST"))
             {
@@ -1207,15 +1968,83 @@ namespace KhiVanChiTu.Remake
                     {
                         _bearerToken = tok.token;
                         if (!string.IsNullOrEmpty(tok.refresh_token))
+                        {
                             _refreshToken = tok.refresh_token;
+                            if (IsAccountSession)
+                            {
+                                PlayerPrefs.SetString(PrefRefreshToken, _refreshToken);
+                                PlayerPrefs.Save();
+                            }
+                        }
+                        SessionExpiredNeedsLogin = false;
                     }
                 }
+                else if (req.responseCode == 401 || req.responseCode == 403)
+                {
+                    // Refresh token genuinely expired or revoked (e.g. password reset / logout-all)
+                    _bearerToken = "";
+                    _refreshToken = "";
+                    IsConnected = false;
+                    if (IsAccountSession)
+                    {
+                        SessionExpiredNeedsLogin = true;
+                        PlayerPrefs.DeleteKey(PrefRefreshToken);
+                        PlayerPrefs.Save();
+                        StatusText = "Phiên đăng nhập đã hết hạn — vui lòng đăng nhập lại";
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, "Phiên đăng nhập đã hết hạn hoặc bị đăng xuất từ thiết bị khác. Hãy đăng nhập lại trong Cài Đặt!", RemakeNotifyZone.GrandTop, true);
+                    }
+                    OnOnlineStateUpdated?.Invoke();
+                }
+            }
+            _isRefreshingToken = false;
+        }
+
+        private IEnumerator SendAuthedWebRequestRoutine(string pathAndQuery, string method, string bodyJson, int timeoutSec, Action<UnityWebRequest> onSuccess, Action onFail = null, bool allowRefreshRetry = true)
+        {
+            if (string.IsNullOrEmpty(_bearerToken))
+            {
+                onFail?.Invoke();
+                yield break;
+            }
+            int epoch = _sessionEpoch;
+            using (var req = new UnityWebRequest(_baseUrl + pathAndQuery, method))
+            {
+                if (bodyJson != null)
+                {
+                    req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(bodyJson));
+                    req.SetRequestHeader("Content-Type", "application/json");
+                }
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
+                req.timeout = timeoutSec;
+                yield return req.SendWebRequest();
+                if (epoch != _sessionEpoch) yield break;
+
+                if (req.responseCode == 401 && allowRefreshRetry && !string.IsNullOrEmpty(_refreshToken))
+                {
+                    string oldTok = _bearerToken;
+                    yield return TryRefreshSessionRoutine();
+                    if (epoch != _sessionEpoch) yield break;
+                    if (!string.IsNullOrEmpty(_bearerToken) && _bearerToken != oldTok)
+                    {
+                        yield return SendAuthedWebRequestRoutine(pathAndQuery, method, bodyJson, timeoutSec, onSuccess, onFail, false);
+                        yield break;
+                    }
+                }
+
+                if (req.result == UnityWebRequest.Result.Success)
+                    onSuccess?.Invoke(req);
+                else
+                    onFail?.Invoke();
             }
         }
 
         private IEnumerator PollWorldChatAndHoPhapRoutine()
         {
+            if (_isPollingChat || !IsConnected) yield break;
+            _isPollingChat = true;
             bool changed = false;
+
             yield return PostRpcRoutine("rpc_get_world_chat", "{}", json =>
             {
                 var chatResp = JsonUtility.FromJson<ChatListWrapper>(NormalizeEmptyItemsArray(json));
@@ -1228,7 +2057,13 @@ namespace KhiVanChiTu.Remake
                         _lastChatDigest = lastSig;
                         changed = true;
                         WorldChat.Clear();
-                        WorldChat.AddRange(chatResp.items);
+                        for (int i = 0; i < chatResp.items.Length; i++)
+                        {
+                            var it = chatResp.items[i];
+                            it.daoName = RemakeTextSanitizer.StripRichTextTags(it.daoName);
+                            it.message = RemakeTextSanitizer.StripRichTextTags(it.message);
+                            WorldChat.Add(it);
+                        }
                         if (WorldChat.Count > 0)
                         {
                             var last = WorldChat[WorldChat.Count - 1];
@@ -1253,6 +2088,7 @@ namespace KhiVanChiTu.Remake
                 }
             });
 
+            _isPollingChat = false;
             if (changed)
                 OnOnlineStateUpdated?.Invoke();
         }
@@ -1280,7 +2116,7 @@ namespace KhiVanChiTu.Remake
             });
             if (sentOk)
             {
-                _lastChatDigest = ""; // Force immediate feed refresh after posting
+                _lastChatDigest = "";
                 yield return PollWorldChatAndHoPhapRoutine();
             }
         }
@@ -1292,7 +2128,15 @@ namespace KhiVanChiTu.Remake
             {
                 var dmResp = JsonUtility.FromJson<DmListWrapper>(NormalizeEmptyItemsArray(json));
                 ActiveDmHistory.Clear();
-                if (dmResp?.items != null) ActiveDmHistory.AddRange(dmResp.items);
+                if (dmResp?.items != null)
+                {
+                    for (int i = 0; i < dmResp.items.Length; i++)
+                    {
+                        dmResp.items[i].fromName = RemakeTextSanitizer.StripRichTextTags(dmResp.items[i].fromName);
+                        dmResp.items[i].message = RemakeTextSanitizer.StripRichTextTags(dmResp.items[i].message);
+                        ActiveDmHistory.Add(dmResp.items[i]);
+                    }
+                }
                 OnOnlineStateUpdated?.Invoke();
             });
         }
@@ -1303,6 +2147,11 @@ namespace KhiVanChiTu.Remake
             yield return PostRpcRoutine("rpc_post_dm", inner, json =>
             {
                 var dmResp = JsonUtility.FromJson<DmListWrapper>(NormalizeEmptyItemsArray(json));
+                if (dmResp != null && !dmResp.ok && !string.IsNullOrEmpty(dmResp.message))
+                {
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, dmResp.message, RemakeNotifyZone.Auto, true);
+                    return;
+                }
                 if (dmResp?.items != null)
                 {
                     ActiveDmHistory.Clear();
@@ -1324,49 +2173,21 @@ namespace KhiVanChiTu.Remake
                 if (res != null && res.ok)
                     BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, $"Đã Hộ Pháp cho {friendName} (+1% Đột Phá, tổng +{res.count}%)!");
                 else
-                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, "Đạo hữu này đã đủ +3% Hộ Pháp hoặc đã nhận hôm nay!", RemakeNotifyZone.Auto, true);
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, !string.IsNullOrEmpty(res?.message) ? res.message : "Đạo hữu này đã đủ +3% Hộ Pháp hoặc đã nhận hôm nay!", RemakeNotifyZone.Auto, true);
             });
         }
 
-        private IEnumerator PostRpcRoutine(string rpcId, string innerJson, Action<string> onPayload, Action onFail = null, bool allowRefreshRetry = true)
+        private IEnumerator PostRpcRoutine(string rpcId, string innerJson, Action<string> onPayload, Action onFail = null)
         {
-            if (string.IsNullOrEmpty(_bearerToken))
-            {
-                onFail?.Invoke();
-                yield break;
-            }
             string body = "\"" + EscapeJson(innerJson) + "\"";
-            using (var req = new UnityWebRequest($"{_baseUrl}/v2/rpc/{rpcId}", "POST"))
+            yield return SendAuthedWebRequestRoutine($"/v2/rpc/{rpcId}", "POST", body, 10, req =>
             {
-                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-                req.downloadHandler = new DownloadHandlerBuffer();
-                req.SetRequestHeader("Content-Type", "application/json");
-                req.SetRequestHeader("Authorization", "Bearer " + _bearerToken);
-                req.timeout = 10;
-                yield return req.SendWebRequest();
-                if (req.responseCode == 401 && allowRefreshRetry && !string.IsNullOrEmpty(_refreshToken))
-                {
-                    string oldTok = _bearerToken;
-                    yield return TryRefreshSessionRoutine();
-                    if (!string.IsNullOrEmpty(_bearerToken) && _bearerToken != oldTok)
-                    {
-                        yield return PostRpcRoutine(rpcId, innerJson, onPayload, onFail, false);
-                        yield break;
-                    }
-                }
-                if (req.result == UnityWebRequest.Result.Success && onPayload != null)
-                {
-                    var env = JsonUtility.FromJson<RpcEnvelope>(req.downloadHandler.text);
-                    if (env != null && !string.IsNullOrEmpty(env.payload))
-                        onPayload(env.payload);
-                    else
-                        onFail?.Invoke();
-                }
+                var env = JsonUtility.FromJson<RpcEnvelope>(req.downloadHandler.text);
+                if (env != null && !string.IsNullOrEmpty(env.payload))
+                    onPayload?.Invoke(env.payload);
                 else
-                {
                     onFail?.Invoke();
-                }
-            }
+            }, onFail);
         }
 
         public static string EscapeJson(string s)
@@ -1402,17 +2223,35 @@ namespace KhiVanChiTu.Remake
         [Serializable] private sealed class UserDto { public string id; public string username; public string display_name; public bool online; }
         [Serializable] private sealed class LeaderboardResponse { public RecordDto[] records; }
         [Serializable] private sealed class RecordDto { public string owner_id; public string username; public string score; public string subscore; public string rank; public string metadata; }
-        [Serializable] private sealed class RecordMeta { public string daoName; public string realm; public int gender; public int frame; public int swordLv; public int tower; public string formation; public string powerStr; }
+        [Serializable] private sealed class RecordMeta { public string daoName; public string realm; public int gender; public int frame; public int swordLv; public int tower; public int towerFloor; public string formation; public string powerStr; public double power; }
         [Serializable] private sealed class FriendsResponse { public FriendDto[] friends; }
         [Serializable] private sealed class FriendDto { public UserDto user; public int state; }
         [Serializable] private sealed class RpcEnvelope { public string payload; }
         [Serializable] private sealed class ChatListWrapper { public ChatEntry[] items; }
         [Serializable] private sealed class ChatPostResponse { public bool ok; public string error; public string message; }
-        [Serializable] private sealed class DmListWrapper { public DmEntry[] items; }
-        [Serializable] private sealed class HoPhapResponse { public bool ok; public int count; public string error; }
-        [Serializable] private sealed class BasicRpcResponse { public bool ok; public string error; }
+        [Serializable] private sealed class DmListWrapper { public bool ok = true; public string message; public DmEntry[] items; }
+        [Serializable] private sealed class HoPhapResponse { public bool ok; public int count; public string error; public string message; }
         [Serializable] private sealed class ClaimNameResponse { public bool ok; public string daoName; public string error; }
-        [Serializable] private sealed class CloudSlotsResponse { public bool ok; public bool hasCloud; public string slot0; public string slot1; public string slot2; public int activeSlot; }
+        [Serializable]
+        private sealed class CloudSlotsResponse
+        {
+            public bool ok;
+            public bool hasCloud;
+            public string code;
+            public string error;
+            public string message;
+            public long cloudSeq;
+            public long serverSeq;
+            public string serverDevice;
+            public long updatedAtMs;
+            public long serverTimeMs;
+            public int activeSlot;
+            public int restoredSlotIndex;
+            public CloudSlotPayload[] slots;
+            public string slot0;
+            public string slot1;
+            public string slot2;
+        }
         [Serializable] private sealed class PublicProfileResponse { public bool ok; public PublicProfileCard profile; }
     }
 }

@@ -258,8 +258,10 @@ namespace KhiVanChiTu.Remake
         {
             if (_toastStack != null)
             {
-                // Always keep GrandTop notifications visible ABOVE open modals (BootOverlay sortingOrder 100 > HUD sortingOrder 20).
+                // Keep GrandTop notifications visible ABOVE open modals, anchored high (6px) when drawer/mini-mode is active so modal headers & close button are never blocked!
                 _toastStack.style.display = DisplayStyle.Flex;
+                if (_toastStack.parent != null)
+                    _toastStack.parent.style.paddingTop = (_suppressAmbientToasts || _isMiniModeActive) ? 6f : 56f;
             }
             if (_combatTickerStack == null) return;
             bool hide = _suppressAmbientToasts || _isMiniModeActive;
@@ -619,10 +621,10 @@ namespace KhiVanChiTu.Remake
             return RemakeNotifyCategory.QuestDiary;
         }
 
-        public void PromptTextInput(string title, string initialText, int maxLength, Action<string> onConfirmed)
+        public void PromptTextInput(string title, string initialText, int maxLength, Action<string> onConfirmed, int inputKind = 0)
         {
             if (PlatformWebBridge.Instance != null &&
-                PlatformWebBridge.Instance.TryOpenTouchNativeInput(title, initialText, maxLength, onConfirmed))
+                PlatformWebBridge.Instance.TryOpenTouchNativeInput(title, initialText, maxLength, onConfirmed, inputKind))
             {
                 return;
             }
@@ -635,10 +637,40 @@ namespace KhiVanChiTu.Remake
 
             _desktopInputTitle.text = title;
             _desktopInputField.maxLength = maxLength;
+            _desktopInputField.isPasswordField = (inputKind == 1);
             _desktopInputField.SetValueWithoutNotify(initialText ?? "");
             _desktopInputCallback = onConfirmed;
             _desktopInputModal.style.display = DisplayStyle.Flex;
             _desktopInputField.Focus();
+        }
+
+        /// <summary>
+        /// Attaches iPhone Safari / Android native modal keyboard trigger to any UI Toolkit TextField.
+        /// inputKind: 0=text, 1=password, 2=email, 3=numeric OTP.
+        /// </summary>
+        public static void AttachTouchKeyboard(TextField field, string promptTitle, int maxLength, int inputKind = 0)
+        {
+            if (field == null) return;
+            bool opening = false;
+            field.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (!PlatformWebBridge.IsTouchPlatform() || opening) return;
+                opening = true;
+                evt.StopPropagation();
+                if (Instance != null)
+                {
+                    Instance.PromptTextInput(promptTitle, field.value ?? "", maxLength, val =>
+                    {
+                        opening = false;
+                        field.SetValueWithoutNotify(val ?? "");
+                        field.value = val ?? "";
+                    }, inputKind);
+                }
+                else
+                {
+                    opening = false;
+                }
+            });
         }
 
         private void BindVisuals()

@@ -41,8 +41,12 @@ namespace KhiVanChiTu.Remake
 
         public static void MarkActiveTimestamp()
         {
-            if (!SaveService.Current.hasCreatedCharacter) return;
-            SaveService.Current.lastTickUtcTicks = DateTime.UtcNow.Ticks;
+            var save = SaveService.Current;
+            if (!save.hasCreatedCharacter) return;
+            long nowTicks = DateTime.UtcNow.Ticks;
+            // Monotonic guard: NEVER roll lastTickUtcTicks backward when OS clock is stepped back
+            if (nowTicks > save.lastTickUtcTicks)
+                save.lastTickUtcTicks = nowTicks;
         }
 
         public static void TryCatchupFromElapsed()
@@ -50,13 +54,19 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             if (!save.hasCreatedCharacter) return;
             if (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) return;
+            long nowTicks = DateTime.UtcNow.Ticks;
             if (save.lastTickUtcTicks <= 0)
             {
-                save.lastTickUtcTicks = DateTime.UtcNow.Ticks;
+                save.lastTickUtcTicks = nowTicks;
                 return;
             }
 
-            long nowTicks = DateTime.UtcNow.Ticks;
+            if (nowTicks <= save.lastTickUtcTicks)
+            {
+                // Clock moved backward — refuse to overwrite anchor so clock-toggle exploit cannot farm catchup
+                return;
+            }
+
             double elapsedSeconds = (nowTicks - save.lastTickUtcTicks) / (double)TimeSpan.TicksPerSecond;
             save.lastTickUtcTicks = nowTicks;
 

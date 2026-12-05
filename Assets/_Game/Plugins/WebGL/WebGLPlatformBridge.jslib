@@ -74,14 +74,84 @@ mergeInto(LibraryManager.library, {
     });
   },
 
+  WebGLBridge_HydrateIndexedDb__deps: ["$FS"],
+  WebGLBridge_HydrateIndexedDb: function (gameObjectNamePtr, callbackMethodPtr) {
+    var goName = UTF8ToString(gameObjectNamePtr);
+    var method = UTF8ToString(callbackMethodPtr);
+    var finish = function (ok) {
+      if (window.unityInstance) {
+        window.unityInstance.SendMessage(goName, method, ok ? "1" : "0");
+      }
+    };
+    try {
+      FS.syncfs(true, function (err) {
+        if (err) console.warn("[KhiVan] IndexedDB hydrate warning:", err);
+        finish(!err);
+      });
+    } catch (e) {
+      finish(false);
+    }
+  },
+
   WebGLBridge_IsTouchBrowser: function () {
     try {
-      var touch = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
-      var mobileUa = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "");
-      return (touch || mobileUa) ? 1 : 0;
+      var mobileUa = /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || "");
+      var coarse = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ? true : false;
+      var noHover = (window.matchMedia && window.matchMedia("(hover: none)").matches) ? true : false;
+      // Do NOT misclassify Windows touchscreen laptops (pointer: fine, hover: hover) as mobile touch!
+      return (mobileUa || (coarse && noHover)) ? 1 : 0;
     } catch (e) {
       return 0;
     }
+  },
+
+  WebGLBridge_OpenNativeTextInputEx: function (gameObjectNamePtr, callbackMethodPtr, titlePtr, initialValuePtr, maxLength, inputKind) {
+    try {
+      var goName = UTF8ToString(gameObjectNamePtr);
+      var method = UTF8ToString(callbackMethodPtr);
+      var title = UTF8ToString(titlePtr);
+      var initialValue = UTF8ToString(initialValuePtr);
+
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.openInput === "function") {
+        window.KhiVanWebBridge.openInput(goName, method, title, initialValue, maxLength, inputKind);
+        return 1;
+      }
+
+      var result = window.prompt(title, initialValue);
+      if (result !== null && window.unityInstance) {
+        if (maxLength > 0 && result.length > maxLength) result = result.substring(0, maxLength);
+        window.unityInstance.SendMessage(goName, method, result);
+      }
+      return 1;
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  WebGLBridge_SendKeepalivePost: function (urlPtr, bearerPtr, bodyPtr) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.sendKeepalivePost === "function") {
+        window.KhiVanWebBridge.sendKeepalivePost(UTF8ToString(urlPtr), UTF8ToString(bearerPtr), UTF8ToString(bodyPtr));
+      }
+    } catch (e) { }
+  },
+
+  WebGLBridge_DownloadTextFile: function (filenamePtr, contentPtr) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.downloadTextFile === "function") {
+        window.KhiVanWebBridge.downloadTextFile(UTF8ToString(filenamePtr), UTF8ToString(contentPtr));
+        return 1;
+      }
+    } catch (e) { }
+    return 0;
+  },
+
+  WebGLBridge_Vibrate: function (ms) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.vibrate === "function") {
+        window.KhiVanWebBridge.vibrate(ms);
+      }
+    } catch (e) { }
   },
 
   WebGLBridge_OpenNativeTextInput: function (gameObjectNamePtr, callbackMethodPtr, titlePtr, initialValuePtr, maxLength) {

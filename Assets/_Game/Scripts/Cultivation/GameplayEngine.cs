@@ -489,9 +489,17 @@ namespace KhiVanChiTu.Remake
             RestorePendingActions();
         }
 
-        public void ReloadFromActiveProfile()
+        public void GrantBonusTuVi(double amount)
         {
-            if (Instance == null) Instance = this;
+            if (amount <= 0.0 || double.IsNaN(amount) || double.IsInfinity(amount)) return;
+            AddTuViWithAutoLevel(amount);
+            SaveService.Save();
+            OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
+        }
+
+        public void ResetSessionTransientState()
+        {
             ActiveArenaMode = RemakeArenaMode.Campaign;
             HasKyNgoAvailable = false;
             KyNgoTimeRemaining = 0f;
@@ -500,11 +508,67 @@ namespace KhiVanChiTu.Remake
             IsRespawning = false;
             RespawnTimeRemaining = 0f;
             RespawnReasonText = null;
+            IsInTribulation = false;
+            TribulationTimeRemaining = 0f;
+            TribulationStrikesDone = 0;
+            _tribulationSelectedPill = null;
+            _tribulationPillConsumed = false;
+            _tribulationPreRolledOutcome = null;
+            IsBrewingPill = false;
+            BrewTimeRemaining = 0f;
             _realmLockToastCooldown = 0f;
             _gateCapToastSentForStage = false;
-            _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
+            _isEnteringChallenge = false;
+            _secretRealmSettledForCurrentRun = false;
+            _aoeBatchDepth = 0;
+            _batchStatsDirty = false;
+            _batchStageDirty = false;
+            _batchQuestDirty = false;
+            _batchPendingArenaReset = false;
+            _batchPendingCheckpoint = false;
+            LastOfflineSummary = null;
+            LastStageRunSummary = null;
+            ActiveReforgePreview = null;
+            FormationShieldHp = 0;
+            FormationShieldMaxHp = 0;
+            ResetStageRunStats();
+            ResetBossShieldState();
+            ClearPendingRevealsForProfileSwitch();
             Array.Clear(_skillCooldowns, 0, _skillCooldowns.Length);
             SetActiveBoss(false, "", 0, 0);
+            Time.timeScale = 1f;
+            InvalidateStatCache();
+        }
+
+        public void RescueUnstuckPlayer()
+        {
+            _isEnteringChallenge = false;
+            _secretRealmSettledForCurrentRun = false;
+            IsAwaitingOreWave2Decision = false;
+            IsRespawning = false;
+            RespawnTimeRemaining = 0f;
+            Time.timeScale = 1f;
+            if (ActiveArenaMode != RemakeArenaMode.Campaign)
+            {
+                ActiveArenaMode = RemakeArenaMode.Campaign;
+                SetActiveBoss(false, "", 0, 0);
+            }
+            var arena = RemakeArenaController.Instance;
+            if (arena != null && arena.PlayerTransformRef != null)
+                arena.PlayerTransformRef.position = Vector3.zero;
+            RecomputePlayerVitals(true);
+            SyncArenaOrReturnToCampaignScene();
+            SaveService.Save();
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.QuestDiary, "Đã đưa nhân vật về vị trí an toàn tại Đấu Trường chính!", false, RemakeNotifyZone.GrandTop);
+        }
+
+        public void ReloadFromActiveProfile()
+        {
+            if (Instance == null) Instance = this;
+            ResetSessionTransientState();
+            _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
             RecomputePlayerVitals(true);
             RestorePendingActions();
             OnStatsChanged?.Invoke();

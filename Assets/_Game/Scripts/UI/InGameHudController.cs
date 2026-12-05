@@ -1024,7 +1024,10 @@ namespace KhiVanChiTu.Remake
             if (RemakeVfxPool.Instance != null)
                 RemakeVfxPool.Instance.OnDamagePopupRequested += SpawnDamagePopup;
             if (RemakeOnlineService.Instance != null)
+            {
                 RemakeOnlineService.Instance.OnOnlineStateUpdated += HandleOnlineUpdated;
+                RemakeOnlineService.Instance.OnCloudConflictDetected += HandleCloudConflictDetected;
+            }
             if (BootOverlayController.Instance != null)
                 BootOverlayController.Instance.OnDrawerInlineRequested += ShowDrawerInlineToast;
             RemakeDrawerViews.OnRequestNavigateToResourceSource = NavigateToResourceSource;
@@ -1119,7 +1122,10 @@ namespace KhiVanChiTu.Remake
             if (RemakeVfxPool.Instance != null)
                 RemakeVfxPool.Instance.OnDamagePopupRequested -= SpawnDamagePopup;
             if (RemakeOnlineService.Instance != null)
+            {
                 RemakeOnlineService.Instance.OnOnlineStateUpdated -= HandleOnlineUpdated;
+                RemakeOnlineService.Instance.OnCloudConflictDetected -= HandleCloudConflictDetected;
+            }
         }
 
         private float _lastAutoDrawerRefreshTime = -10f;
@@ -1230,6 +1236,21 @@ namespace KhiVanChiTu.Remake
             _hudDirty = true;
             if (_activeDrawer == DrawerKind.Alchemy)
                 _drawerDirty = true;
+        }
+
+        private void HandleCloudConflictDetected(RemakeOnlineService.CloudConflictInfo conflict)
+        {
+            if (conflict == null) return;
+            BootOverlayController.Instance?.ShowNotification(
+                RemakeNotifyCategory.Warning,
+                $"Phát hiện dữ liệu mới hơn trên Đám Mây (từ {conflict.serverDevice}). Hãy mở Cài Đặt để chọn bản lưu!",
+                RemakeNotifyZone.GrandTop,
+                false);
+            if (!_isMiniMode)
+            {
+                OpenDrawer(DrawerKind.Settings);
+                _drawerDirty = true;
+            }
         }
 
         private void HandleOnlineUpdated()
