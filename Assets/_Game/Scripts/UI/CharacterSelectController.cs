@@ -660,8 +660,8 @@ namespace KhiVanChiTu.Remake
             var mainPanel = rootEl.Q("cs-main-panel");
             if (mainPanel != null)
             {
-                mainPanel.style.alignSelf = isLandscapeDesktop ? Align.FlexStart : Align.Center;
-                mainPanel.style.maxWidth = isLandscapeDesktop ? 440 : 520;
+                mainPanel.style.alignSelf = StyleKeyword.Null;
+                mainPanel.style.maxWidth = isLandscapeDesktop ? 460 : 520;
             }
         }
     }

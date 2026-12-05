@@ -138,8 +138,8 @@ namespace KhiVanChiTu.Remake
         {
             float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
             if (lum >= 0.48f) return c;
-            // Preserve hue while lifting dark light-theme colors into warm Dark-Bronze readable accents!
-            if (c.r > c.g * 1.35f && c.r > c.b * 1.35f) return new Color(0.98f, 0.50f, 0.42f, c.a); // crimson
+            // Require genuinely low green (< 0.25) for crimson so dark gold/amber (e.g. 0.62, 0.40, 0.05) lifts to warm gold!
+            if (c.r > c.g * 1.35f && c.r > c.b * 1.35f && c.g < 0.25f) return new Color(0.98f, 0.50f, 0.42f, c.a); // crimson
             if (c.g > c.r * 1.15f && c.g > c.b * 1.05f) return new Color(0.46f, 0.88f, 0.66f, c.a); // jade
             if (c.b > c.r * 1.25f) return new Color(0.54f, 0.80f, 1.00f, c.a); // azure
             return new Color(0.95f, 0.80f, 0.44f, c.a); // warm bronze-gold
@@ -1021,34 +1021,53 @@ namespace KhiVanChiTu.Remake
                 evt.StopPropagation();
             });
 
-            // Pointer drag panning on constellation background
+            // Pointer & touch drag panning on constellation background with proper pointer capture
             bool isDragging = false;
+            int dragPointerId = -1;
             Vector2 dragStart = Vector2.zero;
             Vector2 livePan = pan;
             canvas.RegisterCallback<PointerDownEvent>(evt =>
             {
-                if (evt.button != 0) return;
+                if (evt.button != 0 && evt.pointerType != UnityEngine.UIElements.PointerType.touch) return;
                 isDragging = true;
+                dragPointerId = evt.pointerId;
                 dragStart = evt.position;
                 livePan = pan;
+                canvas.CapturePointer(evt.pointerId);
             });
             canvas.RegisterCallback<PointerMoveEvent>(evt =>
             {
-                if (!isDragging) return;
+                if (!isDragging || evt.pointerId != dragPointerId) return;
                 Vector2 delta = (Vector2)evt.position - dragStart;
-                if (delta.sqrMagnitude < 25f) return;
+                if (delta.sqrMagnitude < 16f) return;
                 livePan = pan + delta;
                 livePan.x = Mathf.Clamp(livePan.x, -420f, 420f);
                 livePan.y = Mathf.Clamp(livePan.y, -420f, 420f);
                 graph.Bind(RemakeCatalogs.StarterDaoVanNodes, engine.GetDaoVanLevel, livePan, clampedZoom, n => IsDaoVanNodeVisible(engine, n));
                 anchor.style.translate = new Translate(livePan.x - pan.x, livePan.y - pan.y);
             });
-            canvas.RegisterCallback<PointerUpEvent>(evt =>
+            void FinishCanvasDrag(int pointerId)
             {
                 if (!isDragging) return;
                 isDragging = false;
-                if ((livePan - pan).sqrMagnitude >= 25f)
+                if (pointerId >= 0 && canvas.HasPointerCapture(pointerId))
+                    canvas.ReleasePointer(pointerId);
+                dragPointerId = -1;
+                if ((livePan - pan).sqrMagnitude >= 16f)
                     onViewportChanged?.Invoke(livePan, clampedZoom);
+            }
+            canvas.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (evt.pointerId == dragPointerId) FinishCanvasDrag(evt.pointerId);
+            });
+            canvas.RegisterCallback<PointerCancelEvent>(evt =>
+            {
+                if (evt.pointerId == dragPointerId) FinishCanvasDrag(evt.pointerId);
+            });
+            canvas.RegisterCallback<PointerCaptureOutEvent>(_ =>
+            {
+                isDragging = false;
+                dragPointerId = -1;
             });
 
             // RENDER ONLY VISIBLE NODES WITH SCALED DIMENSIONS, CRISP ICONS & RED DOTS
@@ -3141,6 +3160,28 @@ namespace KhiVanChiTu.Remake
                 stepper.Add(node);
             }
             hero.Add(stepper);
+
+            int readyDiaryCount = 0;
+            for (int i = 0; i < all.Count; i++)
+                if (engine.IsPioneerMilestoneReady(all[i])) readyDiaryCount++;
+            if (readyDiaryCount > 0)
+            {
+                var claimAllDiary = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    for (int i = 0; i < all.Count; i++)
+                        if (engine.IsPioneerMilestoneReady(all[i])) engine.TryClaimPioneerMilestone(i);
+                    body.Clear();
+                    BuildPioneerDiary(body);
+                })
+                {
+                    name = "btn-diary-claim-all",
+                    text = $"Nhận Tất Cả Mốc Đạt ({readyDiaryCount})",
+                    style = { marginTop = 8, height = 36, fontSize = 12f }
+                };
+                claimAllDiary.AddToClassList("btn-primary");
+                hero.Add(claimAllDiary);
+            }
             body.Add(hero);
 
             // 2. FEATURED "MỐC TIẾP THEO" SPOTLIGHT CARD
@@ -4956,7 +4997,7 @@ namespace KhiVanChiTu.Remake
                 var items = new (string title, string codex, string reused, int cost, int idx, int frameId)[]
                 {
                     ("+2 Phù Rèn Kiếm (+10%)", "Equipment/mat_forge_talisman", "RouteMerge", 120, 0, -1),
-                    ("+15 Bột Tiên Tẩy Luyện", "Equipment/mat_fairy_dust", "Ore", 140, 1, -1),
+                    ("+15 Bột Tiên Tẩy Luyện", "Equipment/mat_reforge_stone", "Ore", 140, 1, -1),
                     ("+1 Tĩnh Tâm Hương (Trấn Tâm)", "Equipment/mat_calm_incense", "RouteAlchemy", 180, 2, -1),
                     ("Khung Avatar: Kiếm Thánh", "HUD/frame_sword_saint", "RouteAchievements", 350, 3, 1),
                     ("Khung Avatar: Thiên Đạo Chí Tôn", "HUD/frame_heavenly_dao", "RouteAchievements", 600, 4, 2)

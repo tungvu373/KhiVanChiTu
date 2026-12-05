@@ -7,26 +7,30 @@
     <!-- World Floating Damage Popups Layer (Non-blocking) -->
     <ui:VisualElement name="damage-popups-layer" picking-mode="Ignore" class="full-screen" />
 
+    <!-- Player Hurt Crimson Vignette Flash (Non-blocking) -->
+    <ui:VisualElement name="hud-hurt-vignette" picking-mode="Ignore" class="full-screen hud-hurt-vignette" style="display: none; opacity: 0;" />
+
     <!-- Main Safe-Area HUD Container -->
     <ui:VisualElement name="hud-safe-root" picking-mode="Ignore" class="full-screen hud-root" style="padding: 10px;">
 
-        <!-- MINI-MODE COMPACT BAR (< 480px browser width) -->
+        <!-- MINI-MODE COMPACT BAR (PC small taskbar window) -->
         <ui:VisualElement name="mini-pill-bar" class="mini-pill-bar">
-            <ui:VisualElement style="flex-grow: 1; margin-right: 8px;">
-                <ui:Label name="mini-realm-stage" text="Luyện Khí T1 · 1-1" class="text-section" style="font-size: 15px;" />
+            <ui:VisualElement style="flex-grow: 1; flex-shrink: 1; min-width: 0; margin-right: 8px;">
+                <ui:Label name="mini-realm-stage" text="Luyện Khí T1 · 1-1" class="text-section" style="font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
                 <ui:VisualElement class="bar-track" style="margin-top: 3px; height: 5px;">
                     <ui:VisualElement name="mini-tuvi-fill" class="bar-fill-tuvi" style="width: 10%;" />
                 </ui:VisualElement>
             </ui:VisualElement>
-            <ui:Label name="mini-fps-label" text="60 FPS" class="text-muted fps-good" style="font-size: 11px; margin-right: 6px;" />
-            <ui:Button name="btn-mini-auto-battle" class="hud-auto-pill on" style="margin-right: 5px; padding: 3px 7px;">
+            <ui:Label name="mini-fps-label" text="60 FPS" class="text-muted fps-good" style="font-size: 11px; margin-right: 6px; flex-shrink: 0;" />
+            <ui:Button name="btn-mini-auto-battle" class="hud-auto-pill on" style="margin-right: 5px; padding: 3px 7px; flex-shrink: 0;">
                 <ui:VisualElement name="mini-auto-battle-dot" picking-mode="Ignore" class="hud-auto-dot" />
                 <ui:Label name="lbl-mini-auto-battle" text="Auto" picking-mode="Ignore" class="hud-auto-label" />
             </ui:Button>
-            <ui:Button name="btn-mini-camera-view" class="circle-btn hud-mini-camera-button">
+            <ui:Button name="btn-mini-camera-view" class="circle-btn hud-mini-camera-button" style="margin-right: 4px;">
                 <ui:VisualElement name="icon-mini-camera-view" picking-mode="Ignore" class="circle-btn-icon art-slot hud-mini-camera-icon" />
             </ui:Button>
-            <ui:Button name="btn-mini-breakthrough" text="Đột Phá !" class="btn-primary" style="padding: 4px 12px; min-width: 86px; font-size: 11.5px; display: none;" />
+            <ui:Button name="btn-mini-menu" text="Menu" class="btn-compact" style="padding: 3px 8px; font-size: 10.5px; margin-right: 4px; flex-shrink: 0;" />
+            <ui:Button name="btn-mini-breakthrough" text="Đột Phá !" class="btn-primary" style="padding: 4px 12px; min-width: 86px; font-size: 11.5px; display: none; flex-shrink: 0;" />
         </ui:VisualElement>
 
         <!-- =================================================
@@ -45,7 +49,8 @@
                         <ui:VisualElement picking-mode="Ignore" class="panel-compact hud-hero-card">
                             <ui:Label name="hud-dao-name" text="Thanh Vân Tử" picking-mode="Ignore" class="text-section hud-hero-name" />
                             <ui:Label name="hud-realm-label" text="Luyện Khí · T1 (0%)" picking-mode="Ignore" class="text-gold hud-hero-realm" />
-                            <ui:VisualElement picking-mode="Ignore" class="bar-track" style="margin-top: 3px; height: 6px;">
+                            <ui:VisualElement picking-mode="Ignore" class="bar-track" style="position: relative; margin-top: 3px; height: 6px;">
+                                <ui:VisualElement name="hud-hp-trail" picking-mode="Ignore" class="bar-fill-hp-trail" style="width: 100%;" />
                                 <ui:VisualElement name="hud-hp-fill" picking-mode="Ignore" class="bar-fill-hp" style="width: 100%;" />
                             </ui:VisualElement>
                             <ui:VisualElement picking-mode="Ignore" class="bar-track" style="margin-top: 2px; height: 4px;">
@@ -110,6 +115,10 @@
                 <ui:VisualElement name="challenge-banner" class="pill-light" style="display: none; margin-top: 4px; padding: 4px 10px; border-color: #DFAA44;">
                     <ui:Label name="challenge-banner-label" text="Tháp T1 · 45s" class="font-calligraphy text-gold" style="font-size: 13.5px; margin-right: 6px;" />
                     <ui:Button name="btn-exit-challenge" text="Rời" class="btn-compact" style="padding: 2px 8px; font-size: 10.5px;" />
+                </ui:VisualElement>
+                <ui:VisualElement name="hud-offline-banner" class="hud-offline-banner" style="display: none;">
+                    <ui:Label name="hud-offline-label" text="Ngoại tuyến · Đang lưu trên máy" class="font-ui-semibold" style="font-size: 10.5px; color: #FFD99A; margin: 0 8px 0 0; padding: 0;" />
+                    <ui:Button name="btn-hud-retry-connect" text="Kết Nối Lại" class="btn-compact" style="padding: 2px 8px; font-size: 10px;" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

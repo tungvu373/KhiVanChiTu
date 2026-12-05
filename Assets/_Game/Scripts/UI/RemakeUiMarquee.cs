@@ -115,29 +115,39 @@ namespace KhiVanChiTu.Remake
             float phaseTimer = 0f;
             float offsetX = 0f;
             int phase = 0; // 0 = start pause, 1 = scroll left, 2 = end pause
-            string lastText = lbl.text;
+            string lastText = null;
+            float lastClipW = -1f;
+            float cachedOverflowPx = 0f;
+            IVisualElementScheduledItem item = null;
 
-            clip.schedule.Execute(() =>
+            item = clip.schedule.Execute(() =>
             {
                 if (clip.panel == null || clip.resolvedStyle.display == DisplayStyle.None)
                     return;
 
                 string curText = lbl.text ?? "";
-                if (!string.Equals(curText, lastText, StringComparison.Ordinal))
-                {
-                    lastText = curText;
-                    phase = 0;
-                    phaseTimer = 0f;
-                    offsetX = 0f;
-                    lbl.style.translate = new Translate(0f, 0f);
-                }
-
                 float clipW = clip.contentRect.width;
                 if (float.IsNaN(clipW) || clipW < 8f || string.IsNullOrEmpty(curText))
                     return;
 
-                Vector2 measured = lbl.MeasureTextSize(curText, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
-                float overflowPx = measured.x - clipW;
+                bool textChanged = !string.Equals(curText, lastText, StringComparison.Ordinal);
+                bool widthChanged = Mathf.Abs(clipW - lastClipW) > 1.0f;
+                if (textChanged || widthChanged)
+                {
+                    lastText = curText;
+                    lastClipW = clipW;
+                    Vector2 measured = lbl.MeasureTextSize(curText, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                    cachedOverflowPx = measured.x - clipW;
+                    if (textChanged)
+                    {
+                        phase = 0;
+                        phaseTimer = 0f;
+                        offsetX = 0f;
+                        lbl.style.translate = new Translate(0f, 0f);
+                    }
+                }
+
+                float overflowPx = cachedOverflowPx;
                 if (overflowPx <= 2f)
                 {
                     if (offsetX != 0f)
@@ -183,6 +193,9 @@ namespace KhiVanChiTu.Remake
                     }
                 }
             }).Every(33);
+
+            clip.RegisterCallback<DetachFromPanelEvent>(_ => item?.Pause());
+            clip.RegisterCallback<AttachToPanelEvent>(_ => item?.Resume());
         }
     }
 }

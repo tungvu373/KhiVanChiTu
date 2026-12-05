@@ -70,6 +70,7 @@ namespace KhiVanChiTu.Remake
         };
 
         private static readonly Regex EmailPattern = new Regex(@"^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,24}$", RegexOptions.Compiled);
+        private static readonly Regex RichTextTagRegex = new Regex(@"</?[a-zA-Z][^<>]{0,64}>", RegexOptions.Compiled);
 
         public static string StripInvisibleAndControls(string raw)
         {
@@ -89,7 +90,14 @@ namespace KhiVanChiTu.Remake
         public static string StripRichTextTags(string raw)
         {
             string clean = StripInvisibleAndControls(raw);
-            if (clean.IndexOf('<') < 0 && clean.IndexOf('>') < 0) return clean;
+            if (string.IsNullOrEmpty(clean) || (clean.IndexOf('<') < 0 && clean.IndexOf('>') < 0)) return clean;
+            string prev;
+            int guard = 0;
+            do
+            {
+                prev = clean;
+                clean = RichTextTagRegex.Replace(clean, string.Empty);
+            } while (clean != prev && ++guard < 4);
             return clean.Replace("<", "").Replace(">", "");
         }
 

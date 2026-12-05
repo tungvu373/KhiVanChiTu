@@ -559,12 +559,18 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private float _nextAllowedHitStopTime;
+
         public void TriggerBossHitStop(float duration = 0.045f) => TriggerHitStop(duration);
 
         public void TriggerHitStop(float duration = 0.045f)
         {
             if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) return;
             if (!gameObject.activeInHierarchy) return;
+            float now = Time.unscaledTime;
+            bool isMajor = duration >= 0.06f;
+            if (!isMajor && now < _nextAllowedHitStopTime) return;
+            _nextAllowedHitStopTime = now + 0.22f;
             float clamped = Mathf.Clamp(duration, 0.02f, 0.08f);
             _hitStopRemaining = Mathf.Max(_hitStopRemaining, clamped);
             if (!_hitStopActive)
@@ -572,6 +578,7 @@ namespace KhiVanChiTu.Remake
                 _hitStopActive = true;
                 Time.timeScale = 0.22f;
             }
+            PlatformWebBridge.TriggerHaptic(isMajor ? 28 : 14);
         }
 
         public void RequestDamagePopup(Vector3 worldPos, double amount, bool isCrit)

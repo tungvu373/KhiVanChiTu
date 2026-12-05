@@ -557,7 +557,15 @@ namespace KhiVanChiTu.Remake
         // =========================================================
         // BUS 4: COMBAT & UI SFX POOL (6 SOURCES)
         // =========================================================
-        public void PlayClick() => PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_ui_click") ?? (audioBank != null ? audioBank.clickSfx : null), 0.50f, 1f);
+        public void PlayClick() => PlaySfxOneShot(
+            AudioDropLoader.LoadSfx("sfx_ui_click") ?? (audioBank != null ? audioBank.clickSfx : null),
+            0.50f,
+            UnityEngine.Random.Range(0.96f, 1.04f));
+
+        public void PlayError() => PlaySfxOneShot(
+            AudioDropLoader.LoadSfx("sfx_ui_error") ?? (audioBank != null ? audioBank.clickSfx : null),
+            0.55f,
+            0.66f);
 
         public void PlayMerge() => PlayMergeResult(true);
 

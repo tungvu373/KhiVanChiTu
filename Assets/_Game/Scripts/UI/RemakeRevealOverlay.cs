@@ -639,7 +639,7 @@ namespace KhiVanChiTu.Remake
                 name = "remake-reveal-card",
                 style =
                 {
-                    width = Length.Percent(94), maxWidth = 436,
+                    width = Length.Percent(94), maxWidth = 436, maxHeight = Length.Percent(92),
                     backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.99f),
                     borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8,
                     borderTopWidth = 2f, borderBottomWidth = 2f, borderLeftWidth = 2f, borderRightWidth = 2f,
@@ -655,7 +655,7 @@ namespace KhiVanChiTu.Remake
             {
                 style = { fontSize = 20, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.84f, 0.50f), unityTextAlign = TextAnchor.MiddleCenter, marginBottom = 4 }
             };
-            _headerLabel.AddToClassList("font-title");
+            _headerLabel.AddToClassList("text-title");
             _card.Add(_headerLabel);
 
             _firstOwnedBadge = new VisualElement
@@ -700,7 +700,7 @@ namespace KhiVanChiTu.Remake
             _card.Add(_costLine);
             _card.Add(_byproductLine);
 
-            _detailList = new VisualElement { style = { width = Length.Percent(100), marginTop = 6, display = DisplayStyle.None } };
+            _detailList = new ScrollView(ScrollViewMode.Vertical) { style = { width = Length.Percent(100), maxHeight = 190, marginTop = 6, display = DisplayStyle.None } };
             _card.Add(_detailList);
 
             _pityBox = new VisualElement { style = { width = Length.Percent(100), marginTop = 8, display = DisplayStyle.None } };
