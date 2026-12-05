@@ -134,6 +134,51 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private static VisualElement _scheduledRebuildBody;
+        private static Action _scheduledRebuildAction;
+        private static IVisualElementScheduledItem _scheduledRebuildHandle;
+
+        public static void CancelScheduledRebuild()
+        {
+            _scheduledRebuildHandle?.Pause();
+            _scheduledRebuildHandle = null;
+            _scheduledRebuildBody = null;
+            _scheduledRebuildAction = null;
+        }
+
+        private static void ScheduleRebuild(VisualElement body, Action rebuild)
+        {
+            if (body == null || rebuild == null) return;
+            if (!Application.isPlaying || body.panel == null)
+            {
+                body.Clear();
+                rebuild();
+                return;
+            }
+            _scheduledRebuildBody = body;
+            _scheduledRebuildAction = rebuild;
+            if (_scheduledRebuildHandle == null)
+            {
+                _scheduledRebuildHandle = body.schedule.Execute(() =>
+                {
+                    var b = _scheduledRebuildBody;
+                    var a = _scheduledRebuildAction;
+                    _scheduledRebuildBody = null;
+                    _scheduledRebuildAction = null;
+                    _scheduledRebuildHandle = null;
+                    if (b != null && a != null && b.panel != null)
+                    {
+                        b.Clear();
+                        a();
+                    }
+                });
+            }
+            else
+            {
+                _scheduledRebuildHandle.ExecuteLater(0);
+            }
+        }
+
         private static Color LiftForDarkSurface(Color c)
         {
             float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
@@ -145,10 +190,74 @@ namespace KhiVanChiTu.Remake
             return new Color(0.95f, 0.80f, 0.44f, c.a); // warm bronze-gold
         }
 
+        private static Color ToneForLightSurface(Color c)
+        {
+            float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+            if (lum <= 0.46f) return c;
+            // Keep semantic hue while ensuring >= 5:1 WCAG contrast on warm Xuan paper (#FBF5EA)
+            if (c.r > c.g * 1.30f && c.r > c.b * 1.25f) return new Color(0.72f, 0.16f, 0.12f, c.a); // deep crimson
+            if (c.g > c.r * 1.15f && c.g > c.b * 1.05f) return new Color(0.06f, 0.45f, 0.30f, c.a); // deep jade
+            if (c.b > c.r * 1.15f && c.b > c.g * 1.05f) return new Color(0.11f, 0.35f, 0.62f, c.a); // deep azure
+            if (c.r > c.b * 1.35f && c.g > c.b * 1.15f) return new Color(0.55f, 0.33f, 0.04f, c.a); // antique gold
+            if (c.r > c.g * 1.15f && c.b > c.g * 1.15f) return new Color(0.42f, 0.17f, 0.60f, c.a); // imperial purple
+            return new Color(0.16f, 0.12f, 0.09f, c.a); // deep ink
+        }
+
+        private static bool HasSolidDarkButtonOrBadgeClass(VisualElement el)
+        {
+            return el.ClassListContains("btn-primary") ||
+                   el.ClassListContains("btn-danger") ||
+                   el.ClassListContains("toast-tag") ||
+                   el.ClassListContains("badge-dot") ||
+                   el.ClassListContains("alert-bang-badge") ||
+                   (el.ClassListContains("selected") && (el.ClassListContains("btn-secondary") || el.ClassListContains("btn-compact") || el.ClassListContains("dao-chip-btn")));
+        }
+
         public static void ApplyDarkThemeContrastPass(VisualElement root)
         {
             if (root == null) return;
-            NormalizeDarkRecursive(root);
+            if (GraphicsSettingsService.CurrentLightUiTheme)
+                NormalizeLightRecursive(root, insideSolidDarkControl: false);
+            else
+                NormalizeDarkRecursive(root);
+        }
+
+        private static void NormalizeLightRecursive(VisualElement el, bool insideSolidDarkControl)
+        {
+            if (el == null) return;
+            bool isSolidDark = insideSolidDarkControl || HasSolidDarkButtonOrBadgeClass(el);
+            bool isProgressFill = false;
+            foreach (string cls in el.GetClasses())
+            {
+                if (cls.StartsWith("bar-fill", StringComparison.Ordinal))
+                {
+                    isProgressFill = true;
+                    break;
+                }
+            }
+            if (!isSolidDark && !(el is TextField) && !isProgressFill && !el.ClassListContains("art-slot") && !el.ClassListContains("icon-fixed") &&
+                el.style.backgroundColor.keyword == StyleKeyword.Undefined)
+            {
+                Color bg = el.style.backgroundColor.value;
+                float bgLum = bg.r * 0.299f + bg.g * 0.587f + bg.b * 0.114f;
+                if (bg.a > 0.5f && bgLum < 0.28f)
+                {
+                    el.style.backgroundColor = new Color(0.95f, 0.92f, 0.85f, Mathf.Clamp(bg.a, 0.90f, 0.97f));
+                }
+            }
+            if (!isSolidDark && el is Label lbl && lbl.style.color.keyword == StyleKeyword.Undefined)
+            {
+                Color c = lbl.style.color.value;
+                if (c.a > 0.5f)
+                {
+                    float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+                    if (lum > 0.54f)
+                        lbl.style.color = ToneForLightSurface(c);
+                }
+            }
+            int cnt = el.childCount;
+            for (int i = 0; i < cnt; i++)
+                NormalizeLightRecursive(el[i], isSolidDark);
         }
 
         private static void NormalizeDarkRecursive(VisualElement el)
@@ -189,6 +298,14 @@ namespace KhiVanChiTu.Remake
                 NormalizeDarkRecursive(el[i]);
         }
 
+        private static Color ResolveHeadingColor(Color? color)
+        {
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            if (color.HasValue)
+                return isLight ? ToneForLightSurface(color.Value) : LiftForDarkSurface(color.Value);
+            return isLight ? new Color(0.52f, 0.31f, 0.05f) : new Color(0.96f, 0.86f, 0.62f);
+        }
+
         private static Label HeadingLabel(string text, float fontSize = 16.5f, Color? color = null, bool wrap = true)
         {
             var l = new Label(text)
@@ -198,7 +315,7 @@ namespace KhiVanChiTu.Remake
                     fontSize = fontSize,
                     unityFontStyleAndWeight = FontStyle.Normal,
                     whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap,
-                    color = color.HasValue ? LiftForDarkSurface(color.Value) : new Color(0.96f, 0.86f, 0.62f)
+                    color = ResolveHeadingColor(color)
                 }
             };
             l.AddToClassList("font-heading");
@@ -214,7 +331,7 @@ namespace KhiVanChiTu.Remake
                     fontSize = fontSize,
                     unityFontStyleAndWeight = FontStyle.Normal,
                     whiteSpace = wrap ? WhiteSpace.Normal : WhiteSpace.NoWrap,
-                    color = color.HasValue ? LiftForDarkSurface(color.Value) : new Color(0.96f, 0.86f, 0.60f)
+                    color = ResolveHeadingColor(color)
                 }
             };
             l.AddToClassList("font-calligraphy");
@@ -354,8 +471,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildSwordPath(body);
+                ScheduleRebuild(body, () => BuildSwordPath(body));
             }
 
             SanitizeFifaSelection(save);
@@ -1105,13 +1221,11 @@ namespace KhiVanChiTu.Remake
                     if (_selectedDaoVanId != capNode.id)
                     {
                         _selectedDaoVanId = capNode.id;
-                        body.Clear();
-                        BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
+                        ScheduleRebuild(body, () => BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged));
                     }
                     else if (engine.TryUpgradeDaoVanNode(capNode.id))
                     {
-                        body.Clear();
-                        BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
+                        ScheduleRebuild(body, () => BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged));
                     }
                 })
                 {
@@ -1216,8 +1330,7 @@ namespace KhiVanChiTu.Remake
             var upBtn = new Button(() =>
             {
                 engine.TryUpgradeDaoVanNode(sel.id);
-                body.Clear();
-                BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
+                ScheduleRebuild(body, () => BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged));
             })
             {
                 name = "btn-daovan-upgrade-one",
@@ -1234,8 +1347,7 @@ namespace KhiVanChiTu.Remake
                 var bulkBtn = new Button(() =>
                 {
                     engine.TryUpgradeDaoVanNodeBulk(sel.id, bulkSteps, out _);
-                    body.Clear();
-                    BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged);
+                    ScheduleRebuild(body, () => BuildDaoVanTree(body, pan, clampedZoom, onViewportChanged));
                 })
                 {
                     name = "btn-daovan-bulk-5",
@@ -1297,8 +1409,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildAlchemy(body);
+                ScheduleRebuild(body, () => BuildAlchemy(body));
             }
 
             bool unlocked = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Alchemy, save.realmIndex, save.subStage);
@@ -1697,8 +1808,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildEquipment(body, onOpenReforgeSubPanel);
+                ScheduleRebuild(body, () => BuildEquipment(body, onOpenReforgeSubPanel));
             }
 
             void OpenReforgeFor(string uid)
@@ -2215,8 +2325,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildEquipmentReforgeSubPanel(body, onBackToEquipment);
+                ScheduleRebuild(body, () => BuildEquipmentReforgeSubPanel(body, onBackToEquipment));
             }
 
             RemakeEquipmentItem target = null;
@@ -2453,8 +2562,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildFormation(body);
+                ScheduleRebuild(body, () => BuildFormation(body));
             }
 
             var shell = new VisualElement();
@@ -2563,8 +2671,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildSkills(body);
+                ScheduleRebuild(body, () => BuildSkills(body));
             }
 
             (string name, string req, string reused, string desc)[] skills =
@@ -2724,8 +2831,7 @@ namespace KhiVanChiTu.Remake
             var autoBossBtn = new Button(() =>
             {
                 engine.SetAutoChallengeBoss(!save.autoChallengeBoss);
-                body.Clear();
-                BuildStages(body);
+                ScheduleRebuild(body, () => BuildStages(body));
             })
             {
                 text = save.autoChallengeBoss ? "Tự Tiến Thủ Lĩnh X-10: BẬT" : "Tự Tiến Thủ Lĩnh X-10: TẮT (Đang treo X-9)"
@@ -2755,7 +2861,7 @@ namespace KhiVanChiTu.Remake
                 string dLabel = diffRealmOk
                     ? ActStageDatabaseSO.GetDifficultyLabel((RemakeDifficulty)d)
                     : $"{ActStageDatabaseSO.GetDifficultyLabel((RemakeDifficulty)d)} ({CultivationTable.RealmNames[firstInDiff.requiredRealmIndex]})";
-                var b = new Button(() => { _uiStageTabDiff = capD; body.Clear(); BuildStages(body); })
+                var b = new Button(() => { _uiStageTabDiff = capD; ScheduleRebuild(body, () => BuildStages(body)); })
                 { text = dLabel };
                 b.AddToClassList("btn-compact");
                 if (d == _uiStageTabDiff) b.AddToClassList("selected");
@@ -2774,7 +2880,7 @@ namespace KhiVanChiTu.Remake
                 string aLabel = actRealmOk
                     ? baseActName
                     : $"{baseActName}\n({CultivationTable.GetRealmShortName(firstInAct.requiredRealmIndex, firstInAct.requiredSubStage)})";
-                var b = new Button(() => { _uiStageTabAct = capA; body.Clear(); BuildStages(body); })
+                var b = new Button(() => { _uiStageTabAct = capA; ScheduleRebuild(body, () => BuildStages(body)); })
                 { text = aLabel };
                 b.AddToClassList("btn-compact");
                 if (a == _uiStageTabAct) b.AddToClassList("selected");
@@ -2813,8 +2919,7 @@ namespace KhiVanChiTu.Remake
                     }
                     if (engine.TrySelectStage((RemakeDifficulty)_uiStageTabDiff, _uiStageTabAct, stageNum))
                     {
-                        body.Clear();
-                        BuildStages(body);
+                        ScheduleRebuild(body, () => BuildStages(body));
                     }
                 })
                 { text = btnText };
@@ -2847,8 +2952,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildBreakthrough(body, onTribulationStarted);
+                ScheduleRebuild(body, () => BuildBreakthrough(body, onTribulationStarted));
             }
 
             double reqTuVi = engine.GetRequiredTuViForCurrent();
@@ -3074,8 +3178,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildPioneerDiary(body);
+                ScheduleRebuild(body, () => BuildPioneerDiary(body));
             }
 
             int claimedCount = 0;
@@ -3171,8 +3274,7 @@ namespace KhiVanChiTu.Remake
                     RemakeAudioService.Instance?.PlayClick();
                     for (int i = 0; i < all.Count; i++)
                         if (engine.IsPioneerMilestoneReady(all[i])) engine.TryClaimPioneerMilestone(i);
-                    body.Clear();
-                    BuildPioneerDiary(body);
+                    ScheduleRebuild(body, () => BuildPioneerDiary(body));
                 })
                 {
                     name = "btn-diary-claim-all",
@@ -3357,8 +3459,7 @@ namespace KhiVanChiTu.Remake
 
             void RebuildSettings()
             {
-                body.Clear();
-                BuildSettings(body);
+                ScheduleRebuild(body, () => BuildSettings(body));
             }
 
             // 0. ACCOUNT & 5-LAYER CLOUD STORAGE CARD
@@ -3874,14 +3975,15 @@ namespace KhiVanChiTu.Remake
             AddVolumeSliderRow(cardAudio, "slider-vol-sfx", "Hiệu ứng (SFX):", g.sfxVolume, (v, save) => svc?.SetSfxVolume(v, save), true);
             body.Add(cardAudio);
 
-            // 2. 3D GRAPHICS & FPS CARD
+            // 2. 3D GRAPHICS, THEME & FPS CARD
             var cardGfx = new VisualElement();
             cardGfx.AddToClassList("card-light");
             cardGfx.style.marginBottom = 8;
-            var gfxHeading = HeadingLabel("Đồ Họa 3D & Hiệu Năng", 16f);
+            var gfxHeading = HeadingLabel("Đồ Họa 3D, Giao Diện & Hiệu Năng", 16f);
             gfxHeading.style.marginBottom = 6;
             cardGfx.Add(gfxHeading);
 
+            AddChoiceRow(cardGfx, "Giao diện UI:", new[] { "Tối (Mặc định)", "Sáng" }, g.lightUiTheme ? 1 : 0, idx => svc?.SetLightUiTheme(idx == 1));
             AddChoiceRow(cardGfx, "Mức tổng thể:", new[] { "Thấp", "Trung", "Cao" }, (int)g.preset, idx => svc?.ApplyPreset((RemakeGraphicsPreset)idx));
             AddChoiceRow(cardGfx, "Độ phân giải 3D:", new[] { "70%", "85%", "100%" }, g.renderScaleIndex, idx => svc?.SetRenderScaleIndex(idx));
             AddChoiceRow(cardGfx, "Bóng đổ 3D:", new[] { "Tắt", "Thấp", "Cao" }, (int)g.shadowMode, idx => svc?.SetShadowMode((RemakeShadowMode)idx));
@@ -3889,6 +3991,7 @@ namespace KhiVanChiTu.Remake
             AddChoiceRow(cardGfx, "Giới hạn FPS:", new[] { "30 FPS", "60 FPS" }, g.targetFps <= 35 ? 0 : 1, idx => svc?.SetTargetFps(idx == 0 ? 30 : 60));
             AddChoiceRow(cardGfx, "Hiện bộ đếm FPS:", new[] { "Tắt", "Bật" }, g.showFpsCounter ? 1 : 0, idx => svc?.SetShowFpsCounter(idx == 1));
             AddChoiceRow(cardGfx, "Giảm chớp sáng:", new[] { "Tắt", "Bật" }, g.reduceFlash ? 1 : 0, idx => svc?.SetReduceFlash(idx == 1));
+            AddChoiceRow(cardGfx, "Rung phản hồi:", new[] { "Tắt", "Bật" }, g.hapticsEnabled ? 1 : 0, idx => svc?.SetHapticsEnabled(idx == 1));
 
             if (GraphicsSettingsService.IsSoftwareWebGlRenderer())
             {
@@ -3994,8 +4097,7 @@ namespace KhiVanChiTu.Remake
                     _uiLbTab = cap;
                     _inspectedLbProfile = null;
                     svc?.RefreshLeaderboard(ids[cap]);
-                    body.Clear();
-                    BuildLeaderboard(body);
+                    ScheduleRebuild(body, () => BuildLeaderboard(body));
                 })
                 { text = names[i] };
                 b.AddToClassList("btn-compact");
@@ -4638,8 +4740,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildDemonTower(body);
+                ScheduleRebuild(body, () => BuildDemonTower(body));
             }
 
             bool towerOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.ImmortalTower, save.realmIndex, save.subStage);
@@ -4716,8 +4817,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildSecretRealm(body);
+                ScheduleRebuild(body, () => BuildSecretRealm(body));
             }
 
             bool realmOpen = CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SecretRealm, save.realmIndex, save.subStage);
@@ -4913,8 +5013,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildPvpArena(body);
+                ScheduleRebuild(body, () => BuildPvpArena(body));
             }
 
             var hero = new VisualElement();
@@ -5043,8 +5142,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildOfflineSummary(body, onClose);
+                ScheduleRebuild(body, () => BuildOfflineSummary(body, onClose));
             }
 
             var hero = new VisualElement();
@@ -5106,8 +5204,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildCodexCollection(body);
+                ScheduleRebuild(body, () => BuildCodexCollection(body));
             }
 
             int totalUnlocked = engine.GetCodexUnlockedCount(out int swCnt, out int bsCnt, out int plCnt);
@@ -5211,8 +5308,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildCompanions(body);
+                ScheduleRebuild(body, () => BuildCompanions(body));
             }
 
             RemakeCompanionId[] ids = { RemakeCompanionId.AzureCrane, RemakeCompanionId.WhiteFox, RemakeCompanionId.JadeTurtle, RemakeCompanionId.ThunderSpirit };

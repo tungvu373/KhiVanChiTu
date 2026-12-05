@@ -132,7 +132,7 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             int bit = 1 << Mathf.Clamp(swordLevel - 1, 0, 9);
             save.lockedSwordLevelsMask ^= bit;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             bool locked = (save.lockedSwordLevelsMask & bit) != 0;
             Notify(RemakeNotifyCategory.SwordPath, locked
@@ -154,7 +154,7 @@ namespace KhiVanChiTu.Remake
             int idx = save.equipmentBag.FindIndex(x => x != null && x.uid == uid);
             if (idx < 0) return false;
             save.equipmentBag[idx].isLocked = !save.equipmentBag[idx].isLocked;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, save.equipmentBag[idx].isLocked
                 ? "Đã khóa trang bị (bảo vệ khỏi Phân Rã)."
@@ -657,7 +657,7 @@ namespace KhiVanChiTu.Remake
             save.fairyDust += gainedFairyDust;
             save.ore += gainedOre;
             _statCacheDirty = true;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
 
@@ -762,7 +762,7 @@ namespace KhiVanChiTu.Remake
             save.swordRidingLevel = nextLv;
             int newTier = CultivationTable.GetSwordRidingTier(nextLv);
             _statCacheDirty = true;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             if (newTier > prevTier)
             {
                 RemakeAudioService.Instance?.PlayBreakthrough();
@@ -788,7 +788,7 @@ namespace KhiVanChiTu.Remake
             bool next = explicitState ?? !save.swordRidingActive;
             save.swordRidingActive = next;
             _statCacheDirty = true;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.SwordPath, next
                 ? $"Khởi động Ngự Kiếm · {CultivationTable.GetSwordRidingTierName(save.swordRidingLevel)} (Tốc +{CultivationTable.GetSwordRidingMoveBonus(save.swordRidingLevel) * 100f:0}%)!"
@@ -850,7 +850,7 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.Equipment, "Kho Đồ vẫn đầy! Hãy mở thêm ô bằng Linh Thạch hoặc phân rã bớt trang bị.", true, RemakeNotifyZone.DrawerInline);
                 return 0;
             }
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Đã nhận {claimed} vật phẩm từ Hòm Tạm vào Kho Đồ!", false, RemakeNotifyZone.DrawerInline);

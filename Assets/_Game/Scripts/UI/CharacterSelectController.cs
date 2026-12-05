@@ -43,14 +43,24 @@ namespace KhiVanChiTu.Remake
             BindUi();
             _selectedSlot = SaveService.FindFirstOccupiedSlotOrDefault();
             RefreshAll();
+            ApplyActiveUiTheme();
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated += UpdateFpsLabel;
+            if (GraphicsSettingsService.Instance != null)
+                GraphicsSettingsService.Instance.OnGraphicsChanged += ApplyActiveUiTheme;
         }
 
         private void OnDisable()
         {
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated -= UpdateFpsLabel;
+            if (GraphicsSettingsService.Instance != null)
+                GraphicsSettingsService.Instance.OnGraphicsChanged -= ApplyActiveUiTheme;
+        }
+
+        private void ApplyActiveUiTheme()
+        {
+            uiDocument?.rootVisualElement?.EnableInClassList("theme-light", GraphicsSettingsService.CurrentLightUiTheme);
         }
 
         private void Update()

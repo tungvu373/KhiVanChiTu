@@ -91,7 +91,7 @@ namespace KhiVanChiTu.Remake
             if (SaveService.Current != null)
             {
                 SaveService.Current.autoBattleEnabled = enabled;
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
             }
             if (enabled)
             {

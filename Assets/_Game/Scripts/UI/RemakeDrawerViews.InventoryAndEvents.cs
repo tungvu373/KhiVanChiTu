@@ -61,8 +61,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildLegacyEvent(body);
+                ScheduleRebuild(body, () => BuildLegacyEvent(body));
             }
 
             var hero = new VisualElement();
@@ -172,8 +171,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildInventory(body, onOpenLinhThachGuide);
+                ScheduleRebuild(body, () => BuildInventory(body, onOpenLinhThachGuide));
             }
 
             int unlockedSlots = engine.GetMaxInventorySlots();
@@ -836,8 +834,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildSwordRiding(body);
+                ScheduleRebuild(body, () => BuildSwordRiding(body));
             }
 
             bool featureOpen = engine.IsSwordRidingFeatureUnlocked();
@@ -1005,8 +1002,7 @@ namespace KhiVanChiTu.Remake
 
             void Refresh()
             {
-                body.Clear();
-                BuildTreasureShop(body);
+                ScheduleRebuild(body, () => BuildTreasureShop(body));
             }
 
             var tabEnum = _uiShopTab == 0 ? RemakeShopTab.LinhThach : RemakeShopTab.CoDuyen;

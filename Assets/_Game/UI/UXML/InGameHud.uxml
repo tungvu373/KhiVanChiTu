@@ -188,7 +188,7 @@
                     <ui:Button name="btn-quest-tracker" class="panel-compact" style="padding: 8px 11px; align-items: flex-start; max-width: 230px;">
                         <ui:Label name="quest-header-label" text="NHIỆM VỤ CHÍNH" class="text-section" style="font-size: 13px; padding-right: 16px;" />
                         <ui:VisualElement name="badge-main-quest" picking-mode="Ignore" class="badge-dot hud-quest-reward-dot" style="display: none;" />
-                        <ui:Label name="quest-title-label" text="Tiêu diệt 5 Yêu Thú (0/5)" class="font-ui-semibold" style="white-space: normal; font-size: 11.5px; color: #EFE1C8; margin-top: 2px;" />
+                        <ui:Label name="quest-title-label" text="Tiêu diệt 5 Yêu Thú (0/5)" class="font-ui-semibold text-body" style="white-space: normal; font-size: 11.5px; margin-top: 2px;" />
                     </ui:Button>
                 </ui:VisualElement>
 

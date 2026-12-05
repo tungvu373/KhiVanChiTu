@@ -775,6 +775,17 @@ namespace KhiVanChiTu.Remake
             BindActionHudControls(root);
 
             ApplySafeAreaAndBreakpoints();
+            ApplyActiveUiTheme();
+        }
+
+        private bool _lastAppliedLightTheme;
+
+        private void ApplyActiveUiTheme()
+        {
+            if (uiDocument == null || uiDocument.rootVisualElement == null) return;
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            uiDocument.rootVisualElement.EnableInClassList("theme-light", isLight);
+            _lastAppliedLightTheme = isLight;
         }
 
         private void BindActionHudControls(VisualElement root)
@@ -1322,8 +1333,10 @@ namespace KhiVanChiTu.Remake
 
         private void HandleGraphicsChanged()
         {
+            bool themeChanged = _lastAppliedLightTheme != GraphicsSettingsService.CurrentLightUiTheme;
+            ApplyActiveUiTheme();
             _hudDirty = true;
-            if (_activeDrawer == DrawerKind.Settings)
+            if (_activeDrawer == DrawerKind.Settings || (themeChanged && _activeDrawer != DrawerKind.None))
                 _drawerDirty = true;
         }
 
@@ -1371,9 +1384,10 @@ namespace KhiVanChiTu.Remake
             if (_summaryTitle != null)
             {
                 _summaryTitle.text = payload.isVictory ? "VƯỢT TẦNG THÀNH CÔNG!" : "THẤT BẠI · TRỌNG THƯƠNG!";
+                bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
                 _summaryTitle.style.color = payload.isVictory
-                    ? new Color(0.46f, 0.92f, 0.68f)
-                    : new Color(1.00f, 0.48f, 0.42f);
+                    ? (isLight ? new Color(0.06f, 0.44f, 0.28f) : new Color(0.46f, 0.92f, 0.68f))
+                    : (isLight ? new Color(0.72f, 0.16f, 0.12f) : new Color(1.00f, 0.48f, 0.42f));
             }
             if (_runSummaryCard != null)
             {
@@ -1882,6 +1896,8 @@ namespace KhiVanChiTu.Remake
         private void CloseDrawer()
         {
             RemakeAudioService.Instance?.PlayClick();
+            RemakeDrawerViews.CancelScheduledRebuild();
+            SaveService.FlushPendingSaveIfNeeded(force: true);
             _activeDrawer = DrawerKind.None;
             EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             HideDrawerInlineToast();
@@ -2694,6 +2710,7 @@ namespace KhiVanChiTu.Remake
         private void RefreshActiveDrawerIfOpen()
         {
             if (_activeDrawer == DrawerKind.None || _modalBody == null || _modalTitle == null) return;
+            RemakeDrawerViews.CancelScheduledRebuild();
             var modalScroll = _modalBody.parent as ScrollView ?? _modalSheet?.Q<ScrollView>("modal-scroll");
             Vector2 savedScroll = modalScroll != null ? modalScroll.scrollOffset : Vector2.zero;
             _cachedAlchemyBrewFill = null;

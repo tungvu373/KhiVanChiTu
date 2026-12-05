@@ -17,14 +17,14 @@
 }
 
 .font-heading {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
     padding-top: 2px;
     padding-bottom: 2px;
 }
 
 .font-calligraphy {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
     padding-top: 1px;
     padding-bottom: 1px;
@@ -94,8 +94,8 @@
 }
 
 .text-section {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
-    font-size: 17px;
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    font-size: 16px;
     -unity-font-style: normal;
     color: #E8C06B;
 }
@@ -987,9 +987,9 @@
 }
 
 .cluster-section-heading {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
-    font-size: 13.5px;
+    font-size: 13px;
     color: #EBC16B;
     margin-left: 4px;
     margin-bottom: 4px;
@@ -1325,8 +1325,8 @@
 }
 
 .toast-calligraphy .toast-msg {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
-    font-size: 14px;
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    font-size: 13.5px;
     -unity-font-style: normal;
     padding-top: 1px;
     padding-bottom: 1px;
@@ -1797,9 +1797,9 @@
 }
 
 .hud-hero-name {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
-    font-size: 15.5px;
+    font-size: 14.5px;
     color: #F7EAD0;
     margin: 0;
     padding: 0;
@@ -1808,7 +1808,7 @@
     white-space: nowrap;
 }
 
-.desktop-wide .hud-hero-name { font-size: 16.5px; }
+.desktop-wide .hud-hero-name { font-size: 15.5px; }
 
 .hud-hero-realm {
     -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
@@ -1857,19 +1857,19 @@
 }
 
 .hud-stage-label {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
     -unity-font-style: normal;
-    font-size: 14.5px;
+    font-size: 13.5px;
     color: #F7E8C9;
     margin: 0;
     padding: 0;
 }
 
-.desktop-wide .hud-stage-label { font-size: 16px; }
+.desktop-wide .hud-stage-label { font-size: 15px; }
 
 .hud-stage-label.font-calligraphy {
-    -unity-font-definition: resource("Fonts/RemakeFont_CormorantBoldSDF");
-    font-size: 15px;
+    -unity-font-definition: resource("Fonts/RemakeFont_UiSemiBoldSDF");
+    font-size: 14.5px;
     color: #F4C96A;
 }
 
@@ -2127,4 +2127,389 @@
     -unity-text-align: middle-right;
     margin-left: 4px;
     flex-shrink: 0;
+}
+
+/* =========================================================
+   LIGHT SUNLIT XIANXIA THEME (.theme-light on rootVisualElement)
+   Warm Xuan-Paper / Jade / Deep Ink / Antique Gold
+   ========================================================= */
+.theme-light * {
+    color: #261C15;
+}
+
+.theme-light .panel-light {
+    background-image: none;
+    background-color: rgba(251, 245, 234, 0.96);
+    border-width: 2px;
+    border-color: #C29F68;
+    border-radius: 10px;
+}
+
+.theme-light .panel-compact {
+    background-image: none;
+    background-color: rgba(248, 241, 227, 0.95);
+    border-width: 1.5px;
+    border-color: #C5A472;
+    border-radius: 7px;
+}
+
+.theme-light .card-light {
+    background-image: none;
+    background-color: rgba(242, 234, 218, 0.95);
+    border-width: 1px;
+    border-color: #CCB084;
+    border-radius: 8px;
+}
+
+.theme-light .pill-light {
+    background-color: rgba(250, 244, 232, 0.94);
+    border-width: 1.5px;
+    border-color: #C29F68;
+}
+
+.theme-light .text-title {
+    color: #6B3D0E;
+}
+
+.theme-light .text-section,
+.theme-light .font-heading,
+.theme-light .cluster-section-heading {
+    color: #824F0E;
+}
+
+.theme-light .text-body {
+    color: #261C15;
+}
+
+.theme-light .text-muted {
+    color: #655343;
+}
+
+.theme-light .text-gold {
+    color: #8F580A;
+}
+
+.theme-light .text-danger {
+    color: #B82A1E;
+}
+
+.theme-light .unity-base-field__label {
+    color: #3B2B1F;
+}
+
+.theme-light .unity-base-text-field__input {
+    background-color: #FFFDF8;
+    border-color: #BC9C6E;
+    color: #241A13;
+    --unity-cursor-color: #9C5A12;
+    --unity-selection-color: rgba(196, 134, 48, 0.30);
+}
+
+.theme-light .unity-base-text-field__input:focus {
+    border-color: #C47A18;
+}
+
+.theme-light .unity-scroller__low-button,
+.theme-light .unity-scroller__high-button {
+    background-color: #E7DAC3;
+    border-color: #BFA074;
+}
+
+.theme-light .unity-scroller--vertical .unity-base-slider__tracker {
+    background-color: #EFE5D2;
+    border-color: #CCB086;
+}
+
+.theme-light .unity-scroller--vertical .unity-base-slider__dragger {
+    background-color: #BA9662;
+}
+
+.theme-light .btn-primary,
+.theme-light .btn-primary Label {
+    color: #FFF7E8;
+}
+
+.theme-light .btn-danger,
+.theme-light .btn-danger Label {
+    color: #FFF7F2;
+}
+
+.theme-light .btn-secondary {
+    background-image: none;
+    background-color: #EFE5D1;
+    border-width: 1.5px;
+    border-color: #BEA073;
+    border-radius: 6px;
+    color: #36261B;
+}
+
+.theme-light .btn-secondary:hover {
+    background-color: #F7EFE0;
+    border-color: #B97E2C;
+}
+
+.theme-light .btn-secondary.selected {
+    background-color: #8E2A1E;
+    border-color: #C98D2B;
+    color: #FFF6E6;
+}
+
+.theme-light .btn-compact {
+    background-color: #EFE4CE;
+    border-color: #BFA072;
+    color: #332419;
+}
+
+.theme-light .btn-compact:hover {
+    background-color: #F8F0DF;
+    border-color: #B97E2C;
+}
+
+.theme-light .btn-compact.selected {
+    background-color: #8E2A1E;
+    border-color: #D19732;
+    color: #FFF7E8;
+}
+
+.theme-light .dao-chip-btn {
+    background-color: #EFE5D2;
+    border-color: #BEA073;
+    color: #322318;
+}
+
+.theme-light .dao-chip-btn.selected {
+    background-color: #8E2A1E;
+    border-color: #D19732;
+    color: #FFF7E8;
+}
+
+.theme-light .dao-chip-btn.selected Label {
+    color: #FFF7E8;
+}
+
+.theme-light .drawer-backdrop {
+    background-color: rgba(24, 18, 12, 0.42);
+}
+
+.theme-light .cluster-panel {
+    background-image: none;
+    background-color: rgba(250, 244, 232, 0.96);
+    border-color: #C29F68;
+}
+
+.theme-light .cluster-divider {
+    background-color: rgba(176, 144, 96, 0.45);
+}
+
+.theme-light .mini-mode .mini-pill-bar {
+    background-color: rgba(250, 244, 232, 0.95);
+    border-color: #C29F68;
+}
+
+.theme-light .hud-hero-card {
+    background-color: rgba(250, 244, 232, 0.94);
+    border-color: #C29F68;
+}
+
+.theme-light .hud-hero-name {
+    color: #342316;
+}
+
+.theme-light .hud-hero-realm {
+    color: #8C550A;
+}
+
+.theme-light .hud-stage-pill {
+    background-image: none;
+    background-color: rgba(250, 244, 232, 0.94);
+    border-width: 1.5px;
+    border-color: #C29F68;
+    border-radius: 8px;
+}
+
+.theme-light .hud-stage-label {
+    color: #342316;
+}
+
+.theme-light .hud-stage-label.font-calligraphy {
+    color: #8E520A;
+}
+
+.theme-light .hud-auto-pill {
+    background-color: rgba(248, 241, 227, 0.94);
+    border-color: #BFA072;
+}
+
+.theme-light .hud-auto-pill.on {
+    background-color: rgba(226, 246, 236, 0.96);
+    border-color: #218560;
+}
+
+.theme-light .hud-auto-label {
+    color: #3C2C20;
+}
+
+.theme-light .hud-auto-pill.on .hud-auto-label {
+    color: #0F6948;
+}
+
+.theme-light .hud-afk-btn {
+    background-color: rgba(248, 241, 227, 0.94);
+    border-color: #BFA072;
+    color: #36261B;
+}
+
+.theme-light .hud-collapse-pill {
+    background-color: rgba(250, 244, 232, 0.94);
+    border-color: #C29F68;
+    color: #3A2A1D;
+}
+
+.theme-light .hud-skills-bar {
+    background-color: rgba(248, 241, 227, 0.92);
+    border-color: #C29F68;
+}
+
+.theme-light .circle-btn-label,
+.theme-light .skill-name-label {
+    background-color: rgba(250, 244, 232, 0.92);
+    color: #2F2117;
+    border-color: rgba(190, 158, 106, 0.72);
+}
+
+.theme-light .bar-track {
+    background-color: rgba(215, 202, 181, 0.95);
+    border-color: #BEA073;
+}
+
+.theme-light .fps-good { color: #12784E; }
+.theme-light .fps-warn { color: #A66509; }
+.theme-light .fps-low  { color: #B82A1E; }
+
+.theme-light .hud-offline-banner {
+    background-color: rgba(253, 237, 230, 0.96);
+    border-color: #C44634;
+    color: #7D1E15;
+}
+
+.theme-light .toast-card,
+.theme-light .combat-ticker-pill,
+.theme-light .drawer-inline-toast {
+    background-color: rgba(251, 245, 234, 0.96);
+    border-color: #C29F68;
+}
+
+.theme-light .toast-tag {
+    color: #FFFDF8;
+}
+
+.theme-light .toast-gold .toast-msg   { color: #7E4C08; }
+.theme-light .toast-jade .toast-msg   { color: #0F6A49; }
+.theme-light .toast-azure .toast-msg  { color: #175482; }
+.theme-light .toast-violet .toast-msg { color: #5B2E91; }
+.theme-light .toast-danger .toast-msg { color: #A32419; }
+
+.theme-light .wb-rail,
+.theme-light .wb-stage,
+.theme-light .wb-tab-ribbon,
+.theme-light .stage-hero-box,
+.theme-light .wb-slot-box,
+.theme-light .wb-stat-chip,
+.theme-light .grid-tile,
+.theme-light .fifa-main-slot,
+.theme-light .fifa-fodder-slot,
+.theme-light .reward-chip {
+    background-image: none;
+    background-color: rgba(244, 236, 220, 0.96);
+    border-width: 1.5px;
+    border-color: #C5A472;
+    border-radius: 8px;
+}
+
+.theme-light .damage-popup-label  { color: #FFFDF6; }
+.theme-light .damage-popup-crit   { color: #FF4D2E; }
+.theme-light .damage-popup-dodge  { color: #7EE4FF; }
+.theme-light .damage-popup-heal   { color: #6AF0A8; }
+.theme-light .damage-popup-shield { color: #FFD859; }
+
+.theme-light .wb-rail-item {
+    background-color: rgba(248, 241, 228, 0.94);
+    border-color: #CCB084;
+}
+
+.theme-light .wb-rail-item.selected,
+.theme-light .wb-slot-box.selected,
+.theme-light .grid-tile-selected {
+    background-color: rgba(254, 244, 214, 0.98);
+    border-color: #C48219;
+}
+
+.theme-light .diary-hero-banner,
+.theme-light .diary-spotlight {
+    background-color: rgba(252, 243, 220, 0.97);
+    border-color: #C98B24;
+}
+
+.theme-light .diary-card {
+    background-color: rgba(247, 240, 226, 0.96);
+    border-color: #C8AA7D;
+}
+
+.theme-light .diary-card.ready {
+    background-color: rgba(254, 245, 220, 0.98);
+    border-color: #CA891F;
+}
+
+.theme-light .diary-card.claimed {
+    background-color: rgba(232, 246, 238, 0.95);
+    border-color: #2E8B67;
+}
+
+.theme-light .diary-step-dot {
+    background-color: #EFE5D1;
+    border-color: #BEA073;
+}
+
+.theme-light .diary-status-badge.done   { background-color: #D7F2E5; color: #0F6444; }
+.theme-light .diary-status-badge.ready  { background-color: #FBE9BF; color: #854E08; }
+.theme-light .diary-status-badge.active { background-color: #D8ECFA; color: #16527E; }
+.theme-light .diary-status-badge.locked { background-color: #E7DEC9; color: #6B5B4A; }
+
+.theme-light .cs-2d-showcase-ring {
+    background-color: rgba(248, 241, 227, 0.94);
+    border-color: #C69032;
+}
+
+.theme-light .tribulation-hud-panel,
+.theme-light .respawn-hud-panel {
+    background-color: rgba(250, 244, 232, 0.96);
+    border-color: #C29F68;
+}
+
+.theme-light .volume-slider .unity-base-slider__tracker {
+    background-color: #DFD2BC;
+    border-color: #B8986A;
+}
+
+.theme-light .volume-slider .unity-base-slider__dragger {
+    background-color: #C48219;
+    border-color: #FFFDF8;
+}
+
+.theme-light .volume-pct-label {
+    color: #854F0B;
+}
+
+.theme-light .tutorial-tip-pill {
+    background-color: rgba(251, 245, 234, 0.97);
+    border-color: #C29F68;
+    color: #2B1F16;
+}
+
+.theme-light #menu-root {
+    background-color: #ECE3D0;
+}
+
+.theme-light #menu-portrait-slot {
+    background-color: #F3EAD6;
 }

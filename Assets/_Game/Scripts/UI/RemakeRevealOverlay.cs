@@ -526,37 +526,33 @@ namespace KhiVanChiTu.Remake
 
         private void ApplyCardFrame(bool isSuccess)
         {
-            Sprite gpPanel = Resources.Load<Sprite>("GuiParts/gp_panel_dark");
-            Color border = isSuccess ? new Color(0.86f, 0.68f, 0.30f) : new Color(0.76f, 0.34f, 0.24f);
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            Sprite gpPanel = isLight ? null : Resources.Load<Sprite>("GuiParts/gp_panel_dark");
+            Color border = isSuccess ? new Color(0.82f, 0.60f, 0.20f) : new Color(0.76f, 0.30f, 0.22f);
+            Color bg = isLight ? new Color(0.98f, 0.96f, 0.91f, 0.98f) : new Color(0.11f, 0.08f, 0.07f, 0.98f);
             if (gpPanel != null)
             {
                 _card.style.backgroundImage = new StyleBackground(gpPanel);
                 _card.style.unitySliceScale = 0.40f;
-                _card.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.98f);
-                _card.style.borderTopWidth = 2f;
-                _card.style.borderBottomWidth = 2f;
-                _card.style.borderLeftWidth = 2f;
-                _card.style.borderRightWidth = 2f;
-                _card.style.borderTopColor = border;
-                _card.style.borderBottomColor = border;
-                _card.style.borderLeftColor = border;
-                _card.style.borderRightColor = border;
             }
             else
             {
                 _card.style.backgroundImage = StyleKeyword.None;
-                _card.style.backgroundColor = new Color(0.11f, 0.08f, 0.07f, 0.98f);
-                _card.style.borderTopWidth = 2.5f;
-                _card.style.borderBottomWidth = 2.5f;
-                _card.style.borderLeftWidth = 2.5f;
-                _card.style.borderRightWidth = 2.5f;
-                _card.style.borderTopColor = border;
-                _card.style.borderBottomColor = border;
-                _card.style.borderLeftColor = border;
-                _card.style.borderRightColor = border;
             }
+            _card.style.backgroundColor = bg;
+            _card.style.borderTopWidth = 2.5f;
+            _card.style.borderBottomWidth = 2.5f;
+            _card.style.borderLeftWidth = 2.5f;
+            _card.style.borderRightWidth = 2.5f;
+            _card.style.borderTopColor = border;
+            _card.style.borderBottomColor = border;
+            _card.style.borderLeftColor = border;
+            _card.style.borderRightColor = border;
             if (_headerLabel != null)
-                _headerLabel.style.color = isSuccess ? new Color(0.96f, 0.84f, 0.50f) : new Color(0.98f, 0.56f, 0.44f);
+                _headerLabel.style.color = isSuccess
+                    ? (isLight ? new Color(0.55f, 0.33f, 0.04f) : new Color(0.96f, 0.84f, 0.50f))
+                    : (isLight ? new Color(0.72f, 0.16f, 0.12f) : new Color(0.98f, 0.56f, 0.44f));
+            RemakeDrawerViews.ApplyDarkThemeContrastPass(_card);
         }
 
         private static void SetOptionalLabel(Label lbl, string value)

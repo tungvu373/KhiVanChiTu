@@ -5,11 +5,12 @@
         <!-- Codex Daylight Menu Wallpaper Slot -->
         <ui:VisualElement name="menu-bg-slot" class="full-screen art-slot art-slot-cover" style="opacity: 0.72;" />
 
-        <!-- Top Quick Graphics / FPS Corner -->
+        <!-- Top Quick Graphics / Theme / FPS Corner -->
         <ui:VisualElement style="position: absolute; top: 14px; right: 14px; flex-direction: row; align-items: center;">
-            <ui:VisualElement class="pill-light" style="margin-right: 8px;">
+            <ui:VisualElement class="pill-light" style="margin-right: 6px;">
                 <ui:Label name="menu-fps-label" text="60 FPS" class="text-muted fps-good" />
             </ui:VisualElement>
+            <ui:Button name="btn-menu-theme" text="Tối" class="btn-compact" style="padding: 5px 10px; font-size: 11px; min-height: 36px; margin-right: 6px;" />
             <ui:Button name="btn-menu-preset" text="Đồ Họa: Trung" class="btn-compact" style="padding: 5px 10px; font-size: 11px; min-height: 36px;" />
         </ui:VisualElement>
 

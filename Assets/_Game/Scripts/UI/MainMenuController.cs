@@ -14,6 +14,7 @@ namespace KhiVanChiTu.Remake
         private Button _btnGfxLow;
         private Button _btnGfxMed;
         private Button _btnGfxHigh;
+        private Button _btnTheme;
 
         private VisualElement _portraitSlot;
         private VisualElement _avatarFrameSlot;
@@ -187,6 +188,7 @@ namespace KhiVanChiTu.Remake
             _avatarFrameSlot = root.Q("menu-avatar-frame");
 
             _fpsLabel = root.Q<Label>("menu-fps-label");
+            _btnTheme = root.Q<Button>("btn-menu-theme");
             _btnPreset = root.Q<Button>("btn-menu-preset");
             _btnGfxLow = root.Q<Button>("btn-gfx-low");
             _btnGfxMed = root.Q<Button>("btn-gfx-med");
@@ -236,6 +238,12 @@ namespace KhiVanChiTu.Remake
             _btnGfxLow?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Low));
             _btnGfxMed?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.Medium));
             _btnGfxHigh?.RegisterCallback<ClickEvent>(_ => SelectPreset(RemakeGraphicsPreset.High));
+            _btnTheme?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GraphicsSettingsService.Instance?.ToggleLightUiTheme();
+                RefreshGraphicsButtons();
+            });
             _btnPreset?.RegisterCallback<ClickEvent>(_ =>
             {
                 var cur = SaveService.Current.graphics.preset;
@@ -659,6 +667,14 @@ namespace KhiVanChiTu.Remake
 
         private void RefreshGraphicsButtons()
         {
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            uiDocument?.rootVisualElement?.EnableInClassList("theme-light", isLight);
+            if (_btnTheme != null)
+            {
+                _btnTheme.text = isLight ? "Giao Diện: Sáng" : "Giao Diện: Tối";
+                _btnTheme.EnableInClassList("selected", isLight);
+            }
+
             var preset = SaveService.Current.graphics.preset;
             _btnGfxLow?.EnableInClassList("selected", preset == RemakeGraphicsPreset.Low);
             _btnGfxMed?.EnableInClassList("selected", preset == RemakeGraphicsPreset.Medium);

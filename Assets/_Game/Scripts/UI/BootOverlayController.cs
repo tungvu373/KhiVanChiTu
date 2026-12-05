@@ -808,6 +808,8 @@ namespace KhiVanChiTu.Remake
 
         private void RefreshAfkVeil()
         {
+            if (uiDocument != null && uiDocument.rootVisualElement != null)
+                uiDocument.rootVisualElement.EnableInClassList("theme-light", GraphicsSettingsService.CurrentLightUiTheme);
             if (_afkDimVeil == null || GraphicsSettingsService.Instance == null) return;
             bool show = GraphicsSettingsService.Instance.Settings.afkDimMode &&
                         SceneFlowController.Instance != null &&

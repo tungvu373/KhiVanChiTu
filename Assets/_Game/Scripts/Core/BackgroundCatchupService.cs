@@ -27,6 +27,7 @@ namespace KhiVanChiTu.Remake
 
         private void Update()
         {
+            SaveService.FlushPendingSaveIfNeeded(false);
             if (!SaveService.Current.hasCreatedCharacter) return;
             if (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) return;
 
@@ -37,6 +38,16 @@ namespace KhiVanChiTu.Remake
                 TryCatchupFromElapsed();
                 MarkActiveTimestamp();
             }
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SaveService.FlushPendingSaveIfNeeded(true);
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveService.FlushPendingSaveIfNeeded(true);
         }
 
         public static void MarkActiveTimestamp()

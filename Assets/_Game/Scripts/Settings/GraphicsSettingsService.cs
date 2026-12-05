@@ -11,7 +11,9 @@ namespace KhiVanChiTu.Remake
 
         public event Action OnGraphicsChanged;
 
+        private const string PrefLightUiThemeKey = "KVCT_UI_THEME_LIGHT";
         private static readonly float[] RenderScaleValues = { 0.70f, 0.85f, 1.00f };
+        private float _lastPresetApplyTime = -10f;
 
         // Snapshot URP defaults so Editor assets are restored cleanly on Play Mode stop
         private UniversalRenderPipelineAsset _capturedUrp;
@@ -66,77 +68,100 @@ namespace KhiVanChiTu.Remake
         public RemakeGraphicsSettingsData Settings => SaveService.Current.graphics;
         public bool UseFakeBlobShadows => Settings.shadowMode == RemakeShadowMode.Off;
         public bool ReduceFlash => Settings.reduceFlash;
+        public bool IsLightUiTheme => Settings.lightUiTheme;
+        public static bool CurrentLightUiTheme
+        {
+            get
+            {
+                if (Instance != null && SaveService.Current != null && SaveService.Current.graphics != null)
+                    return SaveService.Current.graphics.lightUiTheme;
+                return PlayerPrefs.GetInt(PrefLightUiThemeKey, 0) == 1;
+            }
+        }
         public float VfxEmitScale => Settings.vfxDensity == RemakeVfxDensity.Minimal ? 0.40f : 1.00f;
         public float CurrentRenderScale => RenderScaleValues[Mathf.Clamp(Settings.renderScaleIndex, 0, 2)];
+
+        public void SetLightUiTheme(bool enabled)
+        {
+            if (Settings.lightUiTheme == enabled) return;
+            Settings.lightUiTheme = enabled;
+            PlayerPrefs.SetInt(PrefLightUiThemeKey, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            SaveService.RequestDeferredSave();
+            OnGraphicsChanged?.Invoke();
+        }
+
+        public void ToggleLightUiTheme() => SetLightUiTheme(!Settings.lightUiTheme);
 
         public void ApplyPreset(RemakeGraphicsPreset preset)
         {
             var g = Settings;
+            int targetScale = preset == RemakeGraphicsPreset.Low ? 0 : (preset == RemakeGraphicsPreset.Medium ? 1 : 2);
+            var targetShadow = preset == RemakeGraphicsPreset.Low ? RemakeShadowMode.Off : (preset == RemakeGraphicsPreset.Medium ? RemakeShadowMode.Low : RemakeShadowMode.High);
+            var targetVfx = preset == RemakeGraphicsPreset.Low ? RemakeVfxDensity.Minimal : RemakeVfxDensity.Full;
+            int targetFps = preset == RemakeGraphicsPreset.Low ? 30 : 60;
+            if (g.preset == preset && g.renderScaleIndex == targetScale && g.shadowMode == targetShadow &&
+                g.vfxDensity == targetVfx && g.targetFps == targetFps)
+                return;
+            if (Application.isPlaying && Time.unscaledTime - _lastPresetApplyTime < 0.08f)
+                return;
+            _lastPresetApplyTime = Time.unscaledTime;
+
             g.preset = preset;
-            switch (preset)
-            {
-                case RemakeGraphicsPreset.Low:
-                    g.renderScaleIndex = 0;
-                    g.shadowMode = RemakeShadowMode.Off;
-                    g.vfxDensity = RemakeVfxDensity.Minimal;
-                    g.targetFps = 30;
-                    break;
-                case RemakeGraphicsPreset.Medium:
-                    g.renderScaleIndex = 1;
-                    g.shadowMode = RemakeShadowMode.Low;
-                    g.vfxDensity = RemakeVfxDensity.Full;
-                    g.targetFps = 60;
-                    break;
-                case RemakeGraphicsPreset.High:
-                    g.renderScaleIndex = 2;
-                    g.shadowMode = RemakeShadowMode.High;
-                    g.vfxDensity = RemakeVfxDensity.Full;
-                    g.targetFps = 60;
-                    break;
-            }
-            SaveService.Save();
+            g.renderScaleIndex = targetScale;
+            g.shadowMode = targetShadow;
+            g.vfxDensity = targetVfx;
+            g.targetFps = targetFps;
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
         public void SetRenderScaleIndex(int idx)
         {
-            Settings.renderScaleIndex = Mathf.Clamp(idx, 0, 2);
-            SaveService.Save();
+            int clamped = Mathf.Clamp(idx, 0, 2);
+            if (Settings.renderScaleIndex == clamped) return;
+            Settings.renderScaleIndex = clamped;
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
         public void SetShadowMode(RemakeShadowMode mode)
         {
+            if (Settings.shadowMode == mode) return;
             Settings.shadowMode = mode;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
         public void SetVfxDensity(RemakeVfxDensity density)
         {
+            if (Settings.vfxDensity == density) return;
             Settings.vfxDensity = density;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
         public void SetTargetFps(int fps)
         {
-            Settings.targetFps = fps <= 35 ? 30 : 60;
-            SaveService.Save();
+            int normalized = fps <= 35 ? 30 : 60;
+            if (Settings.targetFps == normalized) return;
+            Settings.targetFps = normalized;
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
         public void SetShowFpsCounter(bool visible)
         {
+            if (Settings.showFpsCounter == visible) return;
             Settings.showFpsCounter = visible;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnGraphicsChanged?.Invoke();
         }
 
         public void ToggleAfkDimMode()
         {
             Settings.afkDimMode = !Settings.afkDimMode;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
@@ -144,7 +169,7 @@ namespace KhiVanChiTu.Remake
         {
             if (Settings.afkDimMode == enabled) return;
             Settings.afkDimMode = enabled;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             ApplyFromSave();
         }
 
@@ -152,7 +177,7 @@ namespace KhiVanChiTu.Remake
         {
             if (Settings.reduceFlash == enabled) return;
             Settings.reduceFlash = enabled;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnGraphicsChanged?.Invoke();
         }
 
@@ -160,75 +185,86 @@ namespace KhiVanChiTu.Remake
         {
             if (Settings.hapticsEnabled == enabled) return;
             Settings.hapticsEnabled = enabled;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnGraphicsChanged?.Invoke();
         }
 
         public void SetAudioEnabled(bool sound, bool music)
         {
+            if (Settings.soundEnabled == sound && Settings.musicEnabled == music) return;
             Settings.soundEnabled = sound;
             Settings.musicEnabled = music;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.RefreshVolumes();
             OnGraphicsChanged?.Invoke();
         }
 
         public void SetMasterVolume(float value, bool saveAndNotify = true)
         {
-            Settings.masterVolume = Mathf.Clamp01(value);
+            float clamped = Mathf.Clamp01(value);
+            if (Settings.audioVolumeInitialized && Mathf.Abs(Settings.masterVolume - clamped) < 0.001f) return;
+            Settings.masterVolume = clamped;
             Settings.audioVolumeInitialized = true;
             RemakeAudioService.Instance?.RefreshVolumes();
             if (saveAndNotify)
             {
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnGraphicsChanged?.Invoke();
             }
         }
 
         public void SetMusicVolume(float value, bool saveAndNotify = true)
         {
-            Settings.musicVolume = Mathf.Clamp01(value);
+            float clamped = Mathf.Clamp01(value);
+            if (Settings.audioVolumeInitialized && Mathf.Abs(Settings.musicVolume - clamped) < 0.001f) return;
+            Settings.musicVolume = clamped;
             Settings.audioVolumeInitialized = true;
             RemakeAudioService.Instance?.RefreshVolumes();
             if (saveAndNotify)
             {
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnGraphicsChanged?.Invoke();
             }
         }
 
         public void SetSfxVolume(float value, bool saveAndNotify = true)
         {
-            Settings.sfxVolume = Mathf.Clamp01(value);
+            float clamped = Mathf.Clamp01(value);
+            if (Settings.audioVolumeInitialized && Mathf.Abs(Settings.sfxVolume - clamped) < 0.001f) return;
+            Settings.sfxVolume = clamped;
             Settings.audioVolumeInitialized = true;
             RemakeAudioService.Instance?.RefreshVolumes();
             if (saveAndNotify)
             {
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnGraphicsChanged?.Invoke();
             }
         }
 
         public void SetAmbienceVolume(float value, bool saveAndNotify = true)
         {
-            Settings.ambienceVolume = Mathf.Clamp01(value);
+            float clamped = Mathf.Clamp01(value);
+            if (Settings.extendedAudioInitialized && Mathf.Abs(Settings.ambienceVolume - clamped) < 0.001f) return;
+            Settings.ambienceVolume = clamped;
             Settings.extendedAudioInitialized = true;
             RemakeAudioService.Instance?.RefreshVolumes();
             if (saveAndNotify)
             {
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnGraphicsChanged?.Invoke();
             }
         }
 
         public void SetVoiceVolume(float value, bool saveAndNotify = true)
         {
-            Settings.voiceVolume = Mathf.Clamp01(value);
+            float clamped = Mathf.Clamp01(value);
+            if (Settings.extendedAudioInitialized && Mathf.Abs(Settings.voiceVolume - clamped) < 0.001f) return;
+            Settings.voiceVolume = clamped;
             Settings.extendedAudioInitialized = true;
             RemakeAudioService.Instance?.RefreshVolumes();
             if (saveAndNotify)
             {
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnGraphicsChanged?.Invoke();
             }
         }
@@ -317,6 +353,7 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
+            PlayerPrefs.SetInt(PrefLightUiThemeKey, g.lightUiTheme ? 1 : 0);
             OnGraphicsChanged?.Invoke();
         }
 

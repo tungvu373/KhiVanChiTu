@@ -16,6 +16,7 @@ namespace KhiVanChiTu.Remake
         public bool afkDimMode = false;
         public bool reduceFlash = false;
         public bool hapticsEnabled = true;
+        public bool lightUiTheme = false; // false = Dark-Bronze (default), true = Light Sunlit Xianxia
         public bool soundEnabled = true;
         public bool musicEnabled = true;
         [Range(0f, 1f)] public float masterVolume = 1.0f;

@@ -1,7 +1,9 @@
 using System;
 using System.IO;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
+using UnityEngine.TextCore.Text;
 using UnityEngine.UIElements;
 
 namespace KhiVanChiTu.Remake.Tests
@@ -181,6 +183,121 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.AreEqual(RemakeArenaMode.Campaign, engine.ActiveArenaMode);
             Assert.IsFalse(engine.IsRespawning);
             Assert.AreEqual(1f, Time.timeScale, 0.001f);
+        }
+
+        [Test]
+        public void P6_FontSdfAtlases_HaveSafePaddingAndZeroBleedDilation()
+        {
+            string[] paths =
+            {
+                "RemakeFontSDF",
+                "Fonts/RemakeFont_UiSemiBoldSDF",
+                "Fonts/RemakeFont_CormorantBoldSDF",
+                "Fonts/RemakeFont_CharmBoldSDF",
+                "Fonts/RemakeFont_BabylonicaSDF",
+                "Fonts/RemakeFont_SymbolFallbackSDF"
+            };
+            foreach (string p in paths)
+            {
+                var fa = Resources.Load<FontAsset>(p);
+                Assert.NotNull(fa, $"Missing FontAsset: {p}");
+                Assert.GreaterOrEqual(fa.atlasPadding, 9, $"FontAsset {p} atlasPadding must be >= 9 to prevent Vietnamese SDF glyph bleed");
+            }
+
+            var cormorant = Resources.Load<FontAsset>("Fonts/RemakeFont_CormorantBoldSDF");
+            var so = new SerializedObject(cormorant);
+            var regW = so.FindProperty("m_RegularStyleWeight");
+            Assert.NotNull(regW);
+            Assert.LessOrEqual(regW.floatValue, 0.01f, "CormorantBoldSDF must not use positive normalStyle dilation (causes SDF bleed dots)");
+        }
+
+        [Test]
+        public void P6_LightDarkThemeToggle_DefaultsDark_PersistsAndTransformsContrastPass()
+        {
+            int origPref = PlayerPrefs.GetInt("KVCT_UI_THEME_LIGHT", 0);
+            var gfxGo = new GameObject("TestGfxThemeSvc");
+            try
+            {
+                var gfx = gfxGo.AddComponent<GraphicsSettingsService>();
+                var save = SaveService.Current;
+                Assert.IsFalse(save.graphics.lightUiTheme, "Default UI theme must remain Dark");
+                Assert.IsFalse(gfx.IsLightUiTheme);
+
+                // Toggle to Light mode
+                gfx.SetLightUiTheme(true);
+                Assert.IsTrue(gfx.IsLightUiTheme);
+                Assert.IsTrue(GraphicsSettingsService.CurrentLightUiTheme);
+                Assert.AreEqual(1, PlayerPrefs.GetInt("KVCT_UI_THEME_LIGHT", 0));
+
+                // Light contrast pass must darken bright pale labels and lighten dark inline cards
+                var panel = new VisualElement { style = { backgroundColor = new Color(0.08f, 0.06f, 0.05f, 0.95f) } };
+                var paleLbl = new Label("Sáng") { style = { color = new Color(0.96f, 0.86f, 0.62f, 1f) } };
+                var primaryBtn = new Button { text = "Primary" };
+                primaryBtn.AddToClassList("btn-primary");
+                var primaryLbl = new Label("WhiteOnRed") { style = { color = Color.white } };
+                primaryBtn.Add(primaryLbl);
+                panel.Add(paleLbl);
+                panel.Add(primaryBtn);
+
+                RemakeDrawerViews.ApplyDarkThemeContrastPass(panel);
+                Color bgAfter = panel.style.backgroundColor.value;
+                float bgLum = bgAfter.r * 0.299f + bgAfter.g * 0.587f + bgAfter.b * 0.114f;
+                Assert.Greater(bgLum, 0.80f, "Light theme pass must convert dark inline card background to warm Xuan paper");
+
+                Color lblAfter = paleLbl.style.color.value;
+                float lblLum = lblAfter.r * 0.299f + lblAfter.g * 0.587f + lblAfter.b * 0.114f;
+                Assert.Less(lblLum, 0.45f, "Light theme pass must tone pale inline label text dark for readability");
+
+                Assert.AreEqual(Color.white, primaryLbl.style.color.value, "Primary button text must stay light inside solid dark/crimson controls");
+
+                // Toggle back to Dark mode
+                gfx.SetLightUiTheme(false);
+                Assert.IsFalse(gfx.IsLightUiTheme);
+                Assert.IsFalse(GraphicsSettingsService.CurrentLightUiTheme);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(gfxGo);
+                PlayerPrefs.SetInt("KVCT_UI_THEME_LIGHT", origPref);
+            }
+        }
+
+        [Test]
+        public void P6_DeferredSaveCoalescing_MergesRapidWritesIntoSingleAtomicFlush()
+        {
+            int writeCount = 0;
+            Action counter = () => writeCount++;
+            SaveService.OnSaveWritten += counter;
+            try
+            {
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.daoName = "CoalesceTest";
+                SaveService.Save();
+                writeCount = 0;
+
+                // Simulate 50 rapid spam edits queued with RequestDeferredSave
+                for (int i = 0; i < 50; i++)
+                {
+                    save.linhThach = 1000 + i;
+                    SaveService.RequestDeferredSave(0.35f, allowInEditMode: true);
+                }
+                Assert.IsTrue(SaveService.HasPendingDeferredSave);
+                Assert.AreEqual(0, writeCount, "Deferred saves must not flush synchronously during spam burst");
+
+                bool flushed = SaveService.FlushPendingSaveIfNeeded(force: true);
+                Assert.IsTrue(flushed);
+                Assert.IsFalse(SaveService.HasPendingDeferredSave);
+                Assert.AreEqual(1, writeCount, "50 rapid edits must coalesce into exactly 1 atomic disk write");
+
+                var reloaded = SaveService.Load();
+                Assert.AreEqual(1049, reloaded.linhThach, 0.01);
+            }
+            finally
+            {
+                SaveService.OnSaveWritten -= counter;
+                SaveService.FlushPendingSaveIfNeeded(force: true);
+            }
         }
     }
 }

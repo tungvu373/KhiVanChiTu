@@ -420,10 +420,10 @@ namespace KhiVanChiTu.Remake.Editor
                 fallbackPath,
                 "RemakeFont_SymbolFallbackSDF",
                 samplingPointSize: 64,
-                atlasPadding: 6,
+                atlasPadding: 9,
                 atlasSize: 1024,
                 normalStyle: 0f,
-                boldStyle: 0.35f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: null,
                 forceRebuild: forceRebuild);
@@ -432,11 +432,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBeVietnamSemiBold,
                 semiBoldPath,
                 "RemakeFont_UiSemiBoldSDF",
-                samplingPointSize: 56,
-                atlasPadding: 6,
+                samplingPointSize: 64,
+                atlasPadding: 9,
                 atlasSize: 2048,
                 normalStyle: 0f,
-                boldStyle: 0.15f,
+                boldStyle: 0.12f,
                 boldSpacing: 0f,
                 fallback: fallbackFont,
                 forceRebuild: forceRebuild);
@@ -445,11 +445,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathCormorantBold,
                 cormorantPath,
                 "RemakeFont_CormorantBoldSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
+                samplingPointSize: 64,
+                atlasPadding: 11,
                 atlasSize: 2048,
-                normalStyle: 0.10f,
-                boldStyle: 0.18f,
+                normalStyle: 0f,
+                boldStyle: 0.08f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -458,11 +458,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathCharmBold,
                 charmPath,
                 "RemakeFont_CharmBoldSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
-                atlasSize: 1024,
-                normalStyle: 0.04f,
-                boldStyle: 0.12f,
+                samplingPointSize: 56,
+                atlasPadding: 10,
+                atlasSize: 2048,
+                normalStyle: 0f,
+                boldStyle: 0.08f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -471,11 +471,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBabylonicaRegular,
                 babylonicaPath,
                 "RemakeFont_BabylonicaSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
-                atlasSize: 1024,
-                normalStyle: 0.44f,
-                boldStyle: 0.56f,
+                samplingPointSize: 56,
+                atlasPadding: 10,
+                atlasSize: 2048,
+                normalStyle: 0.12f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -484,11 +484,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBeVietnamRegular,
                 baseUiPath,
                 "RemakeFontSDF",
-                samplingPointSize: 56,
-                atlasPadding: 6,
+                samplingPointSize: 64,
+                atlasPadding: 9,
                 atlasSize: 2048,
                 normalStyle: 0f,
-                boldStyle: 0.35f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: fallbackFont,
                 forceRebuild: forceRebuild);
@@ -523,7 +523,9 @@ namespace KhiVanChiTu.Remake.Editor
 
             var existing = AssetDatabase.LoadAssetAtPath<FontAsset>(assetPath);
             bool sourceMatches = existing != null && existing.sourceFontFile == sourceFont &&
-                existing.atlasWidth == atlasSize && existing.atlasHeight == atlasSize;
+                existing.atlasWidth == atlasSize && existing.atlasHeight == atlasSize &&
+                existing.atlasPadding == atlasPadding &&
+                Mathf.RoundToInt(existing.faceInfo.pointSize) == samplingPointSize;
             if (existing != null && sourceMatches && !forceRebuild)
             {
                 ConfigureFontAssetProperties(existing, normalStyle, boldStyle, boldSpacing, fallback);

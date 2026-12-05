@@ -46,17 +46,25 @@ namespace KhiVanChiTu.Remake
         private static extern void WebGLBridge_SyncIndexedDb();
 #endif
 
+        private static bool _deferredSavePending;
+        private static long _deferredSaveDueTicks;
+
+        public static bool HasPendingDeferredSave => _deferredSavePending;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
         {
             _profileOverride = null;
             _activeSlotIndex = 0;
+            _deferredSavePending = false;
+            _deferredSaveDueTicks = 0;
             OnSaveWritten = null;
             ClearLoadedSave();
         }
 
         public static void SetProfileOverride(string profileId)
         {
+            if (_deferredSavePending && _cached != null) FlushPendingSaveIfNeeded(force: true);
             string sanitized = string.IsNullOrEmpty(profileId) ? null : profileId;
             if (!string.IsNullOrEmpty(sanitized) && sanitized.StartsWith("acc_", StringComparison.Ordinal))
             {
@@ -72,6 +80,8 @@ namespace KhiVanChiTu.Remake
 
         public static void ReloadFromDiskAfterHydration()
         {
+            _deferredSavePending = false;
+            _deferredSaveDueTicks = 0;
             _manifestCached = null;
             _manifestPathCached = null;
             ClearLoadedSave();
@@ -81,12 +91,15 @@ namespace KhiVanChiTu.Remake
         {
             int clamped = Mathf.Clamp(slotIndex, 0, MaxCharacterSlots - 1);
             if (_activeSlotIndex == clamped && _cached != null) return;
+            if (_deferredSavePending && _cached != null) FlushPendingSaveIfNeeded(force: true);
             _activeSlotIndex = clamped;
             ClearLoadedSave();
         }
 
         private static void ClearLoadedSave()
         {
+            _deferredSavePending = false;
+            _deferredSaveDueTicks = 0;
             _cached = null;
             _loadedSavePath = null;
             _primaryIsKnownGood = false;
@@ -282,8 +295,39 @@ namespace KhiVanChiTu.Remake
             return loaded;
         }
 
+        /// <summary>
+        /// Coalesces rapid consecutive button-spam saves into a single atomic disk/IndexedDB flush
+        /// after <paramref name="delaySec"/> seconds of quiet (or immediately on drawer close / pause / quit / slot switch).
+        /// In EditMode tests (without PlayMode Update loop), flushes immediately unless <paramref name="allowInEditMode"/> is true.
+        /// </summary>
+        public static void RequestDeferredSave(float delaySec = 0.35f, bool allowInEditMode = false)
+        {
+            if (IsActiveSaveFromNewerVersion) return;
+            if (!Application.isPlaying && !allowInEditMode)
+            {
+                Save();
+                return;
+            }
+            float clamped = Mathf.Clamp(delaySec, 0.05f, 2.0f);
+            _deferredSavePending = true;
+            _deferredSaveDueTicks = DateTime.UtcNow.Ticks + (long)(clamped * TimeSpan.TicksPerSecond);
+        }
+
+        public static bool FlushPendingSaveIfNeeded(bool force = false)
+        {
+            if (!_deferredSavePending) return false;
+            if (!force && DateTime.UtcNow.Ticks < _deferredSaveDueTicks) return false;
+            _deferredSavePending = false;
+            _deferredSaveDueTicks = 0;
+            if (_cached == null || IsActiveSaveFromNewerVersion) return false;
+            Save(_cached);
+            return true;
+        }
+
         public static void Save(RemakeSaveData data = null)
         {
+            _deferredSavePending = false;
+            _deferredSaveDueTicks = 0;
             string path = GetSaveFilePath();
             if (_loadedSavePath != path)
                 Load();
@@ -397,6 +441,8 @@ namespace KhiVanChiTu.Remake
 
         public static string ExportSlotJson(int slotIndex)
         {
+            if (_deferredSavePending && slotIndex == _activeSlotIndex)
+                FlushPendingSaveIfNeeded(force: true);
             var data = slotIndex == _activeSlotIndex && _cached != null ? _cached : PeekSlot(slotIndex);
             if (data == null || !data.hasCreatedCharacter) return string.Empty;
             return JsonUtility.ToJson(data);
