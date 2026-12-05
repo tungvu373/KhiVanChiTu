@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, createReadStream } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -219,6 +219,29 @@ proxy.on('error', (_error, _req, endpoint) => {
   }
 });
 
+let cachedBuildStamp = { value: '', checkedAt: 0 };
+async function getWebBuildStamp() {
+  const now = Date.now();
+  if (cachedBuildStamp.value && now - cachedBuildStamp.checkedAt < 10_000) {
+    return cachedBuildStamp.value;
+  }
+  let hash = 0;
+  try {
+    const buildDir = join(gameDir, 'Build');
+    if (existsSync(buildDir)) {
+      const files = (await readdir(buildDir)).sort();
+      for (const name of files) {
+        const st = await stat(join(buildDir, name)).catch(() => null);
+        if (!st?.isFile()) continue;
+        hash = (hash * 31 + st.size + Math.trunc(st.mtimeMs / 1000)) >>> 0;
+      }
+    }
+  } catch {}
+  const val = hash ? hash.toString(36) : String(Math.trunc(now / 1000));
+  cachedBuildStamp = { value: val, checkedAt: now };
+  return val;
+}
+
 async function serveGame(req, rawPathname, res) {
   let file = resolveSafeGameFile(gameDir, rawPathname);
   if (!file) {
@@ -232,15 +255,32 @@ async function serveGame(req, rawPathname, res) {
   const info = await stat(file).catch(() => null);
   if (!info?.isFile()) return send(res, 404, 'text/plain; charset=utf-8', 'Chưa có bản Unity Web tại Builds/LocalWeb.');
 
-  const etag = `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
   const isHtml = file.endsWith('.html');
+  const hasVersionQuery = String(req.url || '').includes('?v=');
+  if (isHtml) {
+    const stamp = await getWebBuildStamp();
+    let html = await readFile(file, 'utf8');
+    // Append synchronized ?v=<stamp> to every Unity Build asset so returning browsers & Cloudflare edge NEVER mix stale WASM/loader with fresh .data!
+    html = html.replace(/(\.(?:loader\.js|data\.unityweb|framework\.js\.unityweb|wasm\.unityweb))(["'])/g, `$1?v=${stamp}$2`);
+    const buf = Buffer.from(html, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store, no-cache, must-revalidate, no-transform',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    if (req.method === 'HEAD') return res.end();
+    return res.end(buf);
+  }
+
+  const etag = `W/"${info.size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
   const compression = extname(file);
   const encoding = { '.br': 'br', '.gz': 'gzip' }[compression];
-  const cacheControl = isHtml
-    ? 'no-cache, no-transform'
-    : 'public, max-age=3600, must-revalidate, no-transform';
+  const cacheControl = hasVersionQuery
+    ? 'public, max-age=31536000, immutable, no-transform'
+    : 'no-cache, must-revalidate, no-transform';
 
-  if (!isHtml && req.headers['if-none-match'] === etag) {
+  if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl, 'X-Content-Type-Options': 'nosniff' });
     return res.end();
   }
@@ -334,6 +374,12 @@ try {
         }
 
         // Static Unity WebGL bundle (strict canonical path guard — runs before generic decode)
+        if (rawPathname === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) {
+          const fav = join(gameDir, 'icon-192.png');
+          if (existsSync(fav)) return await serveGame(req, '/game/icon-192.png', res);
+          res.writeHead(204);
+          return res.end();
+        }
         if (rawPathname === '/game' && (req.method === 'GET' || req.method === 'HEAD')) {
           res.writeHead(302, { Location: '/game/' });
           return res.end();
