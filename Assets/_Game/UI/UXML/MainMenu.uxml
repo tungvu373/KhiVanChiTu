@@ -26,7 +26,9 @@
                         </ui:VisualElement>
                         <ui:Label text="KHÍ VẬN CHI TỬ" class="text-title" style="font-size: 32px; letter-spacing: 1px; margin-top: 6px; -unity-text-align: middle-center; white-space: normal;" />
                         <ui:Label text="Cổng Đăng Nhập Tiên Giới" class="font-ornament text-gold" style="font-size: 22px; margin-top: -1px; margin-bottom: 2px; -unity-text-align: middle-center; white-space: normal;" />
-                        <ui:Label name="auth-server-status" text="Lưu Trữ Đám Mây · Đồng Bộ 3 Ô Nhân Vật" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 10px; -unity-text-align: middle-center; white-space: normal;" />
+                        <ui:Label name="auth-server-status" text="Lưu Trữ Đám Mây · Đồng Bộ 3 Ô Nhân Vật" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 6px; -unity-text-align: middle-center; white-space: normal;" />
+                        <ui:Button name="btn-auth-retry-connect" text="Thử kết nối lại máy chủ" class="btn-compact" style="display: none; height: 32px; font-size: 11px; padding-left: 12px; padding-right: 12px; margin-bottom: 6px;" />
+                        <ui:Button name="btn-menu-gpu-guide" text="GPU trình duyệt đang tắt · Xem hướng dẫn bật 60 FPS" class="btn-compact" style="display: none; min-height: 34px; font-size: 11px; padding: 5px 10px; margin-bottom: 8px; white-space: normal; border-color: #D98632;" />
                     </ui:VisualElement>
 
                     <!-- AUTH & SESSION FORM COLUMN -->
@@ -100,6 +102,15 @@
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:ScrollView>
+
+            <!-- STARTUP SERVER-SYNC SPINNER OVERLAY (Blocks clicks for 2-3s while hydrating account & Cloud 3 slots, max 6s timeout) -->
+            <ui:VisualElement name="menu-startup-spinner-overlay" picking-mode="Position" class="startup-spinner-overlay" style="display: none;">
+                <ui:VisualElement class="startup-spinner-card">
+                    <ui:VisualElement name="menu-startup-spinner-ring" picking-mode="Ignore" class="startup-spinner-ring" />
+                    <ui:Label name="menu-startup-spinner-title" text="Đang Kết Nối Tiên Giới..." class="font-ui-semibold text-gold" style="font-size: 15px; margin-top: 12px; -unity-text-align: middle-center;" />
+                    <ui:Label name="menu-startup-spinner-sub" text="Đang kiểm tra phiên tài khoản &amp; nạp dữ liệu Đám Mây..." class="text-muted" style="font-size: 11.5px; margin-top: 4px; -unity-text-align: middle-center; white-space: normal;" />
+                </ui:VisualElement>
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

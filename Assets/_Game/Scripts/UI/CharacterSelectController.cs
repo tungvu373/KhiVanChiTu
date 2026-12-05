@@ -351,8 +351,8 @@ namespace KhiVanChiTu.Remake
                 reusedIconKey = "CharacterPortrait",
                 changeLinePrimary = "Luyện Khí Tầng 1 · Phi Kiếm Cấp 1 đã sẵn sàng",
                 changeLineSecondary = "Bước vào Đồng Cỏ Thanh Vân, hạ 5 yêu thú để rèn kiếm đầu tiên.",
-                primaryActionLabel = "Nhập đạo",
-                closeLabel = "Nhập đạo",
+                primaryActionLabel = "Nhập Đạo",
+                closeLabel = "",
                 destination = RemakeRevealDestination.HudCombat
             });
         }

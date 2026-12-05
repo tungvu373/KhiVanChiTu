@@ -15,7 +15,20 @@ namespace KhiVanChiTu.Remake
         public const int MaxPoolCapacity = 96;
         public const int DefaultMaxConcurrentAlive = 68;
         public const int LowPresetMaxConcurrentAlive = 48;
+        public const int SoftwareGpuMaxConcurrentAlive = 26;
         public const float MaxHordeAttacksPerSecond = 3.0f;
+
+        public static int ResolveEffectiveConcurrentCap(int requestedCap)
+        {
+            bool isSoftwareGpu = GraphicsSettingsService.Instance != null
+                ? GraphicsSettingsService.Instance.IsSoftwareGpuUltraLow
+                : GraphicsSettingsService.IsSoftwareWebGlRenderer();
+            if (isSoftwareGpu)
+                return Mathf.Clamp(Mathf.Min(requestedCap, SoftwareGpuMaxConcurrentAlive), 4, MaxPoolCapacity);
+            bool isLowPreset = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.preset == RemakeGraphicsPreset.Low;
+            int cap = isLowPreset ? Mathf.Min(requestedCap, LowPresetMaxConcurrentAlive) : requestedCap;
+            return Mathf.Clamp(cap, 4, MaxPoolCapacity);
+        }
 
         public struct HordePacingProfile
         {
@@ -642,10 +655,8 @@ namespace KhiVanChiTu.Remake
             _remainingToSpawn = infiniteTimedMode ? 9999 : totalToKill;
             _hordeSurgeActive = false;
 
-            bool isLowPreset = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.preset == RemakeGraphicsPreset.Low;
             int requestedCap = Mathf.Min(maxConcurrent, Mathf.Max(4, prof.maxConcurrent));
-            int cap = isLowPreset ? Mathf.Min(requestedCap, LowPresetMaxConcurrentAlive) : requestedCap;
-            _maxConcurrentAlive = Mathf.Clamp(cap, 4, MaxPoolCapacity);
+            _maxConcurrentAlive = ResolveEffectiveConcurrentCap(requestedCap);
             _initialConcurrentAlive = Mathf.Clamp(prof.initialConcurrent, 2, _maxConcurrentAlive);
             _onAllWaveUnitsCleared = onAllCleared;
             _streamTimer = Mathf.Max(0.16f, prof.streamIntervalSec);

@@ -299,5 +299,123 @@ namespace KhiVanChiTu.Remake.Tests
                 SaveService.FlushPendingSaveIfNeeded(force: true);
             }
         }
+
+        [Test]
+        public void P7_CharacterCreatedReveal_ShowsOnlySingleNhapDaoButton()
+        {
+            var host = new VisualElement();
+            var overlay = new RemakeRevealOverlay(host, null, null, null, null);
+
+            // Case 1: CharacterSelectController pattern (blank closeLabel + Nhập Đạo primary)
+            overlay.EnqueueReveal(new RemakeRevealRecord
+            {
+                category = RemakeRevealCategory.CharacterCreated,
+                isSuccess = true,
+                skipWaitPhase = true,
+                headerTitle = "Khai Đạo Thành Công",
+                itemTitle = "Kiếm Khách",
+                primaryActionLabel = "Nhập Đạo",
+                closeLabel = "",
+                destination = RemakeRevealDestination.HudCombat
+            });
+            var btns1 = host.Query<Button>().ToList();
+            Assert.AreEqual(1, btns1.Count, "CharacterCreated reveal must render exactly ONE Nhập Đạo button");
+            Assert.AreEqual("Nhập Đạo", btns1[0].text);
+
+            // Case 2: Defensive guard when closeLabel duplicates primaryActionLabel (case-insensitive)
+            var host2 = new VisualElement();
+            var overlay2 = new RemakeRevealOverlay(host2, null, null, null, null);
+            overlay2.EnqueueReveal(new RemakeRevealRecord
+            {
+                category = RemakeRevealCategory.CharacterCreated,
+                isSuccess = true,
+                skipWaitPhase = true,
+                headerTitle = "Khai Đạo Thành Công",
+                itemTitle = "Kiếm Khách 2",
+                primaryActionLabel = "Nhập Đạo",
+                closeLabel = "nhập đạo",
+                destination = RemakeRevealDestination.HudCombat
+            });
+            var btns2 = host2.Query<Button>().ToList();
+            Assert.AreEqual(1, btns2.Count, "Duplicate closeLabel matching primaryActionLabel must be suppressed");
+
+            // Case 3: Distinct labels still preserve both Close and Primary actions
+            var host3 = new VisualElement();
+            var overlay3 = new RemakeRevealOverlay(host3, null, null, null, null);
+            overlay3.EnqueueReveal(new RemakeRevealRecord
+            {
+                category = RemakeRevealCategory.EquipmentNew,
+                isSuccess = true,
+                skipWaitPhase = true,
+                headerTitle = "Thu Hoạch Trang Bị",
+                itemTitle = "Thanh Vân Kiếm",
+                primaryActionLabel = "Trang bị ngay",
+                closeLabel = "Đóng",
+                destination = RemakeRevealDestination.Equipment
+            });
+            var btns3 = host3.Query<Button>().ToList();
+            Assert.AreEqual(2, btns3.Count, "Distinct Close + Primary labels must keep both buttons");
+        }
+
+        [Test]
+        public void P7_SoftwareWebGlRenderer_AutoEnablesUltraLowAndHordeCap()
+        {
+            var gfxGo = new GameObject("TestSoftwareGpuGfx");
+            try
+            {
+                GraphicsSettingsService.SoftwareRendererOverrideForTest = true;
+                var gfx = gfxGo.AddComponent<GraphicsSettingsService>();
+                gfx.ApplyFromSave();
+
+                Assert.IsTrue(GraphicsSettingsService.IsSoftwareWebGlRenderer());
+                Assert.IsTrue(gfx.IsSoftwareGpuUltraLow, "Software WebGL renderer must auto-enable Ultra-Low mode");
+                Assert.AreEqual(0.60f, gfx.CurrentRenderScale, 0.001f);
+                Assert.AreEqual(0.25f, gfx.VfxEmitScale, 0.001f);
+                Assert.IsTrue(gfx.UseFakeBlobShadows);
+                Assert.AreEqual(RemakeHordeManager.SoftwareGpuMaxConcurrentAlive,
+                    RemakeHordeManager.ResolveEffectiveConcurrentCap(RemakeHordeManager.DefaultMaxConcurrentAlive),
+                    "Software GPU mode must cap concurrent drawn monsters to 26 while preserving kill pacing");
+
+                // Manual preset override lets players opt out, and EnableSoftwareGpuUltraLowAuto restores it
+                gfx.ApplyPreset(RemakeGraphicsPreset.Medium);
+                Assert.IsFalse(gfx.IsSoftwareGpuUltraLow);
+                gfx.EnableSoftwareGpuUltraLowAuto();
+                Assert.IsTrue(gfx.IsSoftwareGpuUltraLow);
+
+                // Dismiss notice flag works cleanly
+                GraphicsSettingsService.DismissGpuNoticeForSession();
+                Assert.IsTrue(GraphicsSettingsService.GpuNoticeDismissedThisSession);
+            }
+            finally
+            {
+                GraphicsSettingsService.SoftwareRendererOverrideForTest = null;
+                UnityEngine.Object.DestroyImmediate(gfxGo);
+            }
+        }
+
+        [Test]
+        public void P7_OnlineStartupSync_BlocksInitialStateAndUnlocksCleanly()
+        {
+            var go = new GameObject("TestOnlineStartupSync");
+            try
+            {
+                var svc = go.AddComponent<RemakeOnlineService>();
+                svc.RetryInitialStartupSync();
+                Assert.IsTrue(svc.IsInitialStartupSyncPending, "Startup sync flag must be TRUE while connecting to block premature MainMenu clicks");
+                Assert.IsFalse(string.IsNullOrWhiteSpace(svc.InitialSyncStageText));
+
+                svc.CompleteInitialStartupSyncForTest(offline: true);
+                Assert.IsFalse(svc.IsInitialStartupSyncPending, "Startup sync must unlock cleanly on timeout/offline fallback");
+                Assert.IsTrue(svc.InitialStartupTimedOutOrOffline);
+
+                svc.CompleteInitialStartupSyncForTest(offline: false);
+                Assert.IsFalse(svc.IsInitialStartupSyncPending);
+                Assert.IsFalse(svc.InitialStartupTimedOutOrOffline);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

@@ -120,6 +120,11 @@
                     <ui:Label name="hud-offline-label" text="Ngoại tuyến · Đang lưu trên máy" class="font-ui-semibold" style="font-size: 10.5px; color: #FFD99A; margin: 0 8px 0 0; padding: 0;" />
                     <ui:Button name="btn-hud-retry-connect" text="Kết Nối Lại" class="btn-compact" style="padding: 2px 8px; font-size: 10px;" />
                 </ui:VisualElement>
+                <ui:VisualElement name="hud-gpu-banner" class="hud-offline-banner" style="display: none; margin-top: 3px; border-color: #DFA83E;">
+                    <ui:Label text="Chế độ Siêu Nhẹ (Tắt GPU)" class="font-ui-semibold" style="font-size: 10.5px; color: #FFE3A8; margin: 0 6px 0 0; padding: 0;" />
+                    <ui:Button name="btn-hud-gpu-guide" text="Bật GPU (60 FPS)" class="btn-compact" style="padding: 2px 8px; font-size: 10px; margin-right: 4px;" />
+                    <ui:Button name="btn-hud-gpu-dismiss" text="×" class="btn-compact" style="padding: 1px 6px; font-size: 11px; min-width: 22px;" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 

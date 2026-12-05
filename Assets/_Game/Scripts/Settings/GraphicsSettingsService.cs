@@ -8,12 +8,17 @@ namespace KhiVanChiTu.Remake
     public sealed class GraphicsSettingsService : MonoBehaviour
     {
         public static GraphicsSettingsService Instance { get; private set; }
+        public static bool? SoftwareRendererOverrideForTest;
+        public static bool GpuNoticeDismissedThisSession { get; private set; }
 
         public event Action OnGraphicsChanged;
 
         private const string PrefLightUiThemeKey = "KVCT_UI_THEME_LIGHT";
         private static readonly float[] RenderScaleValues = { 0.70f, 0.85f, 1.00f };
         private float _lastPresetApplyTime = -10f;
+        private bool _userOverrodeSoftwareUltraLow;
+
+        public bool IsSoftwareGpuUltraLow { get; private set; }
 
         // Snapshot URP defaults so Editor assets are restored cleanly on Play Mode stop
         private UniversalRenderPipelineAsset _capturedUrp;
@@ -28,6 +33,15 @@ namespace KhiVanChiTu.Remake
         private static void ResetStaticState()
         {
             Instance = null;
+            SoftwareRendererOverrideForTest = null;
+            GpuNoticeDismissedThisSession = false;
+        }
+
+        public static void DismissGpuNoticeForSession()
+        {
+            if (GpuNoticeDismissedThisSession) return;
+            GpuNoticeDismissedThisSession = true;
+            Instance?.OnGraphicsChanged?.Invoke();
         }
 
         private void Awake()
@@ -66,20 +80,20 @@ namespace KhiVanChiTu.Remake
         }
 
         public RemakeGraphicsSettingsData Settings => SaveService.Current.graphics;
-        public bool UseFakeBlobShadows => Settings.shadowMode == RemakeShadowMode.Off;
+        public bool UseFakeBlobShadows => IsSoftwareGpuUltraLow || Settings.shadowMode == RemakeShadowMode.Off;
         public bool ReduceFlash => Settings.reduceFlash;
         public bool IsLightUiTheme => Settings.lightUiTheme;
         public static bool CurrentLightUiTheme
         {
             get
             {
-                if (Instance != null && SaveService.Current != null && SaveService.Current.graphics != null)
+                if (SaveService.Current != null && SaveService.Current.graphics != null)
                     return SaveService.Current.graphics.lightUiTheme;
                 return PlayerPrefs.GetInt(PrefLightUiThemeKey, 0) == 1;
             }
         }
-        public float VfxEmitScale => Settings.vfxDensity == RemakeVfxDensity.Minimal ? 0.40f : 1.00f;
-        public float CurrentRenderScale => RenderScaleValues[Mathf.Clamp(Settings.renderScaleIndex, 0, 2)];
+        public float VfxEmitScale => IsSoftwareGpuUltraLow ? 0.25f : (Settings.vfxDensity == RemakeVfxDensity.Minimal ? 0.40f : 1.00f);
+        public float CurrentRenderScale => IsSoftwareGpuUltraLow ? 0.60f : RenderScaleValues[Mathf.Clamp(Settings.renderScaleIndex, 0, 2)];
 
         public void SetLightUiTheme(bool enabled)
         {
@@ -100,13 +114,15 @@ namespace KhiVanChiTu.Remake
             var targetShadow = preset == RemakeGraphicsPreset.Low ? RemakeShadowMode.Off : (preset == RemakeGraphicsPreset.Medium ? RemakeShadowMode.Low : RemakeShadowMode.High);
             var targetVfx = preset == RemakeGraphicsPreset.Low ? RemakeVfxDensity.Minimal : RemakeVfxDensity.Full;
             int targetFps = preset == RemakeGraphicsPreset.Low ? 30 : 60;
+            bool nextOverride = IsSoftwareWebGlRenderer() && preset != RemakeGraphicsPreset.Low;
             if (g.preset == preset && g.renderScaleIndex == targetScale && g.shadowMode == targetShadow &&
-                g.vfxDensity == targetVfx && g.targetFps == targetFps)
+                g.vfxDensity == targetVfx && g.targetFps == targetFps && _userOverrodeSoftwareUltraLow == nextOverride)
                 return;
             if (Application.isPlaying && Time.unscaledTime - _lastPresetApplyTime < 0.08f)
                 return;
             _lastPresetApplyTime = Time.unscaledTime;
 
+            _userOverrodeSoftwareUltraLow = nextOverride;
             g.preset = preset;
             g.renderScaleIndex = targetScale;
             g.shadowMode = targetShadow;
@@ -119,7 +135,9 @@ namespace KhiVanChiTu.Remake
         public void SetRenderScaleIndex(int idx)
         {
             int clamped = Mathf.Clamp(idx, 0, 2);
-            if (Settings.renderScaleIndex == clamped) return;
+            bool nextOverride = IsSoftwareWebGlRenderer() ? true : _userOverrodeSoftwareUltraLow;
+            if (Settings.renderScaleIndex == clamped && _userOverrodeSoftwareUltraLow == nextOverride) return;
+            _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.renderScaleIndex = clamped;
             SaveService.RequestDeferredSave();
             ApplyFromSave();
@@ -127,7 +145,9 @@ namespace KhiVanChiTu.Remake
 
         public void SetShadowMode(RemakeShadowMode mode)
         {
-            if (Settings.shadowMode == mode) return;
+            bool nextOverride = IsSoftwareWebGlRenderer() ? (mode != RemakeShadowMode.Off) : _userOverrodeSoftwareUltraLow;
+            if (Settings.shadowMode == mode && _userOverrodeSoftwareUltraLow == nextOverride) return;
+            _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.shadowMode = mode;
             SaveService.RequestDeferredSave();
             ApplyFromSave();
@@ -135,9 +155,17 @@ namespace KhiVanChiTu.Remake
 
         public void SetVfxDensity(RemakeVfxDensity density)
         {
-            if (Settings.vfxDensity == density) return;
+            bool nextOverride = IsSoftwareWebGlRenderer() ? (density != RemakeVfxDensity.Minimal) : _userOverrodeSoftwareUltraLow;
+            if (Settings.vfxDensity == density && _userOverrodeSoftwareUltraLow == nextOverride) return;
+            _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.vfxDensity = density;
             SaveService.RequestDeferredSave();
+            ApplyFromSave();
+        }
+
+        public void EnableSoftwareGpuUltraLowAuto()
+        {
+            _userOverrodeSoftwareUltraLow = false;
             ApplyFromSave();
         }
 
@@ -271,16 +299,20 @@ namespace KhiVanChiTu.Remake
 
         public static bool IsSoftwareWebGlRenderer()
         {
+            if (SoftwareRendererOverrideForTest.HasValue)
+                return SoftwareRendererOverrideForTest.Value;
             string dev = SystemInfo.graphicsDeviceName ?? "";
             return dev.IndexOf("SwiftShader", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    dev.IndexOf("Basic Render", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    dev.IndexOf("llvmpipe", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   dev.IndexOf("Mesa OffScreen", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    dev.IndexOf("Software", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public void ApplyFromSave()
         {
             var g = Settings;
+            IsSoftwareGpuUltraLow = IsSoftwareWebGlRenderer() && !_userOverrodeSoftwareUltraLow;
             QualitySettings.vSyncCount = 0;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -298,11 +330,12 @@ namespace KhiVanChiTu.Remake
             Application.targetFrameRate = g.afkDimMode ? 15 : (g.targetFps <= 35 ? 30 : 60);
 #endif
 
+            RemakeShadowMode effectiveShadow = IsSoftwareGpuUltraLow ? RemakeShadowMode.Off : g.shadowMode;
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null)
             {
                 urp.renderScale = CurrentRenderScale;
-                switch (g.shadowMode)
+                switch (effectiveShadow)
                 {
                     case RemakeShadowMode.Off:
                         urp.shadowDistance = 0f;
@@ -323,18 +356,21 @@ namespace KhiVanChiTu.Remake
                 // Avoid expensive WebGL 2 multisample renderbuffer resolve blits on ANGLE D3D11 desktop browsers
                 // and disable 64-bit RGBA16F HDR color targets on mobile/non-High WebGL to cut iOS Safari GPU VRAM in half!
                 urp.msaaSampleCount = 1;
-                urp.supportsHDR = !PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.High;
+                urp.supportsHDR = !IsSoftwareGpuUltraLow && !PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.High;
 #else
-                urp.msaaSampleCount = (g.preset == RemakeGraphicsPreset.High && !PlatformWebBridge.IsTouchPlatform()) ? 2 : 1;
+                urp.msaaSampleCount = (!IsSoftwareGpuUltraLow && g.preset == RemakeGraphicsPreset.High && !PlatformWebBridge.IsTouchPlatform()) ? 2 : 1;
+                if (IsSoftwareGpuUltraLow) urp.supportsHDR = false;
 #endif
             }
 
-            // Enable lightweight URP Bloom on High & Medium (when not in AFK dim or ReduceFlash)
+            // Enable lightweight URP Bloom on High & Medium (when not in Software GPU Ultra-Low, AFK dim, or ReduceFlash)
 #if UNITY_WEBGL && !UNITY_EDITOR
-            bool enablePostFx = (g.preset == RemakeGraphicsPreset.High || (!PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.Medium))
+            bool enablePostFx = !IsSoftwareGpuUltraLow &&
+                                (g.preset == RemakeGraphicsPreset.High || (!PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.Medium))
                                 && !g.afkDimMode && !g.reduceFlash;
 #else
-            bool enablePostFx = (g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium)
+            bool enablePostFx = !IsSoftwareGpuUltraLow &&
+                                (g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium)
                                 && !g.afkDimMode && !g.reduceFlash;
 #endif
             var cams = FindObjectsByType<UniversalAdditionalCameraData>(FindObjectsInactive.Exclude);
@@ -349,7 +385,7 @@ namespace KhiVanChiTu.Remake
                 Light l = lights[i];
                 if (l != null && l.type == LightType.Directional)
                 {
-                    l.shadows = g.shadowMode == RemakeShadowMode.Off ? LightShadows.None : LightShadows.Soft;
+                    l.shadows = effectiveShadow == RemakeShadowMode.Off ? LightShadows.None : LightShadows.Soft;
                 }
             }
 

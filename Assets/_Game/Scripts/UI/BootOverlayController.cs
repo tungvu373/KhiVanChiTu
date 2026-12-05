@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace KhiVanChiTu.Remake
@@ -58,8 +59,13 @@ namespace KhiVanChiTu.Remake
         }
 
         private VisualElement _loadingOverlay;
+        private VisualElement _loadingSpinnerRing;
         private VisualElement _loadingProgressFill;
         private Label _loadingStatusLabel;
+        private Label _loadingTipLabel;
+        private float _loadingSpinnerAngle;
+        private float _loadingTipTimer;
+        private int _loadingTipIndex;
         private VisualElement _afkDimVeil;
         private VisualElement _toastStack;
         private VisualElement _combatTickerStack;
@@ -70,6 +76,25 @@ namespace KhiVanChiTu.Remake
         private Label _desktopInputTitle;
         private TextField _desktopInputField;
         private Action<string> _desktopInputCallback;
+
+        private VisualElement _gpuGuideModal;
+        private Label _gpuGuideStatusBadge;
+        private Label _gpuGuideCopyFeedback;
+        private Button _gpuGuideDismissBtn;
+
+        private static readonly string[] XianxiaLoadingTips =
+        {
+            "Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có hệ thống Bảo Hiểm (Pity) — càng rèn càng dễ lên Thần Kiếm.",
+            "Mẹo Tu Tiên: Luyện Đan Đột Phá trước khi trùng kích đại cảnh giới để tăng mạnh tỉ lệ thành công.",
+            "Mẹo Tu Tiên: Khi bật Chế Độ Tĩnh Tọa AFK, game giảm xuống 15 FPS tiết kiệm pin mà vẫn cày Tu Vi 24/7.",
+            "Mẹo Tu Tiên: Phím Space để lướt Khinh Công né chiêu đỏ của Thủ Lĩnh ải X-10.",
+            "Mẹo Tu Tiên: Mở Cài Đặt để đổi Giao Diện Tối / Sáng ngay lập tức mà không cần tải lại.",
+            "Mẹo Tu Tiên: 6 Đại Trận Pháp cộng dồn chỉ số cực mạnh cho cả tấn công lẫn sinh tồn.",
+            "Mẹo Tu Tiên: Tiến trình 3 ô nhân vật được lưu 5 lớp (Cloud + Dự phòng cục bộ), đăng nhập máy khác vẫn chơi tiếp.",
+            "Mẹo Tu Tiên: Nếu chơi trên laptop bị 15–30 FPS, hãy bật Tăng tốc đồ họa (GPU) trong cài đặt trình duyệt."
+        };
+
+        public bool IsGpuGuideOpen => _gpuGuideModal != null && _gpuGuideModal.style.display == DisplayStyle.Flex;
 
         private bool _suppressAmbientToasts;
         private bool _isMiniModeActive;
@@ -229,6 +254,27 @@ namespace KhiVanChiTu.Remake
             float dt = Time.unscaledDeltaTime;
             TickSlots(_bannerSlots, dt, 1.06f);
             TickSlots(_tickerSlots, dt, 1.04f);
+
+            if (IsGpuGuideOpen && (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) &&
+                Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                HideGpuAccelerationGuide();
+            }
+
+            if (_loadingOverlay != null && _loadingOverlay.style.display == DisplayStyle.Flex)
+            {
+                _loadingSpinnerAngle = (_loadingSpinnerAngle + dt * 280f) % 360f;
+                if (_loadingSpinnerRing != null)
+                    _loadingSpinnerRing.style.rotate = new Rotate(new Angle(_loadingSpinnerAngle, AngleUnit.Degree));
+                _loadingTipTimer += dt;
+                if (_loadingTipTimer >= 4.0f)
+                {
+                    _loadingTipTimer = 0f;
+                    _loadingTipIndex = (_loadingTipIndex + 1) % XianxiaLoadingTips.Length;
+                    if (_loadingTipLabel != null)
+                        _loadingTipLabel.text = XianxiaLoadingTips[_loadingTipIndex];
+                }
+            }
         }
 
         private static void TickSlots(List<BannerSlot> slots, float dt, float entryScale)
@@ -684,8 +730,10 @@ namespace KhiVanChiTu.Remake
             var root = uiDocument.rootVisualElement;
 
             _loadingOverlay = root.Q("loading-overlay");
+            _loadingSpinnerRing = root.Q("loading-spinner-ring");
             _loadingProgressFill = root.Q("loading-progress-fill");
             _loadingStatusLabel = root.Q<Label>("loading-status-label");
+            _loadingTipLabel = root.Q<Label>("loading-tip-label");
             _afkDimVeil = root.Q("afk-dim-veil");
             _toastStack = root.Q("toast-stack");
             _combatTickerStack = root.Q("combat-ticker-stack");
@@ -799,17 +847,295 @@ namespace KhiVanChiTu.Remake
         private void HandleLoadingChanged(bool visible, float progress, string status)
         {
             if (_loadingOverlay == null) return;
+            bool wasVisible = _loadingOverlay.style.display == DisplayStyle.Flex;
             _loadingOverlay.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (visible && !wasVisible)
+            {
+                _loadingTipTimer = 0f;
+                _loadingTipIndex = UnityEngine.Random.Range(0, XianxiaLoadingTips.Length);
+                if (_loadingTipLabel != null)
+                    _loadingTipLabel.text = XianxiaLoadingTips[_loadingTipIndex];
+            }
             if (_loadingProgressFill != null)
                 _loadingProgressFill.style.width = Length.Percent(Mathf.Clamp01(progress) * 100f);
             if (_loadingStatusLabel != null && !string.IsNullOrEmpty(status))
                 _loadingStatusLabel.text = status;
         }
 
+        public void ShowGpuAccelerationGuide()
+        {
+            if (uiDocument == null || uiDocument.rootVisualElement == null)
+                BindVisuals();
+            if (uiDocument == null || uiDocument.rootVisualElement == null) return;
+
+            EnsureGpuGuideModalBuilt();
+            RefreshGpuGuideStatus();
+            if (_gpuGuideCopyFeedback != null)
+                _gpuGuideCopyFeedback.style.display = DisplayStyle.None;
+            _gpuGuideModal.style.display = DisplayStyle.Flex;
+            _gpuGuideModal.BringToFront();
+        }
+
+        public void HideGpuAccelerationGuide()
+        {
+            if (_gpuGuideModal != null)
+                _gpuGuideModal.style.display = DisplayStyle.None;
+        }
+
+        private void EnsureGpuGuideModalBuilt()
+        {
+            if (_gpuGuideModal != null) return;
+            var root = uiDocument.rootVisualElement;
+
+            _gpuGuideModal = new VisualElement { name = "gpu-guide-modal" };
+            _gpuGuideModal.AddToClassList("drawer-backdrop");
+            _gpuGuideModal.style.display = DisplayStyle.None;
+            _gpuGuideModal.style.paddingTop = 18;
+            _gpuGuideModal.style.paddingBottom = 18;
+            _gpuGuideModal.style.paddingLeft = 14;
+            _gpuGuideModal.style.paddingRight = 14;
+            _gpuGuideModal.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == _gpuGuideModal)
+                    HideGpuAccelerationGuide();
+            });
+
+            var card = new VisualElement { name = "gpu-guide-card" };
+            card.AddToClassList("panel-light");
+            card.style.width = new Length(650, LengthUnit.Pixel);
+            card.style.maxWidth = Length.Percent(96);
+            card.style.maxHeight = Length.Percent(92);
+            card.style.paddingTop = 14;
+            card.style.paddingBottom = 14;
+            card.style.paddingLeft = 18;
+            card.style.paddingRight = 18;
+
+            // Header row
+            var header = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 8 } };
+            var titleCol = new VisualElement { style = { flexShrink = 1, flexGrow = 1, marginRight = 8 } };
+            var titleLbl = new Label("Tăng Tốc Đồ Họa Trình Duyệt (60 FPS)");
+            titleLbl.AddToClassList("text-section");
+            titleLbl.style.fontSize = 18f;
+            titleLbl.style.whiteSpace = WhiteSpace.Normal;
+            var subLbl = new Label("Hướng dẫn bật Hardware Acceleration để hết giật 15–30 FPS trên Laptop");
+            subLbl.AddToClassList("text-muted");
+            subLbl.style.fontSize = 11.5f;
+            subLbl.style.whiteSpace = WhiteSpace.Normal;
+            subLbl.style.marginTop = 2;
+            titleCol.Add(titleLbl);
+            titleCol.Add(subLbl);
+
+            var closeX = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-x",
+                text = "×"
+            };
+            closeX.AddToClassList("btn-compact");
+            closeX.style.minWidth = 34;
+            closeX.style.minHeight = 34;
+            closeX.style.fontSize = 18;
+            header.Add(titleCol);
+            header.Add(closeX);
+            card.Add(header);
+
+            // Live GPU status badge
+            _gpuGuideStatusBadge = new Label("") { name = "gpu-guide-status-badge" };
+            _gpuGuideStatusBadge.AddToClassList("gpu-guide-step-card");
+            _gpuGuideStatusBadge.style.fontSize = 12f;
+            _gpuGuideStatusBadge.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _gpuGuideStatusBadge.style.whiteSpace = WhiteSpace.Normal;
+            _gpuGuideStatusBadge.style.marginBottom = 8;
+            card.Add(_gpuGuideStatusBadge);
+
+            // Scrollable steps body (safe on 390x844 portrait mobile & 1600x900 PC!)
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexShrink = 1;
+            scroll.style.flexGrow = 1;
+
+            // Why it lags explanation
+            var explainCard = new VisualElement();
+            explainCard.AddToClassList("gpu-guide-step-card");
+            var expTitle = new Label("Vì sao bị tụt còn 15–30 FPS khi tắt GPU trình duyệt?");
+            expTitle.AddToClassList("text-gold");
+            expTitle.style.fontSize = 12.5f;
+            expTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
+            expTitle.style.whiteSpace = WhiteSpace.Normal;
+            var expBody = new Label("Khi tắt Tăng tốc đồ họa (Hardware Acceleration), trình duyệt buộc CPU phải vẽ toàn bộ cảnh 3D bằng phần mềm (SwiftShader) thay vì card màn hình.\nGame đã tự kích hoạt Chế Độ Siêu Nhẹ (hạ độ phân giải 60%, tắt bóng, giới hạn 26 quái vẽ cùng lúc nhưng vẫn giữ nguyên tốc độ cày). Chỉ cần 15 giây bật lại GPU theo 3 bước sau để đạt 60 FPS mượt & sắc nét!");
+            expBody.AddToClassList("text-muted");
+            expBody.style.fontSize = 11.5f;
+            expBody.style.whiteSpace = WhiteSpace.Normal;
+            expBody.style.marginTop = 4;
+            explainCard.Add(expTitle);
+            explainCard.Add(expBody);
+            scroll.Add(explainCard);
+
+            // Step 1 with 1-click Copy buttons
+            var step1 = new VisualElement();
+            step1.AddToClassList("gpu-guide-step-card");
+            var s1Title = new Label("Bước 1 — Mở Cài đặt Hệ thống của trình duyệt");
+            s1Title.AddToClassList("text-section");
+            s1Title.style.fontSize = 13f;
+            s1Title.style.whiteSpace = WhiteSpace.Normal;
+            var s1Body = new Label("Bấm nút bên dưới để sao chép nhanh địa chỉ, sau đó dán (Ctrl+V) vào thanh địa chỉ trình duyệt rồi nhấn Enter:");
+            s1Body.AddToClassList("text-muted");
+            s1Body.style.fontSize = 11.5f;
+            s1Body.style.whiteSpace = WhiteSpace.Normal;
+            s1Body.style.marginTop = 3;
+            step1.Add(s1Title);
+            step1.Add(s1Body);
+
+            var copyRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+            copyRow.Add(BuildGpuCopyBtn("Chrome", "chrome://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Edge", "edge://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Cốc Cốc", "coccoc://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Firefox", "about:preferences"));
+            step1.Add(copyRow);
+
+            _gpuGuideCopyFeedback = new Label("") { name = "gpu-guide-copy-feedback" };
+            _gpuGuideCopyFeedback.AddToClassList("text-jade");
+            _gpuGuideCopyFeedback.style.fontSize = 11.5f;
+            _gpuGuideCopyFeedback.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _gpuGuideCopyFeedback.style.whiteSpace = WhiteSpace.Normal;
+            _gpuGuideCopyFeedback.style.marginTop = 5;
+            _gpuGuideCopyFeedback.style.display = DisplayStyle.None;
+            step1.Add(_gpuGuideCopyFeedback);
+            scroll.Add(step1);
+
+            // Step 2
+            var step2 = new VisualElement();
+            step2.AddToClassList("gpu-guide-step-card");
+            var s2Title = new Label("Bước 2 — Bật công tắc Tăng tốc đồ họa");
+            s2Title.AddToClassList("text-section");
+            s2Title.style.fontSize = 13f;
+            s2Title.style.whiteSpace = WhiteSpace.Normal;
+            var s2Body = new Label("• Chrome / Edge / Cốc Cốc: Gạt BẬT mục \"Sử dụng tính năng tăng tốc đồ họa khi khả dụng\" (Use graphics acceleration when available).\n• Firefox: Vào Cài đặt → Hiệu năng → tick \"Dùng thiết lập hiệu năng khuyên dùng\" hoặc bật \"Tăng tốc phần cứng\".");
+            s2Body.AddToClassList("text-muted");
+            s2Body.style.fontSize = 11.5f;
+            s2Body.style.whiteSpace = WhiteSpace.Normal;
+            s2Body.style.marginTop = 3;
+            step2.Add(s2Title);
+            step2.Add(s2Body);
+            scroll.Add(step2);
+
+            // Step 3
+            var step3 = new VisualElement();
+            step3.AddToClassList("gpu-guide-step-card");
+            var s3Title = new Label("Bước 3 — Chạy lại trình duyệt (Relaunch)");
+            s3Title.AddToClassList("text-section");
+            s3Title.style.fontSize = 13f;
+            s3Title.style.whiteSpace = WhiteSpace.Normal;
+            var s3Body = new Label("Bấm nút \"Chạy lại\" (Relaunch) ngay cạnh công tắc rồi mở lại khivanchitu.dpdns.org/game/ — game sẽ tự nhận card đồ họa và chạy mượt 60 FPS!");
+            s3Body.AddToClassList("text-muted");
+            s3Body.style.fontSize = 11.5f;
+            s3Body.style.whiteSpace = WhiteSpace.Normal;
+            s3Body.style.marginTop = 3;
+            step3.Add(s3Title);
+            step3.Add(s3Body);
+            scroll.Add(step3);
+
+            card.Add(scroll);
+
+            // Footer buttons
+            var footer = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd, marginTop = 10 } };
+            _gpuGuideDismissBtn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GraphicsSettingsService.DismissGpuNoticeForSession();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-dismiss",
+                text = "Không nhắc lại phiên này"
+            };
+            _gpuGuideDismissBtn.AddToClassList("btn-secondary");
+            _gpuGuideDismissBtn.style.marginRight = 8;
+            _gpuGuideDismissBtn.style.fontSize = 11.5f;
+            _gpuGuideDismissBtn.style.minHeight = 36;
+
+            var okBtn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-close",
+                text = "Đã Hiểu"
+            };
+            okBtn.AddToClassList("btn-primary");
+            okBtn.style.minWidth = 108;
+            okBtn.style.minHeight = 36;
+            okBtn.style.fontSize = 12f;
+
+            footer.Add(_gpuGuideDismissBtn);
+            footer.Add(okBtn);
+            card.Add(footer);
+
+            _gpuGuideModal.Add(card);
+            root.Add(_gpuGuideModal);
+        }
+
+        private Button BuildGpuCopyBtn(string browserName, string settingsUrl)
+        {
+            var btn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GUIUtility.systemCopyBuffer = settingsUrl;
+                if (_gpuGuideCopyFeedback != null)
+                {
+                    _gpuGuideCopyFeedback.text = $"Đã chép {settingsUrl} — Hãy mở tab mới, bấm Ctrl+V và nhấn Enter!";
+                    _gpuGuideCopyFeedback.style.display = DisplayStyle.Flex;
+                }
+                ShowNotification(RemakeNotifyCategory.QuestDiary, $"Đã chép {settingsUrl}", RemakeNotifyZone.GrandTop, false);
+            })
+            {
+                name = $"btn-copy-gpu-{browserName.ToLowerInvariant().Replace(" ", "-")}",
+                text = $"Chép {browserName}"
+            };
+            btn.AddToClassList("btn-compact");
+            btn.style.marginRight = 6;
+            btn.style.marginBottom = 5;
+            btn.style.minHeight = 32;
+            btn.style.fontSize = 11.5f;
+            return btn;
+        }
+
+        private void RefreshGpuGuideStatus()
+        {
+            if (_gpuGuideStatusBadge == null) return;
+            bool isSoft = GraphicsSettingsService.IsSoftwareWebGlRenderer();
+            string gpuName = string.IsNullOrEmpty(SystemInfo.graphicsDeviceName) ? "Không xác định" : SystemInfo.graphicsDeviceName;
+            if (gpuName.Length > 52) gpuName = gpuName.Substring(0, 52) + "...";
+
+            if (isSoft)
+            {
+                bool ultraActive = GraphicsSettingsService.Instance == null || GraphicsSettingsService.Instance.IsSoftwareGpuUltraLow;
+                _gpuGuideStatusBadge.text = ultraActive
+                    ? $"Trạng thái: TẮT GIA TỐC GPU ({gpuName}) · Đang bật Chế Độ Siêu Nhẹ tự động"
+                    : $"Trạng thái: TẮT GIA TỐC GPU ({gpuName}) · Bạn đang tự chỉnh cấu hình thủ công";
+                _gpuGuideStatusBadge.style.color = GraphicsSettingsService.CurrentLightUiTheme
+                    ? new Color(0.68f, 0.24f, 0.12f)
+                    : new Color(1.0f, 0.78f, 0.45f);
+            }
+            else
+            {
+                _gpuGuideStatusBadge.text = $"Trạng thái: GPU Phần Cứng Đang Bật ({gpuName}) — Đạt hiệu năng tối ưu!";
+                _gpuGuideStatusBadge.style.color = GraphicsSettingsService.CurrentLightUiTheme
+                    ? new Color(0.08f, 0.48f, 0.34f)
+                    : new Color(0.45f, 0.92f, 0.72f);
+            }
+            if (_gpuGuideDismissBtn != null)
+                _gpuGuideDismissBtn.style.display = isSoft ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
         private void RefreshAfkVeil()
         {
             if (uiDocument != null && uiDocument.rootVisualElement != null)
                 uiDocument.rootVisualElement.EnableInClassList("theme-light", GraphicsSettingsService.CurrentLightUiTheme);
+            RefreshGpuGuideStatus();
             if (_afkDimVeil == null || GraphicsSettingsService.Instance == null) return;
             bool show = GraphicsSettingsService.Instance.Settings.afkDimMode &&
                         SceneFlowController.Instance != null &&

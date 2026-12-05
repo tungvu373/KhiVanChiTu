@@ -3995,20 +3995,68 @@ namespace KhiVanChiTu.Remake
 
             if (GraphicsSettingsService.IsSoftwareWebGlRenderer())
             {
+                bool ultraActive = svc == null || svc.IsSoftwareGpuUltraLow;
                 var warnBox = new VisualElement
                 {
                     style =
                     {
-                        marginTop = 6, paddingTop = 7, paddingBottom = 7, paddingLeft = 9, paddingRight = 9,
-                        backgroundColor = new Color(0.26f, 0.10f, 0.09f, 0.96f)
+                        marginTop = 6, paddingTop = 8, paddingBottom = 8, paddingLeft = 10, paddingRight = 10,
+                        backgroundColor = new Color(0.26f, 0.12f, 0.08f, 0.96f)
                     }
                 };
-                SetBorderAndRadius(warnBox, new Color(0.86f, 0.34f, 0.24f), 1.5f, 6f);
-                warnBox.Add(new Label("Gợi ý mượt hơn: Thiết bị đang chạy đồ họa tiết kiệm — hãy chọn mức 'Thấp' hoặc bật Tăng tốc phần cứng trong trình duyệt.")
+                SetBorderAndRadius(warnBox, new Color(0.88f, 0.56f, 0.22f), 1.5f, 6f);
+                warnBox.Add(new Label(ultraActive
+                    ? "Đang bật Tự Động Siêu Nhẹ (Trình duyệt tắt GPU): Đã hạ độ phân giải 60%, tắt bóng & giới hạn 26 quái vẽ cùng lúc (giữ nguyên tốc độ cày)."
+                    : "Phát hiện trình duyệt đang tắt Tăng tốc GPU (dễ giật 15–30 FPS). Bật lại GPU trình duyệt hoặc dùng Chế Độ Siêu Nhẹ để mượt hơn.")
                 {
-                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(1.0f, 0.80f, 0.72f), whiteSpace = WhiteSpace.Normal }
+                    style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(1.0f, 0.86f, 0.72f), whiteSpace = WhiteSpace.Normal }
                 });
+                var gpuBtnRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+                var btnGuide = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    BootOverlayController.Instance?.ShowGpuAccelerationGuide();
+                })
+                {
+                    name = "btn-settings-gpu-guide",
+                    text = "Hướng Dẫn Bật GPU (60 FPS)",
+                    style = { flexGrow = 1, marginRight = 6, marginBottom = 2, minHeight = 32, fontSize = 11.5f }
+                };
+                btnGuide.AddToClassList("btn-primary");
+                gpuBtnRow.Add(btnGuide);
+                if (!ultraActive && svc != null)
+                {
+                    var btnReUltra = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        svc.EnableSoftwareGpuUltraLowAuto();
+                        ScheduleRebuild(body, () => BuildSettings(body));
+                    })
+                    {
+                        name = "btn-settings-enable-ultralow",
+                        text = "Bật Lại Siêu Nhẹ",
+                        style = { minHeight = 32, fontSize = 11.5f, marginBottom = 2 }
+                    };
+                    btnReUltra.AddToClassList("btn-secondary");
+                    gpuBtnRow.Add(btnReUltra);
+                }
+                warnBox.Add(gpuBtnRow);
                 cardGfx.Add(warnBox);
+            }
+            else
+            {
+                var btnGpuGuideAlways = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    BootOverlayController.Instance?.ShowGpuAccelerationGuide();
+                })
+                {
+                    name = "btn-settings-gpu-guide",
+                    text = "Hướng Dẫn Tăng Tốc GPU Trình Duyệt (60 FPS)",
+                    style = { marginTop = 6, minHeight = 34, fontSize = 11.5f }
+                };
+                btnGpuGuideAlways.AddToClassList("btn-compact");
+                cardGfx.Add(btnGpuGuideAlways);
             }
             body.Add(cardGfx);
 

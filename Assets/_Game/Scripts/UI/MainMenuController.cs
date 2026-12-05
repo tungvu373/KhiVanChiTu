@@ -15,6 +15,13 @@ namespace KhiVanChiTu.Remake
         private Button _btnGfxMed;
         private Button _btnGfxHigh;
         private Button _btnTheme;
+        private Button _btnRetryConnect;
+        private Button _btnMenuGpuGuide;
+        private VisualElement _startupSpinnerOverlay;
+        private VisualElement _startupSpinnerRing;
+        private Label _startupSpinnerTitle;
+        private Label _startupSpinnerSub;
+        private float _startupSpinnerAngle;
 
         private VisualElement _portraitSlot;
         private VisualElement _avatarFrameSlot;
@@ -82,6 +89,22 @@ namespace KhiVanChiTu.Remake
         private void Update()
         {
             float now = Time.unscaledTime;
+            var onlineSvc = RemakeOnlineService.Instance;
+            if (_startupSpinnerOverlay != null)
+            {
+                bool pending = onlineSvc != null && onlineSvc.IsInitialStartupSyncPending;
+                DisplayStyle targetDisp = pending ? DisplayStyle.Flex : DisplayStyle.None;
+                if (_startupSpinnerOverlay.style.display != targetDisp)
+                    _startupSpinnerOverlay.style.display = targetDisp;
+                if (pending)
+                {
+                    _startupSpinnerAngle = (_startupSpinnerAngle + Time.unscaledDeltaTime * 300f) % 360f;
+                    if (_startupSpinnerRing != null)
+                        _startupSpinnerRing.style.rotate = new Rotate(new Angle(_startupSpinnerAngle, AngleUnit.Degree));
+                    if (_startupSpinnerSub != null && !string.IsNullOrEmpty(onlineSvc.InitialSyncStageText))
+                        _startupSpinnerSub.text = onlineSvc.InitialSyncStageText;
+                }
+            }
             if (_rateLimitUntilTime > now)
             {
                 int rem = Mathf.CeilToInt(_rateLimitUntilTime - now);
@@ -195,6 +218,12 @@ namespace KhiVanChiTu.Remake
             _btnGfxHigh = root.Q<Button>("btn-gfx-high");
 
             _authServerStatus = root.Q<Label>("auth-server-status");
+            _btnRetryConnect = root.Q<Button>("btn-auth-retry-connect");
+            _btnMenuGpuGuide = root.Q<Button>("btn-menu-gpu-guide");
+            _startupSpinnerOverlay = root.Q("menu-startup-spinner-overlay");
+            _startupSpinnerRing = root.Q("menu-startup-spinner-ring");
+            _startupSpinnerTitle = root.Q<Label>("menu-startup-spinner-title");
+            _startupSpinnerSub = root.Q<Label>("menu-startup-spinner-sub");
             _authSignedInBox = root.Q("auth-signedin-box");
             _authSignedInTitle = root.Q<Label>("auth-signedin-title");
             _authSignedInSub = root.Q<Label>("auth-signedin-sub");
@@ -257,6 +286,17 @@ namespace KhiVanChiTu.Remake
             _btnSendOtp?.RegisterCallback<ClickEvent>(_ => OnSendOtpClicked());
             _btnAuthSubmit?.RegisterCallback<ClickEvent>(_ => OnAuthSubmitClicked());
             _btnAuthGuest?.RegisterCallback<ClickEvent>(_ => OnPlayGuestClicked());
+            _btnRetryConnect?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                RemakeOnlineService.Instance?.RetryInitialStartupSync();
+                RefreshUi();
+            });
+            _btnMenuGpuGuide?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                BootOverlayController.Instance?.ShowGpuAccelerationGuide();
+            });
 
             _btnAuthLogout?.RegisterCallback<ClickEvent>(_ =>
             {
@@ -645,7 +685,26 @@ namespace KhiVanChiTu.Remake
             {
                 _authServerStatus.text = svc.IsConnected
                     ? $"Máy chủ Tiên Giới trực tuyến · {svc.StatusText}"
-                    : "Lưu Trữ Đám Mây 5 Lớp · Đồng Bộ 3 Ô Nhân Vật";
+                    : (svc.InitialStartupTimedOutOrOffline
+                        ? "Ngoại tuyến · Không thể kết nối máy chủ lúc này"
+                        : "Lưu Trữ Đám Mây 5 Lớp · Đồng Bộ 3 Ô Nhân Vật");
+            }
+            if (_btnRetryConnect != null)
+            {
+                bool showRetry = svc != null && !svc.IsConnected && !svc.IsInitialStartupSyncPending && svc.InitialStartupTimedOutOrOffline;
+                _btnRetryConnect.style.display = showRetry ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (_btnMenuGpuGuide != null)
+            {
+                bool showGpu = GraphicsSettingsService.IsSoftwareWebGlRenderer() && !GraphicsSettingsService.GpuNoticeDismissedThisSession;
+                _btnMenuGpuGuide.style.display = showGpu ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (_startupSpinnerOverlay != null)
+            {
+                bool pending = svc != null && svc.IsInitialStartupSyncPending;
+                _startupSpinnerOverlay.style.display = pending ? DisplayStyle.Flex : DisplayStyle.None;
+                if (pending && _startupSpinnerSub != null && !string.IsNullOrEmpty(svc.InitialSyncStageText))
+                    _startupSpinnerSub.text = svc.InitialSyncStageText;
             }
 
             if (_btnOpenCharSelect != null)
@@ -673,6 +732,11 @@ namespace KhiVanChiTu.Remake
             {
                 _btnTheme.text = isLight ? "Giao Diện: Sáng" : "Giao Diện: Tối";
                 _btnTheme.EnableInClassList("selected", isLight);
+            }
+            if (_btnMenuGpuGuide != null)
+            {
+                bool showGpu = GraphicsSettingsService.IsSoftwareWebGlRenderer() && !GraphicsSettingsService.GpuNoticeDismissedThisSession;
+                _btnMenuGpuGuide.style.display = showGpu ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             var preset = SaveService.Current.graphics.preset;

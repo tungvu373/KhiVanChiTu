@@ -461,6 +461,13 @@ namespace KhiVanChiTu.Remake
             else _milestoneList.style.display = DisplayStyle.None;
 
             _actionsRow.Clear();
+            _closeBtn = null;
+            _primaryBtn = null;
+            string primaryText = string.IsNullOrEmpty(rec.primaryActionLabel) ? "Xem thành quả" : rec.primaryActionLabel;
+            bool hasPrimary = rec.destination != RemakeRevealDestination.None;
+            bool suppressClose = hasPrimary && (string.IsNullOrWhiteSpace(rec.closeLabel) ||
+                string.Equals(rec.closeLabel.Trim(), primaryText.Trim(), StringComparison.OrdinalIgnoreCase));
+
             if (_summaryItems != null && _summaryIndex < _summaryItems.Count - 1)
             {
                 var nextBtn = new Button(() =>
@@ -474,7 +481,7 @@ namespace KhiVanChiTu.Remake
                 nextBtn.style.marginRight = 6;
                 _actionsRow.Add(nextBtn);
             }
-            else
+            else if (!suppressClose)
             {
                 _closeBtn = new Button(() =>
                 {
@@ -483,11 +490,12 @@ namespace KhiVanChiTu.Remake
                 }) { text = string.IsNullOrEmpty(rec.closeLabel) ? "Đóng" : rec.closeLabel };
                 _closeBtn.AddToClassList("btn-secondary");
                 _closeBtn.style.minWidth = 86;
-                _closeBtn.style.marginRight = 6;
+                if (hasPrimary) _closeBtn.style.marginRight = 6;
+                else _closeBtn.style.flexGrow = 1;
                 _actionsRow.Add(_closeBtn);
             }
 
-            if (rec.destination != RemakeRevealDestination.None)
+            if (hasPrimary)
             {
                 var captured = rec;
                 _primaryBtn = new Button(() =>
@@ -495,7 +503,7 @@ namespace KhiVanChiTu.Remake
                     if (Time.unscaledTime < _buttonsArmedAt) return;
                     CloseCurrent();
                     _onNavigateDestination?.Invoke(captured);
-                }) { text = string.IsNullOrEmpty(rec.primaryActionLabel) ? "Xem thành quả" : rec.primaryActionLabel };
+                }) { text = primaryText };
                 _primaryBtn.AddToClassList("btn-primary");
                 _primaryBtn.style.flexGrow = 1;
                 _actionsRow.Add(_primaryBtn);

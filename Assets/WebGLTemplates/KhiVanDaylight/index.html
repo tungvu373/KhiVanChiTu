@@ -16,10 +16,11 @@
     :root {
       --jade-bg-top: #cbeeff;
       --jade-bg-bot: #eef7ea;
-      --jade-card: rgba(249, 246, 236, 0.94);
-      --jade-ink: #1f2b29;
-      --jade-accent: #22886f;
-      --jade-gold: #c99732;
+      --jade-card: rgba(250, 246, 236, 0.96);
+      --jade-ink: #1e2a28;
+      --jade-muted: #506460;
+      --jade-accent: #1d866b;
+      --jade-gold: #c8942c;
     }
 
     * {
@@ -68,55 +69,158 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
-      background: radial-gradient(circle at 50% 25%, #ffffff 0%, #dcf2ff 45%, #e8f5df 100%);
+      padding: max(14px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+      background: radial-gradient(circle at 50% 18%, #ffffff 0%, #d8f1ff 42%, #e5f4dc 100%);
       z-index: 20;
-      transition: opacity 0.25s ease;
+      transition: opacity 0.30s ease;
+      overflow-y: auto;
     }
 
     .loader-card {
-      width: min(360px, 90vw);
+      width: min(410px, 94vw);
       background: var(--jade-card);
-      border: 2px solid rgba(201, 151, 50, 0.55);
+      border: 2px solid rgba(200, 148, 44, 0.62);
       border-radius: 20px;
-      padding: 22px 20px;
-      box-shadow: 0 12px 32px rgba(34, 80, 62, 0.14);
+      padding: 16px 16px 15px;
+      box-shadow: 0 14px 36px rgba(28, 72, 56, 0.16);
       text-align: center;
     }
 
     .loader-title {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 800;
       color: var(--jade-ink);
-      letter-spacing: 0.4px;
+      letter-spacing: 0.6px;
+      line-height: 1.15;
     }
 
     .loader-sub {
+      margin-top: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--jade-muted);
+    }
+
+    #kv-swgpu-badge {
+      display: none;
+      margin: 8px auto 0;
+      padding: 5px 10px;
+      border-radius: 10px;
+      background: rgba(200, 118, 28, 0.14);
+      border: 1px solid rgba(200, 118, 28, 0.45);
+      color: #8a4412;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+
+    .mg-wrap {
+      margin-top: 10px;
+      padding: 8px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(227, 243, 238, 0.92), rgba(242, 238, 224, 0.92));
+      border: 1.5px solid rgba(29, 134, 107, 0.32);
+    }
+
+    .mg-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--jade-ink);
+    }
+
+    .mg-name {
+      color: var(--jade-accent);
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+
+    .mg-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+    }
+
+    .mg-stat-pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(200, 148, 44, 0.38);
+      color: #273835;
+      font-weight: 800;
+    }
+
+    .mg-stat-pill.combo-hot {
+      background: rgba(200, 148, 44, 0.22);
+      color: #8f5606;
+      border-color: rgba(200, 148, 44, 0.72);
+    }
+
+    #kv-minigame-canvas {
+      width: 100%;
+      max-width: 360px;
+      height: auto;
+      aspect-ratio: 340 / 206;
+      display: block;
+      margin: 0 auto;
+      border-radius: 10px;
+      border: 1.5px solid rgba(200, 148, 44, 0.45);
+      background: linear-gradient(180deg, #102430 0%, #173a42 58%, #214e48 100%);
+      cursor: ew-resize;
+      touch-action: none;
+    }
+
+    .mg-hint {
       margin-top: 6px;
-      font-size: 13px;
-      color: #4f6460;
+      font-size: 10.5px;
+      color: #465d58;
+      line-height: 1.3;
+    }
+
+    .tip-box {
+      margin-top: 9px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(255, 252, 244, 0.92);
+      border: 1px solid rgba(200, 148, 44, 0.34);
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #kv-tip-text {
+      font-size: 11.5px;
+      color: #364a46;
+      line-height: 1.38;
+      transition: opacity 0.22s ease;
     }
 
     .progress-track {
-      margin-top: 16px;
+      margin-top: 11px;
       width: 100%;
       height: 12px;
       border-radius: 999px;
       background: #e1eadc;
       overflow: hidden;
-      border: 1px solid rgba(34, 136, 111, 0.25);
+      border: 1px solid rgba(34, 136, 111, 0.28);
     }
 
     #unity-progress-bar-full {
       width: 0%;
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #22886f, #55b98e, #d4a139);
+      background: linear-gradient(90deg, #1d866b, #4db88c, #d4a139);
       transition: width 0.12s linear;
     }
 
     #unity-progress-label {
-      margin-top: 8px;
+      margin-top: 6px;
       font-size: 12px;
       font-weight: 700;
       color: var(--jade-accent);
@@ -197,6 +301,25 @@
       display: none;
       max-width: 90vw;
     }
+
+    @media (max-height: 600px) {
+      .loader-card {
+        padding: 10px 12px;
+      }
+
+      .loader-title {
+        font-size: 18px;
+      }
+
+      #kv-minigame-canvas {
+        max-width: 280px;
+      }
+
+      .tip-box {
+        min-height: 36px;
+        margin-top: 6px;
+      }
+    }
   </style>
 </head>
 
@@ -208,11 +331,30 @@
   <div id="unity-loading-overlay">
     <div class="loader-card">
       <div class="loader-title">KHÍ VẬN CHI TỬ</div>
-      <div class="loader-sub">Đang khởi tạo Đồng Cỏ Thanh Vân...</div>
+      <div class="loader-sub" id="kv-loader-stage">Đang tụ linh khí Tiên Giới...</div>
+      <div id="kv-swgpu-badge"></div>
+
+      <div class="mg-wrap" id="kv-mg-wrap">
+        <div class="mg-header">
+          <span class="mg-name">Ngự Kiếm Hứng Linh Châu</span>
+          <div class="mg-stats">
+            <span class="mg-stat-pill">Điểm: <span id="kv-mg-score">0</span></span>
+            <span class="mg-stat-pill" id="kv-mg-combo-pill">x1</span>
+            <span class="mg-stat-pill">Kỷ lục: <span id="kv-mg-best">0</span></span>
+          </div>
+        </div>
+        <canvas id="kv-minigame-canvas" width="340" height="206"></canvas>
+        <div class="mg-hint">Di chuột / kéo ngón tay điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Né Thiên Lôi!</div>
+      </div>
+
+      <div class="tip-box">
+        <div id="kv-tip-text">Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.</div>
+      </div>
+
       <div class="progress-track">
         <div id="unity-progress-bar-full"></div>
       </div>
-      <div id="unity-progress-label">0%</div>
+      <div id="unity-progress-label">0% · Đang tải linh khí...</div>
     </div>
   </div>
 
@@ -234,6 +376,8 @@
     var loadingOverlay = document.querySelector("#unity-loading-overlay");
     var progressBarFull = document.querySelector("#unity-progress-bar-full");
     var progressLabel = document.querySelector("#unity-progress-label");
+    var loaderStageEl = document.querySelector("#kv-loader-stage");
+    var swGpuBadgeEl = document.querySelector("#kv-swgpu-badge");
     var warningBanner = document.querySelector("#unity-warning");
 
     function unityShowBanner(msg, type) {
@@ -258,6 +402,351 @@
       }
       updateBannerVisibility();
     }
+
+    // 1) Rotating Xianxia gameplay tips + 60 FPS Canvas 2D Mini-Game ("Ngự Kiếm Hứng Linh Châu")
+    var stopLoadingMiniGame = (function initLoadingExperience() {
+      var tips = [
+        "Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.",
+        "Mẹo Tu Tiên: Luyện Đan Đột Phá trước khi trùng kích đại cảnh giới giúp tăng mạnh tỉ lệ thành công.",
+        "Mẹo Tu Tiên: 6 Đại Trận Pháp cộng dồn chỉ số cực lớn — mở sớm để vượt Ải X-10 nhàn hơn.",
+        "Mẹo Tu Tiên: Cây Đạo Vận đã hợp nhất 6 chỉ số Thể Phách, ưu tiên tăng Công Kích & Chí Mạng đầu game.",
+        "Mẹo Tu Tiên: Bật Chế Độ Tĩnh Tọa AFK (15 FPS) khi treo máy 24/7 để tiết kiệm pin và mát máy.",
+        "Mẹo Tu Tiên: Nhấn Space (hoặc nút Lướt) để dùng Khinh Công né vùng đỏ của Yêu Vương Ải X-10.",
+        "Mẹo Tu Tiên: Trong Cài Đặt có nút chuyển nhanh Giao Diện Tối / Sáng mà không cần tải lại game.",
+        "Mẹo Tu Tiên: 3 ô nhân vật được lưu 5 lớp (Cloud + Dự phòng cục bộ), đổi máy vẫn giữ nguyên tiến trình.",
+        "Mẹo Tu Tiên: Chế độ Thu Nhỏ (Mini-Mode) giúp treo cày gọn góc màn hình khi làm việc trên máy tính.",
+        "Mẹo Tu Tiên: Mỗi ngày có 1 lượt Trấn Tâm miễn phí giúp tránh hao tổn Tu Vi nếu đột phá thất bại.",
+        "Mẹo Tu Tiên: Nếu chơi trên laptop bị 15–30 FPS, hãy bật Tăng tốc đồ họa (GPU) trong Cài đặt trình duyệt.",
+        "Mẹo Tu Tiên: Nhớ nhận thưởng Mốc Tiên Phong và Sổ Sưu Tầm để nhận thêm Linh Thạch & Dị Bảo!"
+      ];
+
+      var tipEl = document.getElementById("kv-tip-text");
+      var tipIdx = Math.floor(Math.random() * tips.length);
+      if (tipEl) tipEl.textContent = tips[tipIdx];
+      var tipInterval = setInterval(function () {
+        if (!tipEl) return;
+        tipEl.style.opacity = "0";
+        setTimeout(function () {
+          tipIdx = (tipIdx + 1) % tips.length;
+          tipEl.textContent = tips[tipIdx];
+          tipEl.style.opacity = "1";
+        }, 210);
+      }, 4000);
+
+      var mgCanvas = document.getElementById("kv-minigame-canvas");
+      var scoreEl = document.getElementById("kv-mg-score");
+      var comboPill = document.getElementById("kv-mg-combo-pill");
+      var bestEl = document.getElementById("kv-mg-best");
+      if (!mgCanvas || !mgCanvas.getContext) {
+        return function () { clearInterval(tipInterval); };
+      }
+
+      var ctx = mgCanvas.getContext("2d");
+      var W = mgCanvas.width;
+      var H = mgCanvas.height;
+      var BEST_KEY = "kvct_loading_best_score";
+      var bestScore = 0;
+      try { bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0); } catch (_) { }
+      if (bestEl) bestEl.textContent = String(bestScore);
+
+      var running = true;
+      var rafId = 0;
+      var lastTs = 0;
+      var score = 0;
+      var streak = 0;
+      var combo = 1;
+      var swordX = W * 0.5;
+      var targetX = W * 0.5;
+      var swordY = H - 24;
+      var swordHalfW = 28;
+      var stunTimer = 0;
+      var spawnTimer = 0.25;
+      var keyDir = 0;
+      var items = [];
+      var floats = [];
+      var sparks = [];
+      var stars = [];
+      for (var s = 0; s < 22; s++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * (H - 36),
+          r: 0.7 + Math.random() * 1.4,
+          sp: 6 + Math.random() * 12,
+          ph: Math.random() * 6.28
+        });
+      }
+
+      function updateHud() {
+        if (scoreEl) scoreEl.textContent = String(score);
+        if (comboPill) {
+          comboPill.textContent = "x" + combo;
+          if (combo >= 2) comboPill.classList.add("combo-hot");
+          else comboPill.classList.remove("combo-hot");
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          if (bestEl) bestEl.textContent = String(bestScore);
+          try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) { }
+        }
+      }
+
+      function spawnBurst(x, y, color, count) {
+        for (var i = 0; i < count; i++) {
+          var ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          var spd = 34 + Math.random() * 68;
+          sparks.push({ x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 14, life: 0.38, maxLife: 0.38, color: color });
+        }
+      }
+
+      function spawnItem() {
+        var r = Math.random();
+        var kind = r < 0.62 ? "orb" : (r < 0.80 ? "pill" : "bolt");
+        var margin = 20;
+        var speedBase = kind === "bolt" ? 118 : (kind === "pill" ? 96 : 84);
+        var speedBoost = Math.min(55, score * 0.32);
+        items.push({
+          kind: kind,
+          x: margin + Math.random() * (W - margin * 2),
+          y: -14,
+          vy: speedBase + speedBoost + Math.random() * 26,
+          r: kind === "pill" ? 10.5 : (kind === "bolt" ? 10 : 8.5),
+          phase: Math.random() * 6.28
+        });
+      }
+
+      function setPointerFromClientX(clientX) {
+        var rect = mgCanvas.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        var nx = (clientX - rect.left) / rect.width;
+        targetX = Math.max(swordHalfW + 4, Math.min(W - swordHalfW - 4, nx * W));
+      }
+
+      var onPointerMove = function (e) { setPointerFromClientX(e.clientX); };
+      var onPointerDown = function (e) { setPointerFromClientX(e.clientX); };
+      var onTouchMove = function (e) {
+        if (e.touches && e.touches.length > 0) setPointerFromClientX(e.touches[0].clientX);
+      };
+      var onKeyDown = function (e) {
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keyDir = -1;
+        else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keyDir = 1;
+      };
+      var onKeyUp = function (e) {
+        if ((e.key === "ArrowLeft" || e.key === "a" || e.key === "A") && keyDir < 0) keyDir = 0;
+        else if ((e.key === "ArrowRight" || e.key === "d" || e.key === "D") && keyDir > 0) keyDir = 0;
+      };
+
+      mgCanvas.addEventListener("pointermove", onPointerMove, { passive: true });
+      mgCanvas.addEventListener("pointerdown", onPointerDown, { passive: true });
+      mgCanvas.addEventListener("touchmove", onTouchMove, { passive: true });
+      window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+
+      function step(ts) {
+        if (!running) return;
+        if (!lastTs) lastTs = ts;
+        var dt = Math.min(0.05, Math.max(0.004, (ts - lastTs) / 1000));
+        lastTs = ts;
+
+        if (keyDir !== 0) {
+          targetX = Math.max(swordHalfW + 4, Math.min(W - swordHalfW - 4, targetX + keyDir * 240 * dt));
+        }
+
+        if (stunTimer > 0) {
+          stunTimer = Math.max(0, stunTimer - dt);
+        } else {
+          swordX += (targetX - swordX) * Math.min(1, dt * 16);
+        }
+
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnItem();
+          spawnTimer = Math.max(0.32, 0.66 - Math.min(0.28, score * 0.002));
+        }
+
+        // Background sky + glowing mist
+        var bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, "#0f2330");
+        bg.addColorStop(0.6, "#163b43");
+        bg.addColorStop(1, "#22524a");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Drifting spirit motes
+        for (var i = 0; i < stars.length; i++) {
+          var st = stars[i];
+          st.y += st.sp * dt;
+          if (st.y > H) { st.y = -4; st.x = Math.random() * W; }
+          var alpha = 0.25 + 0.35 * Math.sin(ts * 0.003 + st.ph);
+          ctx.fillStyle = "rgba(182, 245, 224, " + alpha.toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Update & draw falling items
+        for (var j = items.length - 1; j >= 0; j--) {
+          var it = items[j];
+          it.y += it.vy * dt;
+          if (it.kind === "pill") {
+            it.x += Math.sin(ts * 0.006 + it.phase) * 26 * dt;
+          }
+
+          // Hit test against flying sword paddle
+          var hitY = it.y + it.r >= swordY - 8 && it.y - it.r <= swordY + 8;
+          var hitX = Math.abs(it.x - swordX) <= swordHalfW + it.r * 0.7;
+          if (hitY && hitX) {
+            if (it.kind === "bolt") {
+              stunTimer = 0.55;
+              streak = 0;
+              combo = 1;
+              floats.push({ x: swordX, y: swordY - 14, text: "Thiên Lôi!", color: "#ff7a6b", life: 0.72 });
+              spawnBurst(it.x, it.y, "#ff5b4d", 10);
+              updateHud();
+            } else {
+              streak += (it.kind === "pill" ? 2 : 1);
+              combo = Math.min(4, 1 + Math.floor(streak / 5));
+              var gain = (it.kind === "pill" ? 5 : 1) * combo;
+              score += gain;
+              floats.push({
+                x: it.x,
+                y: swordY - 14,
+                text: "+" + gain + (it.kind === "pill" ? " Tiên Đan" : ""),
+                color: it.kind === "pill" ? "#ffe074" : "#80ffd4",
+                life: 0.68
+              });
+              spawnBurst(it.x, it.y, it.kind === "pill" ? "#ffd24c" : "#4bf0b8", it.kind === "pill" ? 11 : 7);
+              updateHud();
+            }
+            items.splice(j, 1);
+            continue;
+          }
+
+          if (it.y > H + 18) {
+            if (it.kind === "orb" || it.kind === "pill") {
+              streak = Math.max(0, streak - 1);
+            }
+            items.splice(j, 1);
+            continue;
+          }
+
+          if (it.kind === "orb") {
+            ctx.fillStyle = "rgba(72, 238, 186, 0.25)";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#5cf2c2";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#e8fff7";
+            ctx.beginPath();
+            ctx.arc(it.x - 2.4, it.y - 2.4, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (it.kind === "pill") {
+            ctx.strokeStyle = "rgba(255, 214, 92, 0.75)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 3.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "#f2b830";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fff5c8";
+            ctx.beginPath();
+            ctx.arc(it.x - 2.8, it.y - 2.8, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Crimson Thiên Lôi lightning bolt
+            ctx.fillStyle = "rgba(255, 76, 86, 0.22)";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ff535e";
+            ctx.beginPath();
+            ctx.moveTo(it.x + 2, it.y - 11);
+            ctx.lineTo(it.x - 7, it.y + 1);
+            ctx.lineTo(it.x - 1, it.y + 1);
+            ctx.lineTo(it.x - 4, it.y + 12);
+            ctx.lineTo(it.x + 7, it.y - 2);
+            ctx.lineTo(it.x + 1, it.y - 2);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        // Draw Phi Kiếm (Flying Sword paddle)
+        var sx = swordX + (stunTimer > 0 ? Math.sin(ts * 0.06) * 4 : 0);
+        ctx.save();
+        ctx.translate(sx, swordY);
+        // Aura
+        ctx.fillStyle = stunTimer > 0 ? "rgba(255, 92, 82, 0.34)" : "rgba(92, 240, 194, 0.22)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, swordHalfW + 8, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Blade
+        ctx.fillStyle = stunTimer > 0 ? "#ffb4a8" : "#e8f8f3";
+        ctx.beginPath();
+        ctx.moveTo(-swordHalfW + 8, -4.5);
+        ctx.lineTo(swordHalfW - 8, -4.5);
+        ctx.lineTo(swordHalfW + 4, 0);
+        ctx.lineTo(swordHalfW - 8, 4.5);
+        ctx.lineTo(-swordHalfW + 8, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        // Center ridge & golden hilt
+        ctx.fillStyle = "#d9a438";
+        ctx.fillRect(-swordHalfW + 2, -6.5, 6, 13);
+        ctx.fillStyle = "#8a5a18";
+        ctx.fillRect(-swordHalfW - 6, -3, 8, 6);
+        ctx.fillStyle = stunTimer > 0 ? "#ff6454" : "#35c99c";
+        ctx.fillRect(-swordHalfW + 10, -1.2, swordHalfW * 2 - 20, 2.4);
+        ctx.restore();
+
+        // Sparks
+        for (var k = sparks.length - 1; k >= 0; k--) {
+          var sp = sparks[k];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) { sparks.splice(k, 1); continue; }
+          ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+          ctx.fillStyle = sp.color;
+          ctx.fillRect(sp.x - 1.5, sp.y - 1.5, 3, 3);
+        }
+        ctx.globalAlpha = 1;
+
+        // Floating score texts
+        ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        for (var f = floats.length - 1; f >= 0; f--) {
+          var fl = floats[f];
+          fl.y -= 32 * dt;
+          fl.life -= dt;
+          if (fl.life <= 0) { floats.splice(f, 1); continue; }
+          ctx.globalAlpha = Math.min(1, fl.life * 2.2);
+          ctx.fillStyle = fl.color;
+          ctx.fillText(fl.text, fl.x, fl.y);
+        }
+        ctx.globalAlpha = 1;
+
+        rafId = requestAnimationFrame(step);
+      }
+
+      rafId = requestAnimationFrame(step);
+
+      return function stopAll() {
+        if (!running) return;
+        running = false;
+        if (rafId) cancelAnimationFrame(rafId);
+        clearInterval(tipInterval);
+        mgCanvas.removeEventListener("pointermove", onPointerMove);
+        mgCanvas.removeEventListener("pointerdown", onPointerDown);
+        mgCanvas.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+      };
+    })();
 
     // iOS Safari native Vietnamese Telex / input dialog bridge
     (function () {
@@ -487,10 +976,41 @@
     var isMobileBrowser = isIOS || /Android/i.test(ua);
     var iosSafeMode = false;
     try { iosSafeMode = sessionStorage.getItem("khivan-ios-safe-mode") === "1"; } catch (_) { }
+
+    // Probe Software WebGL renderer (SwiftShader / llvmpipe / Basic Render) BEFORE Unity boots
+    // and immediately release the probe context so iOS Safari never leaks a WebGL slot.
+    function detectSoftwareWebGl() {
+      var info = { isSoftware: false, renderer: "" };
+      try {
+        var probe = document.createElement("canvas");
+        probe.width = 1;
+        probe.height = 1;
+        var gl = probe.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+                 probe.getContext("webgl", { failIfMajorPerformanceCaveat: false });
+        if (gl) {
+          var dbg = gl.getExtension("WEBGL_debug_renderer_info");
+          var renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : String(gl.getParameter(gl.RENDERER) || "");
+          info.renderer = renderer;
+          info.isSoftware = /SwiftShader|llvmpipe|Software|Basic Render|Mesa OffScreen/i.test(renderer);
+          var lose = gl.getExtension("WEBGL_lose_context");
+          if (lose) lose.loseContext();
+        }
+      } catch (_) { }
+      return info;
+    }
+
+    var gpuProbe = detectSoftwareWebGl();
+    window.KhiVanIsSoftwareGpu = gpuProbe.isSoftware;
+    window.KhiVanWebGlRenderer = gpuProbe.renderer;
+    if (gpuProbe.isSoftware && swGpuBadgeEl) {
+      swGpuBadgeEl.style.display = "block";
+      swGpuBadgeEl.textContent = "Phát hiện trình duyệt đang tắt GPU · Tự động tối ưu Chế Độ Siêu Nhẹ (có hướng dẫn bật 60 FPS trong game)";
+    }
+
     // iOS Safari enforces a strict ~250-320 MB WebContent+GPU Jetsam ceiling.
-    // Keeping iOS DPR at 1.0 (0.85 in safe mode after a context loss) cuts WebGL framebuffer + URP RT VRAM by 56%-68%
-    // compared to 1.5 DPR while keeping portrait text and sprites crisp.
+    // Software WebGL (GPU acceleration OFF on laptop browsers) caps DPR to 0.68 to cut CPU pixel rasterization by ~68%!
     function computeOptimalDpr() {
+      if (gpuProbe.isSoftware) return isMobileBrowser ? 0.65 : 0.68;
       var raw = window.devicePixelRatio || 1;
       if (isIOS) return iosSafeMode ? 0.85 : 1.0;
       if (isMobileBrowser) return iosSafeMode ? 1.0 : Math.min(raw, 1.25);
@@ -533,18 +1053,25 @@
           depth: true,
             stencil: true,
               preserveDrawingBuffer: false,
-                powerPreference: isMobileBrowser ? "low-power" : "high-performance"
+                powerPreference: (isMobileBrowser || gpuProbe.isSoftware) ? "low-power" : "high-performance"
     },
       };
 
+    function formatStageLabel(pct) {
+      if (pct < 70) return "Đang tải linh khí...";
+      if (pct < 95) return "Đang giải nén thế giới...";
+      return "Đang khai mở Tiên Giới...";
+    }
+
     function showFriendlyBootRecovery(message) {
+      stopLoadingMiniGame();
       var raw = String(message || "");
       var isWebGlCrash = window.__khivanBootContextLost ||
         /GL\.shaders|glCreateShader|WebGL|context|null is not an object|Out of memory|memory/i.test(raw);
       if (isWebGlCrash) {
         try { sessionStorage.setItem("khivan-ios-safe-mode", "1"); } catch (_) { }
         progressLabel.innerHTML =
-          "<div style='color:#b93a2e;line-height:1.45;margin-top:6px;'>Trình duyệt điện thoại vừa tạm ngắt bộ nhớ đồ họa WebGL khi khởi tạo.<br/>Hãy đóng bớt tab nền rồi bấm nút bên dưới để vào lại ở <strong>Chế độ Siêu Nhẹ</strong>.</div>" +
+          "<div style='color:#b93a2e;line-height:1.45;margin-top:6px;'>Trình duyệt vừa tạm ngắt bộ nhớ đồ họa WebGL khi khởi tạo.<br/>Hãy đóng bớt tab nền rồi bấm nút bên dưới để vào lại ở <strong>Chế độ Siêu Nhẹ</strong>.</div>" +
           "<button type='button' id='kv-boot-retry' style='margin-top:12px;padding:10px 18px;border:none;border-radius:12px;background:linear-gradient(135deg,#249276,#1b725b);color:#fff;font-size:14px;font-weight:700;cursor:pointer;'>Vào lại Chế Độ Siêu Nhẹ</button>";
         var retryBtn = document.getElementById("kv-boot-retry");
         if (retryBtn) {
@@ -574,13 +1101,16 @@
     script.src = loaderUrl;
     script.onload = function () {
       createUnityInstance(canvas, config, function (progress) {
-        var pct = Math.round(progress * 100);
+        var pct = Math.min(100, Math.max(0, Math.round(progress * 100)));
+        var stageTxt = formatStageLabel(pct);
         progressBarFull.style.width = pct + "%";
-        progressLabel.textContent = pct + "%";
+        progressLabel.textContent = pct + "% · " + stageTxt;
+        if (loaderStageEl) loaderStageEl.textContent = stageTxt;
       }).then(function (unityInstance) {
         window.unityInstance = unityInstance;
+        stopLoadingMiniGame();
         loadingOverlay.style.opacity = "0";
-        setTimeout(function () { loadingOverlay.style.display = "none"; }, 260);
+        setTimeout(function () { loadingOverlay.style.display = "none"; }, 310);
       }).catch(showFriendlyBootRecovery);
     };
     document.body.appendChild(script);

@@ -79,6 +79,9 @@ namespace KhiVanChiTu.Remake
         private VisualElement _hudActionButtons;
         private VisualElement _offlineBanner;
         private Button _btnRetryConnect;
+        private VisualElement _gpuBanner;
+        private Button _btnHudGpuGuide;
+        private Button _btnHudGpuDismiss;
         private Button _btnMiniMenu;
         private VisualElement _wrapBreakthrough;
         private Label _badgeBreakthroughBang;
@@ -367,6 +370,11 @@ namespace KhiVanChiTu.Remake
 
             if (kb.escapeKey.wasPressedThisFrame)
             {
+                if (BootOverlayController.Instance != null && BootOverlayController.Instance.IsGpuGuideOpen)
+                {
+                    BootOverlayController.Instance.HideGpuAccelerationGuide();
+                    return;
+                }
                 if (_runSummaryOverlay != null && _runSummaryOverlay.style.display == DisplayStyle.Flex)
                 {
                     DismissStageRunSummary();
@@ -448,6 +456,19 @@ namespace KhiVanChiTu.Remake
             {
                 RemakeAudioService.Instance?.PlayClick();
                 RemakeOnlineService.Instance?.ConnectIfNeeded();
+            });
+            _gpuBanner = root.Q("hud-gpu-banner");
+            _btnHudGpuGuide = root.Q<Button>("btn-hud-gpu-guide");
+            _btnHudGpuGuide?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                BootOverlayController.Instance?.ShowGpuAccelerationGuide();
+            });
+            _btnHudGpuDismiss = root.Q<Button>("btn-hud-gpu-dismiss");
+            _btnHudGpuDismiss?.RegisterCallback<ClickEvent>(_ =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GraphicsSettingsService.DismissGpuNoticeForSession();
             });
             _btnMiniMenu = root.Q<Button>("btn-mini-menu");
             _btnMiniMenu?.RegisterCallback<ClickEvent>(_ =>
@@ -2031,6 +2052,13 @@ namespace KhiVanChiTu.Remake
                 bool showOffline = online != null && online.HasSelectedSessionMode && online.IsAccountSession &&
                                    !online.IsConnected && !online.IsConnecting && !_isMiniMode;
                 _offlineBanner.style.display = showOffline ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (_gpuBanner != null)
+            {
+                bool showGpuBanner = GraphicsSettingsService.IsSoftwareWebGlRenderer() &&
+                                     !GraphicsSettingsService.GpuNoticeDismissedThisSession &&
+                                     !_isMiniMode;
+                _gpuBanner.style.display = showGpuBanner ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             if (_hudLinhThachLabel != null) _hudLinhThachLabel.text = CultivationTable.FormatNumber(save.linhThach);

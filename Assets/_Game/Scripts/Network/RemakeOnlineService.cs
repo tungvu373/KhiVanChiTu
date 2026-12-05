@@ -174,6 +174,9 @@ namespace KhiVanChiTu.Remake
 
         public bool IsConnected { get; private set; }
         public bool IsConnecting { get; private set; }
+        public bool IsInitialStartupSyncPending { get; private set; }
+        public bool InitialStartupTimedOutOrOffline { get; private set; }
+        public string InitialSyncStageText { get; private set; } = "Đang kết nối máy chủ Tiên Giới...";
         public bool SessionExpiredNeedsLogin { get; private set; }
         public bool HasPendingCloudDirty => _cloudDirty;
         public bool HasSelectedSessionMode => !string.IsNullOrEmpty(SessionMode);
@@ -255,6 +258,11 @@ namespace KhiVanChiTu.Remake
             _baseUrl = ResolveBaseUrl();
             _sessionNonce = "sess_" + Guid.NewGuid().ToString("N").Substring(0, 16);
             RestoreSavedSessionPrefs();
+            IsInitialStartupSyncPending = Application.isPlaying;
+            InitialStartupTimedOutOrOffline = false;
+            InitialSyncStageText = HasSelectedSessionMode
+                ? (IsAccountSession ? $"Đang kết nối & đồng bộ tài khoản {AccountUsername}..." : "Đang kết nối Chế độ Khách & đồng bộ dữ liệu...")
+                : "Đang kết nối máy chủ Tiên Giới...";
         }
 
         private void OnEnable()
@@ -267,10 +275,87 @@ namespace KhiVanChiTu.Remake
             SaveService.OnSaveWritten -= HandleLocalSaveWritten;
         }
 
+        private Coroutine _startupSyncRoutine;
+
         private void Start()
         {
-            if (HasSelectedSessionMode)
+            if (Application.isPlaying)
+                _startupSyncRoutine = StartCoroutine(RunInitialStartupSyncRoutine());
+            else if (HasSelectedSessionMode)
                 ConnectIfNeeded();
+        }
+
+        public void RetryInitialStartupSync()
+        {
+            if (_startupSyncRoutine != null)
+            {
+                StopCoroutine(_startupSyncRoutine);
+                _startupSyncRoutine = null;
+            }
+            IsInitialStartupSyncPending = true;
+            InitialStartupTimedOutOrOffline = false;
+            InitialSyncStageText = "Đang thử kết nối lại máy chủ Tiên Giới...";
+            OnOnlineStateUpdated?.Invoke();
+            if (Application.isPlaying)
+                _startupSyncRoutine = StartCoroutine(RunInitialStartupSyncRoutine());
+        }
+
+        public void CompleteInitialStartupSyncForTest(bool offline = false)
+        {
+            IsInitialStartupSyncPending = false;
+            InitialStartupTimedOutOrOffline = offline;
+            OnOnlineStateUpdated?.Invoke();
+        }
+
+        private IEnumerator RunInitialStartupSyncRoutine()
+        {
+            const float MaxWaitSec = 6.0f;
+            float deadline = Time.unscaledTime + MaxWaitSec;
+            IsInitialStartupSyncPending = true;
+            InitialStartupTimedOutOrOffline = false;
+
+            if (HasSelectedSessionMode && !SessionExpiredNeedsLogin)
+            {
+                InitialSyncStageText = IsAccountSession
+                    ? $"Đang kết nối & đồng bộ tài khoản {AccountUsername}..."
+                    : "Đang kết nối Chế độ Khách & kiểm tra dữ liệu...";
+                OnOnlineStateUpdated?.Invoke();
+                ConnectIfNeeded();
+
+                while (Time.unscaledTime < deadline)
+                {
+                    if (SessionExpiredNeedsLogin) break;
+                    if (!IsConnecting && (_hasCompletedInitialCloudPull || !IsConnected)) break;
+                    if (IsConnected && !_hasCompletedInitialCloudPull)
+                        InitialSyncStageText = "Đang nạp 3 ô nhân vật từ Đám Mây...";
+                    yield return null;
+                }
+                InitialStartupTimedOutOrOffline = !IsConnected && !SessionExpiredNeedsLogin;
+                if (InitialStartupTimedOutOrOffline)
+                    StatusText = "Ngoại tuyến · Không thể kết nối máy chủ (dữ liệu trên máy vẫn an toàn)";
+            }
+            else
+            {
+                InitialSyncStageText = "Đang kết nối máy chủ Tiên Giới...";
+                OnOnlineStateUpdated?.Invoke();
+                bool keyDone = false;
+                StartCoroutine(FetchServerKeyWrapper(() => keyDone = true));
+                while (!keyDone && Time.unscaledTime < deadline)
+                    yield return null;
+                InitialStartupTimedOutOrOffline = string.IsNullOrEmpty(_serverKey);
+                if (InitialStartupTimedOutOrOffline && string.IsNullOrEmpty(SessionMode))
+                    StatusText = "Ngoại tuyến · Bạn vẫn có thể Chơi Nhanh (Khách) hoặc bấm Thử lại";
+            }
+
+            IsInitialStartupSyncPending = false;
+            _startupSyncRoutine = null;
+            OnOnlineStateUpdated?.Invoke();
+        }
+
+        private IEnumerator FetchServerKeyWrapper(Action onDone)
+        {
+            yield return FetchServerKeyIfNeededRoutine();
+            onDone?.Invoke();
         }
 
         private void HandleLocalSaveWritten()

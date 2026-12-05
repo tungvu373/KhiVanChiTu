@@ -2513,3 +2513,71 @@
 .theme-light #menu-portrait-slot {
     background-color: #F3EAD6;
 }
+
+/* =========================================================
+   STARTUP CONNECTION SPINNER & GPU ACCELERATION GUIDE MODAL
+   ========================================================= */
+.startup-spinner-overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(14, 10, 9, 0.84);
+    border-radius: 10px;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.theme-light .startup-spinner-overlay {
+    background-color: rgba(248, 242, 230, 0.90);
+}
+
+.startup-spinner-card {
+    align-items: center;
+    justify-content: center;
+    padding: 22px 24px;
+    border-radius: 12px;
+    background-color: rgba(24, 17, 15, 0.96);
+    border-width: 1.5px;
+    border-color: #C79A44;
+    max-width: 340px;
+}
+
+.theme-light .startup-spinner-card {
+    background-color: rgba(252, 247, 237, 0.98);
+    border-color: #C29642;
+}
+
+.startup-spinner-ring {
+    width: 46px;
+    height: 46px;
+    border-radius: 23px;
+    border-width: 4px;
+    border-top-color: #F2C864;
+    border-right-color: #3CC696;
+    border-bottom-color: rgba(242, 200, 100, 0.22);
+    border-left-color: rgba(60, 198, 150, 0.22);
+}
+
+.theme-light .startup-spinner-ring {
+    border-top-color: #B87414;
+    border-right-color: #168762;
+    border-bottom-color: rgba(184, 116, 20, 0.20);
+    border-left-color: rgba(22, 135, 98, 0.20);
+}
+
+.gpu-guide-step-card {
+    background-color: rgba(26, 18, 16, 0.94);
+    border-width: 1px;
+    border-color: #846853;
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin-bottom: 7px;
+}
+
+.theme-light .gpu-guide-step-card {
+    background-color: rgba(244, 236, 220, 0.96);
+    border-color: #C5A472;
+}

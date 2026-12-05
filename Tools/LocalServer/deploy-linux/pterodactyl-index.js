@@ -76,6 +76,27 @@ if (!existsSync(SERVER_ENTRY) || !existsSync(WEB_INDEX)) {
   console.log('[KVCT-Boot] Bundle extracted successfully!');
 }
 
+// 1b. Optional WebGL-only update via WEB_UPDATE_URL (never touches /home/container/data/ DB!)
+const webUpdateUrl = envCfg.WEB_UPDATE_URL || process.env.WEB_UPDATE_URL || '';
+const webMarkerPath = join(DATA_DIR, '.web_update_marker');
+if (webUpdateUrl) {
+  const prevMarker = existsSync(webMarkerPath) ? (await readFile(webMarkerPath, 'utf8')).trim() : '';
+  if (prevMarker !== webUpdateUrl) {
+    const tmpWebTar = join(ROOT, '.tmp_kvct_web_update.tar.gz');
+    try {
+      await downloadFile(webUpdateUrl, tmpWebTar, 'KhiVanChiTu WebGL Update');
+      await rm(join(ROOT, 'web'), { recursive: true, force: true });
+      await runCmd('tar', ['-xzf', tmpWebTar, '-C', ROOT]);
+      await unlink(tmpWebTar).catch(() => {});
+      await writeFile(webMarkerPath, webUpdateUrl, 'utf8');
+      console.log('[KVCT-Boot] Web update applied cleanly (DB untouched)!');
+    } catch (err) {
+      await unlink(tmpWebTar).catch(() => {});
+      console.error('[KVCT-Boot] Web update failed (keeping existing /web):', err.message);
+    }
+  }
+}
+
 // 2. Download Nakama Linux binary if missing
 if (!existsSync(NAKAMA_BIN)) {
   const nkTar = join(DATA_DIR, 'nakama.tar.gz');
