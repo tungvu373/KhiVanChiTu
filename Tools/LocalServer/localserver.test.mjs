@@ -1,16 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  computeLegacyCustomAuthId,
+  resolveSafeGameFile,
+  validateEmail,
+  validatePassword,
+  validateUsername
+} from './auth-gateway.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const LOCAL_DATA = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'KhiVanChiTu', 'LocalServer');
-const NAKAMA_EXE = path.join(LOCAL_DATA, 'nakama.exe');
-const BASE_URL = 'http://127.0.0.1:8080';
+const LIVE_LOCAL_DATA = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'KhiVanChiTu', 'LocalServer');
+const NAKAMA_EXE = path.join(LIVE_LOCAL_DATA, 'nakama.exe');
 
 function extractCSharpArray(source, fieldName) {
   const re = new RegExp(`${fieldName}[\\s\\S]*?\\{([\\s\\S]*?)\\};`);
@@ -26,6 +33,17 @@ function extractLuaArray(source, tableName) {
   return [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1].toLowerCase());
 }
 
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+}
+
 test('C# RemakeTextSanitizer and Nakama Lua dictionaries stay 100% in sync', () => {
   const cs = fs.readFileSync(path.join(REPO_ROOT, 'Assets', '_Game', 'Scripts', 'Core', 'RemakeTextSanitizer.cs'), 'utf8');
   const lua = fs.readFileSync(path.join(__dirname, 'nakama-modules', 'khivanchitu.lua'), 'utf8');
@@ -36,75 +54,128 @@ test('C# RemakeTextSanitizer and Nakama Lua dictionaries stay 100% in sync', () 
   assert.deepEqual(new Set(extractCSharpArray(cs, 'ReservedSystemPrefixes')), new Set(extractLuaArray(lua, 'RESERVED_NAMES')));
 });
 
-test('Live LocalServer + Nakama RPCs (auth, privacy, OCC concurrency, name guard, gateway)', async (t) => {
+test('Windows /game/ path guard blocks Win32 extended paths, UNC, cross-drive, and traversal', () => {
+  const gameDir = path.join(REPO_ROOT, 'Builds', 'LocalWeb');
+  const blockedUrls = [
+    '/game/../../package.json',
+    '/game/%5c%5c%3f%5cC:%5cWindows%5cwin.ini',
+    '/game/%5c%5c.%5cC:%5cUsers',
+    '/game/%5c%5cevilhost%5cshare%5csecret',
+    '/game/D:/secrets.txt',
+    '/game/C:/Windows/win.ini',
+    '/game/Build/..%2f..%2fkeys.json',
+    '/game/index.html%00.png'
+  ];
+  for (const u of blockedUrls) {
+    assert.equal(resolveSafeGameFile(gameDir, u), null, `Expected path guard to block: ${u}`);
+  }
+  const okFile = resolveSafeGameFile(gameDir, '/game/index.html');
+  assert.ok(okFile && okFile.toLowerCase().endsWith(path.join('localweb', 'index.html')));
+});
+
+test('Auth validation matrix emits exact structured error codes & fields', () => {
+  assert.equal(validateUsername('').err.code, 'AUTH_USERNAME_EMPTY');
+  assert.equal(validateUsername('ab').err.code, 'AUTH_USERNAME_LENGTH');
+  assert.equal(validateUsername('a'.repeat(21)).err.code, 'AUTH_USERNAME_LENGTH');
+  assert.equal(validateUsername('user.dot').err.code, 'AUTH_USERNAME_INVALID_CHARS');
+  assert.equal(validateUsername('tên_việt').err.code, 'AUTH_USERNAME_INVALID_CHARS');
+  assert.equal(validateUsername('admin_pro').err.code, 'AUTH_USERNAME_RESERVED');
+  assert.equal(validateUsername('d\u200Bm_test').err.code, 'AUTH_USERNAME_PROFANITY');
+  assert.equal(validateUsername('thanh_van99').ok, true);
+
+  assert.equal(validateEmail('').err.code, 'AUTH_EMAIL_EMPTY');
+  assert.equal(validateEmail('not-an-email').err.code, 'AUTH_EMAIL_INVALID');
+  assert.equal(validateEmail('fake@kvct.local').err.code, 'AUTH_EMAIL_INVALID');
+  assert.equal(validateEmail('Player@Gmail.com').value, 'player@gmail.com');
+
+  assert.equal(validatePassword('').err.code, 'AUTH_PASSWORD_EMPTY');
+  assert.equal(validatePassword('12345').err.code, 'AUTH_PASSWORD_LENGTH');
+  assert.equal(validatePassword('      ').err.code, 'AUTH_PASSWORD_INVALID');
+  assert.equal(validatePassword('123456').err.code, 'AUTH_PASSWORD_TOO_WEAK');
+  assert.equal(validatePassword('thanh_van99', { username: 'thanh_van99' }).err.code, 'AUTH_PASSWORD_TOO_WEAK');
+  assert.equal(validatePassword('KiemDao#2026', { username: 'thanh_van99', confirmPassword: 'wrong' }).err.code, 'AUTH_PASSWORD_MISMATCH');
+  assert.equal(validatePassword('KiemDao#2026', { username: 'thanh_van99', confirmPassword: 'KiemDao#2026' }).ok, true);
+});
+
+test('Isolated LocalServer + Nakama v3 end-to-end (Auth, Email/OTP, Legacy Upgrade, Guest Unlink, 5-Layer Cloud, Security)', { timeout: 90000 }, async (t) => {
   if (!fs.existsSync(NAKAMA_EXE)) {
     t.skip('nakama.exe is not installed in LOCALAPPDATA yet');
     return;
   }
 
-  // Ensure 8080 isn't already held by an external stale instance before launching fresh code
-  const alreadyUp = await fetch(`${BASE_URL}/healthcheck`).then(r => r.ok).catch(() => false);
-  assert.equal(alreadyUp, false, 'Port 8080 is already in use; stop existing server before running tests');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kvct-test-'));
+  const webPort = await getFreePort();
+  const pgPort = await getFreePort();
+  // Ensure socket (P, P-1) and console (P+10, P+7) ports never collide with each other or live 7348-7351
+  const nakamaPort = 17450 + Math.floor(Math.random() * 1000);
+  const nakamaConsolePort = nakamaPort + 10;
+  const BASE_URL = `http://127.0.0.1:${webPort}`;
 
   const srv = spawn(process.execPath, ['server.mjs'], {
     cwd: __dirname,
-    env: { ...process.env },
+    env: {
+      ...process.env,
+      KHIVANTU_DATA_DIR: tmpDir,
+      KHIVANTU_NAKAMA_EXE: NAKAMA_EXE,
+      KHIVANTU_WEB_PORT: String(webPort),
+      KHIVANTU_PG_PORT: String(pgPort),
+      KHIVANTU_NAKAMA_PORT: String(nakamaPort),
+      KHIVANTU_NAKAMA_CONSOLE_PORT: String(nakamaConsolePort),
+      KHIVANTU_LOOPBACK_ONLY: '1'
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true
   });
+  let outLogs = '';
+  let errLogs = '';
+  srv.stdout.on('data', d => { outLogs += d.toString('utf8'); });
+  srv.stderr.on('data', d => { errLogs += d.toString('utf8'); });
 
   t.after(async () => {
+    try {
+      const keysFile = path.join(tmpDir, 'keys.json');
+      if (fs.existsSync(keysFile) && srv.exitCode === null) {
+        const k = JSON.parse(fs.readFileSync(keysFile, 'utf8'));
+        await fetch(`${BASE_URL}/internal/shutdown`, {
+          method: 'POST',
+          headers: { 'X-Runtime-Key': k.runtime },
+          signal: AbortSignal.timeout(3000)
+        }).catch(() => {});
+        await new Promise(resolve => {
+          const tm = setTimeout(resolve, 4000);
+          srv.once('exit', () => { clearTimeout(tm); resolve(); });
+        });
+      }
+    } catch {}
     if (srv.exitCode === null) {
-      srv.kill('SIGTERM');
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => { try { srv.kill(); } catch {} resolve(); }, 5000);
-        srv.once('exit', () => { clearTimeout(timer); resolve(); });
-      });
+      try { srv.kill(); } catch {}
     }
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
 
   let ready = false;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 80; i++) {
     if (srv.exitCode !== null) break;
     ready = await fetch(`${BASE_URL}/healthcheck`).then(r => r.ok).catch(() => false);
     if (ready) break;
     await new Promise(r => setTimeout(r, 400));
   }
-  assert.equal(ready, true, 'server.mjs failed to become healthy within 24s');
+  assert.equal(ready, true, `Isolated server.mjs failed to become healthy:\nSTDOUT:\n${outLogs}\nSTDERR:\n${errLogs}`);
 
-  const cfgRes = await fetch(`${BASE_URL}/api/config`);
-  assert.equal(cfgRes.status, 200);
-  const { key: serverKey } = await cfgRes.json();
-  assert.ok(serverKey);
+  const { key: serverKey } = await fetch(`${BASE_URL}/api/config`).then(r => r.json());
   const basicAuth = 'Basic ' + Buffer.from(`${serverKey}:`).toString('base64');
 
-  // 1. Gateway security & CORS/HEAD checks
-  const optRes = await fetch(`${BASE_URL}/v2/account/authenticate/device`, {
-    method: 'OPTIONS',
-    headers: { Origin: 'https://test.trycloudflare.com', 'Access-Control-Request-Headers': 'Authorization, Content-Type' }
-  });
-  assert.equal(optRes.status, 204);
-  assert.equal(optRes.headers.get('access-control-allow-origin'), 'https://test.trycloudflare.com');
-
-  const travRes = await fetch(`${BASE_URL}/game/../../package.json`);
-  assert.ok(travRes.status === 404 || travRes.status === 400);
-
-  if (fs.existsSync(path.join(REPO_ROOT, 'Builds', 'LocalWeb', 'Build', 'LocalWeb.wasm.gz'))) {
-    const headWasm = await fetch(`${BASE_URL}/game/Build/LocalWeb.wasm.gz`, { method: 'HEAD' });
-    assert.equal(headWasm.status, 200);
-    assert.match(headWasm.headers.get('cache-control') || '', /no-transform/);
-  }
-
-  async function authDevice(suffix) {
-    const r = await fetch(`${BASE_URL}/v2/account/authenticate/device?create=true`, {
+  async function postJson(p, body, token) {
+    const r = await fetch(`${BASE_URL}${p}`, {
       method: 'POST',
-      headers: { Authorization: basicAuth, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: `qa-audit-${Date.now()}-${suffix}` })
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
+      body: JSON.stringify(body)
     });
-    assert.equal(r.status, 200);
-    const j = await r.json();
-    const acc = await fetch(`${BASE_URL}/v2/account`, { headers: { Authorization: `Bearer ${j.token}` } }).then(x => x.json());
-    return { token: j.token, userId: acc.user.id };
+    const json = await r.json().catch(() => ({}));
+    return { status: r.status, json };
   }
 
   async function rpc(token, id, payload) {
@@ -113,68 +184,241 @@ test('Live LocalServer + Nakama RPCs (auth, privacy, OCC concurrency, name guard
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(JSON.stringify(payload))
     });
-    assert.equal(r.status, 200, `RPC ${id} HTTP ${r.status}`);
-    const env = await r.json();
-    return JSON.parse(env.payload);
+    const text = await r.text();
+    let parsed = null;
+    try {
+      const env = JSON.parse(text);
+      parsed = typeof env.payload === 'string' ? JSON.parse(env.payload) : env;
+    } catch {}
+    return { status: r.status, body: parsed };
   }
 
-  const [uA, uB, uC, uD] = await Promise.all([authDevice('a'), authDevice('b'), authDevice('c'), authDevice('d')]);
-  const tag = String(Date.now()).slice(-6);
+  // 1. Security checks: Path traversal, raw /v2/storage, direct leaderboard POST, rpc_internal_* blocked, strict CORS
+  assert.equal((await fetch(`${BASE_URL}/game/%5c%5c%3f%5cC:%5cWindows%5cwin.ini`)).status, 404);
+  assert.equal((await fetch(`${BASE_URL}/v2/storage/khivan_social/world_chat`)).status, 403);
+  assert.equal((await fetch(`${BASE_URL}/v2/rpc/rpc_internal_resolve_login`, { method: 'POST', body: '{}' })).status, 403);
+  assert.equal((await fetch(`${BASE_URL}/v2/leaderboard/luc_chien`, { method: 'POST', body: '{}' })).status, 405);
+  const badCors = await fetch(`${BASE_URL}/api/config`, { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } });
+  assert.equal(badCors.status, 403);
 
-  // 2. checkOnly=true must NOT reserve username
-  const uname = `audit${tag}`;
-  const chk = await rpc(uA.token, 'rpc_register_account_meta', { username: uname, checkOnly: true });
-  assert.equal(chk.ok, true);
-  assert.equal(chk.available, true);
-  const claimByB = await rpc(uB.token, 'rpc_register_account_meta', { username: uname });
-  assert.equal(claimByB.ok, true, 'User B should still be able to claim username after User A checkOnly');
+  // 2. Auth Register + Duplicate checks + Login (username & email) + Wrong Password + Progressive Lockout
+  const badReg = await postJson('/api/auth/register', { username: 'admin99', email: 'a@b.com', password: 'Strong#1', confirmPassword: 'Strong#1' });
+  assert.equal(badReg.status, 400);
+  assert.equal(badReg.json.code, 'AUTH_USERNAME_RESERVED');
+  assert.equal(badReg.json.field, 'username');
 
-  // 3. Failed rename must NOT drop User A's previous DaoName
-  const nameA = `KiemA${tag}`;
-  const nameB = `KiemB${tag}`;
-  assert.equal((await rpc(uA.token, 'rpc_claim_dao_name', { slotIndex: 0, daoName: nameA })).ok, true);
-  assert.equal((await rpc(uB.token, 'rpc_claim_dao_name', { slotIndex: 0, daoName: nameB })).ok, true);
-  const failedRename = await rpc(uA.token, 'rpc_claim_dao_name', { slotIndex: 0, daoName: nameB, previousDaoName: nameA });
-  assert.equal(failedRename.ok, false);
-  const stealOld = await rpc(uC.token, 'rpc_claim_dao_name', { slotIndex: 0, daoName: nameA });
-  assert.equal(stealOld.ok, false, 'Old DaoName must remain protected after failed rename');
-
-  // 4. Private DMs must have permission_read=0 (unreadable via /v2/storage by third party) & sanitize sender
-  const dmRes = await rpc(uA.token, 'rpc_post_dm', { targetUserId: uB.userId, daoName: 'dm', message: 'Xin chao dao huu' });
-  assert.equal(dmRes.ok, true);
-  assert.equal(dmRes.items[dmRes.items.length - 1].fromName, 'Đạo Hữu');
-  const dmKey = uA.userId < uB.userId ? `dm_${uA.userId}_${uB.userId}` : `dm_${uB.userId}_${uA.userId}`;
-  const snoopRes = await fetch(`${BASE_URL}/v2/storage/khivan_social/${dmKey}`, {
-    headers: { Authorization: `Bearer ${uC.token}` }
+  const reg1 = await postJson('/api/auth/register', {
+    username: 'kiem_tu_01',
+    email: 'kiemtu01@example.com',
+    password: 'StrongPassword#1',
+    confirmPassword: 'StrongPassword#1'
   });
-  const snoopJson = snoopRes.ok ? await snoopRes.json() : { objects: [] };
-  assert.equal((snoopJson.objects || []).length, 0, 'Third user must NOT be able to read private DM via /v2/storage');
+  assert.equal(reg1.status, 200);
+  assert.equal(reg1.json.ok, true);
+  assert.ok(reg1.json.token);
+  assert.ok(reg1.json.recoveryCode.startsWith('KVCT-'));
 
-  // 5. Concurrent OCC: 3 Ho Phap assists + 3 World Chat posts in parallel without lost updates
-  const assistResults = await Promise.all([
-    rpc(uB.token, 'rpc_assist_hophap', { targetUserId: uA.userId }),
-    rpc(uC.token, 'rpc_assist_hophap', { targetUserId: uA.userId }),
-    rpc(uD.token, 'rpc_assist_hophap', { targetUserId: uA.userId })
-  ]);
-  for (const ar of assistResults) assert.equal(ar.ok, true);
-  const hpState = await rpc(uA.token, 'rpc_get_my_hophap', {});
-  assert.equal(hpState.count, 3, 'All 3 concurrent Ho Phap assists must persist via OCC retry');
+  const dupEmail = await postJson('/api/auth/register', {
+    username: 'kiem_tu_02',
+    email: 'kiemtu01@example.com',
+    password: 'StrongPassword#2',
+    confirmPassword: 'StrongPassword#2'
+  });
+  assert.equal(dupEmail.status, 409);
+  assert.equal(dupEmail.json.code, 'AUTH_EMAIL_TAKEN');
 
-  const chatTokens = [`msgB_${tag}`, `msgC_${tag}`, `msgD_${tag}`];
-  const chatPosts = await Promise.all([
-    rpc(uB.token, 'rpc_post_world_chat', { daoName: 'B', kind: 'chat', message: chatTokens[0] }),
-    rpc(uC.token, 'rpc_post_world_chat', { daoName: 'C', kind: 'chat', message: chatTokens[1] }),
-    rpc(uD.token, 'rpc_post_world_chat', { daoName: 'D', kind: 'chat', message: chatTokens[2] })
-  ]);
-  for (const cp of chatPosts) assert.equal(cp.ok, true);
-  const worldChat = await rpc(uA.token, 'rpc_get_world_chat', {});
-  const textJoined = (worldChat.items || []).map(x => x.message).join(' ');
-  for (const tok of chatTokens) {
-    assert.ok(textJoined.includes(tok), `World chat missing concurrent message ${tok}`);
-  }
+  // Login by Email works
+  const loginByEmail = await postJson('/api/auth/login', { identifier: 'kiemtu01@example.com', password: 'StrongPassword#1' });
+  assert.equal(loginByEmail.status, 200);
+  assert.equal(loginByEmail.json.username, 'kiem_tu_01');
 
-  // 6. Rate-limit blocks rapid second chat from same user
-  const rapid = await rpc(uB.token, 'rpc_post_world_chat', { daoName: 'B', kind: 'chat', message: 'spam fast' });
-  assert.equal(rapid.ok, false);
-  assert.equal(rapid.error, 'rate_limited');
+  // Unknown account returns AUTH_ACCOUNT_NOT_FOUND
+  const unknownAcc = await postJson('/api/auth/login', { identifier: 'khongtontai99', password: 'StrongPassword#1' });
+  assert.equal(unknownAcc.status, 401);
+  assert.equal(unknownAcc.json.code, 'AUTH_ACCOUNT_NOT_FOUND');
+
+  // Wrong password returns AUTH_WRONG_PASSWORD with remainingAttempts
+  const wrongPw = await postJson('/api/auth/login', { identifier: 'kiem_tu_01', password: 'WrongPassword#9' });
+  assert.equal(wrongPw.status, 401);
+  assert.equal(wrongPw.json.code, 'AUTH_WRONG_PASSWORD');
+  assert.ok(wrongPw.json.remainingAttempts >= 1);
+
+  // 3. Forgot Password (GM fallback OTP saved on disk, NOT leaked in HTTP response) + Reset via OTP
+  const forgotRes = await postJson('/api/auth/forgot', { identifier: 'kiem_tu_01' });
+  assert.equal(forgotRes.status, 200);
+  assert.equal(forgotRes.json.ok, true);
+  assert.equal(forgotRes.json.otp, undefined, 'OTP must NEVER be returned to HTTP client!');
+  const pendingResets = JSON.parse(fs.readFileSync(path.join(tmpDir, 'pending_resets.json'), 'utf8'));
+  const issuedOtp = pendingResets.find(x => x.username === 'kiem_tu_01')?.otp;
+  assert.match(issuedOtp, /^\d{6}$/);
+
+  const resetRes = await postJson('/api/auth/reset', {
+    identifier: 'kiem_tu_01',
+    code: issuedOtp,
+    newPassword: 'ResetPassword#2',
+    confirmPassword: 'ResetPassword#2'
+  });
+  assert.equal(resetRes.status, 200);
+  assert.equal(resetRes.json.ok, true);
+
+  // Old password rejected, new password succeeds
+  assert.equal((await postJson('/api/auth/login', { identifier: 'kiem_tu_01', password: 'StrongPassword#1' })).status, 401);
+  const relogin = await postJson('/api/auth/login', { identifier: 'kiem_tu_01', password: 'ResetPassword#2' });
+  assert.equal(relogin.status, 200);
+
+  // Reset via One-Time Recovery Backup Code
+  const recReset = await postJson('/api/auth/reset', {
+    identifier: 'kiem_tu_01',
+    code: reg1.json.recoveryCode,
+    newPassword: 'FinalPassword#3',
+    confirmPassword: 'FinalPassword#3'
+  });
+  assert.equal(recReset.status, 200);
+  // Re-using recovery code must fail
+  assert.equal((await postJson('/api/auth/reset', {
+    identifier: 'kiem_tu_01',
+    code: reg1.json.recoveryCode,
+    newPassword: 'FinalPassword#4',
+    confirmPassword: 'FinalPassword#4'
+  })).status, 400);
+
+  const freshLogin = await postJson('/api/auth/login', { identifier: 'kiem_tu_01', password: 'FinalPassword#3' });
+  assert.equal(freshLogin.status, 200);
+  const tokA = freshLogin.json.token;
+
+  // 4. Legacy SHA-256 custom_id account seamlessly auto-upgrades on /api/auth/login!
+  const legacyUser = 'legacy_tu_si';
+  const legacyPass = 'OldPass#123';
+  const legacyCid = computeLegacyCustomAuthId(legacyUser, legacyPass);
+  const legCreate = await fetch(`${BASE_URL}/v2/account/authenticate/custom?create=true&username=${legacyUser}`, {
+    method: 'POST',
+    headers: { Authorization: basicAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: legacyCid })
+  });
+  assert.equal(legCreate.status, 200);
+  const legUpgradeLogin = await postJson('/api/auth/login', { identifier: legacyUser, password: legacyPass });
+  assert.equal(legUpgradeLogin.status, 200);
+  assert.equal(legUpgradeLogin.json.upgradedLegacy, true);
+  // Subsequent login uses bcrypt email seamlessly
+  const legSecondLogin = await postJson('/api/auth/login', { identifier: legacyUser, password: legacyPass });
+  assert.equal(legSecondLogin.status, 200);
+  assert.equal(legSecondLogin.json.upgradedLegacy, false);
+
+  // 5. Guest Link unlinks device ID so Guest login NEVER hijacks linked account!
+  const guestDevId = `kvct-guest-dev-${Date.now()}`;
+  const guestAuth = await fetch(`${BASE_URL}/v2/account/authenticate/device?create=true`, {
+    method: 'POST',
+    headers: { Authorization: basicAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: guestDevId })
+  }).then(r => r.json());
+  const guestAccBefore = await fetch(`${BASE_URL}/v2/account`, { headers: { Authorization: `Bearer ${guestAuth.token}` } }).then(r => r.json());
+  const linkRes = await postJson('/api/auth/link-guest', {
+    username: 'linked_guest_1',
+    email: 'linked1@example.com',
+    password: 'LinkedPass#1',
+    confirmPassword: 'LinkedPass#1',
+    guestDeviceId: guestDevId
+  }, guestAuth.token);
+  assert.equal(linkRes.status, 200);
+  // Logging in again with the same old guestDevId MUST create a brand-new userId, NOT the linked user!
+  const guestAfter = await fetch(`${BASE_URL}/v2/account/authenticate/device?create=true`, {
+    method: 'POST',
+    headers: { Authorization: basicAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: guestDevId })
+  }).then(r => r.json());
+  const guestAccAfter = await fetch(`${BASE_URL}/v2/account`, { headers: { Authorization: `Bearer ${guestAfter.token}` } }).then(r => r.json());
+  assert.notEqual(guestAccAfter.user.id, guestAccBefore.user.id, 'Old guest device MUST NOT log back into linked account!');
+
+  // 6. 5-Layer Cloud Save: Save v2, Anti-Wipe, OCC Conflict, Soft-Delete Trash & Restore, Rolling Backup
+  const slot0Json = JSON.stringify({ schemaVersion: 8, hasCreatedCharacter: true, daoName: 'Thanh Van', realmIndex: 2, subStage: 5 });
+  const save1 = await rpc(tokA, 'rpc_save_cloud_slots', {
+    expectedCloudSeq: 0,
+    deviceLabel: 'Chrome PC',
+    activeSlot: 0,
+    slots: [
+      { rev: 1, deletedAtMs: 0, json: slot0Json },
+      { rev: 0, deletedAtMs: 0, json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' }
+    ]
+  });
+  assert.equal(save1.body.ok, true);
+  assert.equal(save1.body.cloudSeq, 1);
+
+  // Anti-Wipe: sending empty slot0 without deletedAtMs MUST be blocked!
+  const wipeAttempt = await rpc(tokA, 'rpc_save_cloud_slots', {
+    expectedCloudSeq: 1,
+    deviceLabel: 'Fresh Safari',
+    activeSlot: 0,
+    slots: [
+      { rev: 0, deletedAtMs: 0, json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' }
+    ]
+  });
+  assert.equal(wipeAttempt.body.ok, false);
+  assert.equal(wipeAttempt.body.code, 'CLOUD_EMPTY_OVERWRITE_BLOCKED');
+
+  // OCC Conflict: stale expectedCloudSeq=0 rejected!
+  const stalePush = await rpc(tokA, 'rpc_save_cloud_slots', {
+    expectedCloudSeq: 0,
+    deviceLabel: 'Old Tab',
+    activeSlot: 0,
+    slots: [
+      { rev: 1, deletedAtMs: 0, json: slot0Json },
+      { rev: 0, deletedAtMs: 0, json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' }
+    ]
+  });
+  assert.equal(stalePush.body.ok, false);
+  assert.equal(stalePush.body.code, 'CLOUD_CONFLICT');
+  assert.equal(stalePush.body.serverSeq, 1);
+
+  // Explicit Delete archives into 7-Day Trash + creates Rolling Snapshot
+  const delPush = await rpc(tokA, 'rpc_save_cloud_slots', {
+    expectedCloudSeq: 1,
+    deviceLabel: 'Chrome PC',
+    activeSlot: 0,
+    slots: [
+      { rev: 2, deletedAtMs: Date.now(), json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' },
+      { rev: 0, deletedAtMs: 0, json: '' }
+    ]
+  });
+  assert.equal(delPush.body.ok, true);
+  assert.equal(delPush.body.cloudSeq, 2);
+
+  const backups = await rpc(tokA, 'rpc_list_cloud_backups', {});
+  assert.equal(backups.body.ok, true);
+  assert.ok(backups.body.snapshots.length >= 1, 'Should record before_delete snapshot');
+  assert.equal(backups.body.deletedSlots.length, 1, 'Deleted slot should be in 7-day trash');
+
+  const restoredTrash = await rpc(tokA, 'rpc_restore_deleted_slot', { trashId: backups.body.deletedSlots[0].id });
+  assert.equal(restoredTrash.body.ok, true);
+  assert.equal(restoredTrash.body.restoredSlotIndex, 0);
+
+  // 7. Chat Security: block announce forgery, strip <tags>, block stranger DM
+  const fakeAnnounce = await rpc(tokA, 'rpc_post_world_chat', { kind: 'announce', message: 'FAKE SYSTEM' });
+  assert.equal(fakeAnnounce.body.ok, false);
+  assert.equal(fakeAnnounce.body.error, 'forbidden_kind');
+
+  const richChat = await rpc(tokA, 'rpc_post_world_chat', { kind: 'chat', message: 'Xin chao <size=500>ban</size>' });
+  assert.equal(richChat.body.ok, true);
+  assert.equal(richChat.body.cleanedMessage.includes('<'), false);
+
+  const strangerDm = await rpc(tokA, 'rpc_post_dm', { targetUserId: guestAccAfter.user.id, message: 'Hello stranger' });
+  assert.equal(strangerDm.body.ok, false);
+  assert.equal(strangerDm.body.error, 'not_friends');
+
+  // 8. Authoritative Leaderboard RPC works & clamps astronomical scores
+  const lbSub = await rpc(tokA, 'rpc_submit_leaderboards', {
+    daoName: 'Thanh Van',
+    realmIndex: 0,
+    subStage: 5,
+    powerScore: 999999999999,
+    towerFloor: 5,
+    totalKills: 100,
+    alchemyLevel: 2
+  });
+  assert.equal(lbSub.body.ok, true);
+  assert.equal(lbSub.body.power, 500000, 'Realm 0 power must be clamped to physical ceiling');
 });

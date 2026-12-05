@@ -1,11 +1,17 @@
 import http from 'node:http';
 import https from 'node:https';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Resolver } from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { loadSmtpConfig, sendSmtpMail } from './auth-gateway.mjs';
+
+const CONSOLE_CSRF_TOKEN = randomBytes(24).toString('hex');
+const SMTP_FILE = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'KhiVanChiTu', 'LocalServer', 'smtp.json');
+const PENDING_RESETS_FILE = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'KhiVanChiTu', 'LocalServer', 'pending_resets.json');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,14 +94,26 @@ function writePublicUrlFile(url) {
   } catch { }
 }
 
-function tailFile(filePath, maxLines = 60) {
+function tailFile(filePath, maxLines = 60, maxBytes = 65536) {
+  let fd = null;
   try {
     if (!fs.existsSync(filePath)) return '(Chưa có log)';
-    const content = fs.readFileSync(filePath, 'utf8');
+    const st = fs.statSync(filePath);
+    if (st.size === 0) return '(Trống)';
+    const readLen = Math.min(st.size, maxBytes);
+    const startPos = Math.max(0, st.size - readLen);
+    const buf = Buffer.alloc(readLen);
+    fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buf, 0, readLen, startPos);
+    const content = buf.toString('utf8');
     const lines = content.split(/\r?\n/);
     return lines.slice(-maxLines).join('\n').trim() || '(Trống)';
   } catch (e) {
     return `(Không đọc được log: ${e.message})`;
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch { }
+    }
   }
 }
 
@@ -315,11 +333,31 @@ $result | ConvertTo-Json -Depth 4 -Compress
   }
 }
 
+async function requestGracefulServerShutdown() {
+  try {
+    if (!fs.existsSync(KEYS_FILE)) return false;
+    const keys = JSON.parse(fs.readFileSync(KEYS_FILE, 'utf8'));
+    if (!keys?.runtime) return false;
+    const res = await fetch('http://127.0.0.1:8080/internal/shutdown', {
+      method: 'POST',
+      headers: { 'X-Runtime-Key': keys.runtime },
+      signal: AbortSignal.timeout(2500)
+    });
+    if (res.ok) {
+      await new Promise((r) => setTimeout(r, 2600));
+      return true;
+    }
+  } catch { }
+  return false;
+}
+
 async function stopAllGameServerProcesses() {
   if (managedTunnel && !managedTunnel.killed) {
     try { managedTunnel.kill(); } catch { }
   }
   managedTunnel = null;
+  // First attempt graceful shutdown so server.mjs closes Nakama & pg.stop() cleanly (zero WAL corruption)
+  await requestGracefulServerShutdown();
   if (managedServer && !managedServer.killed) {
     try { managedServer.kill(); } catch { }
   }
@@ -330,9 +368,9 @@ $ErrorActionPreference = 'SilentlyContinue'
 $targets = Get-CimInstance Win32_Process | Where-Object {
   ($_.ProcessId -ne ${process.pid}) -and (
     ($_.Name -eq 'cloudflared.exe' -and ($_.CommandLine -match '127\\.0\\.0\\.1:8080' -or $_.ExecutablePath -match 'KhiVanChiTu\\\\LocalServer')) -or
-    ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'server\\.mjs') -or
+    ($_.Name -eq 'node.exe' -and $_.CommandLine -match 'server\\.mjs' -and $_.CommandLine -match 'LocalServer') -or
     ($_.Name -eq 'nakama.exe' -and $_.ExecutablePath -match 'KhiVanChiTu\\\\LocalServer') -or
-    ($_.Name -eq 'postgres.exe' -and $_.CommandLine -match 'KhiVanChiTu') -or
+    ($_.Name -eq 'postgres.exe' -and $_.CommandLine -match 'KhiVanChiTu\\\\LocalServer') -or
     ($_.Name -eq 'powershell.exe' -and $_.CommandLine -match 'Start-PublicHost\\.ps1')
   )
 }
@@ -569,7 +607,7 @@ async function getFullStatus() {
       localGame: 'http://127.0.0.1:8080/game/',
       nakamaConsole: 'http://127.0.0.1:7351/',
       nakamaUser: 'admin',
-      nakamaPassword: keys.console || keys.consolePassword || ''
+      hasNakamaPassword: Boolean(keys.console || keys.consolePassword)
     },
     metrics,
     timestamp: new Date().toISOString()
@@ -829,7 +867,7 @@ function renderHtml() {
           <div class="val" id="urlNakama">http://127.0.0.1:7351/</div>
         </div>
         <div class="mini-btns">
-          <button class="mini-btn" onclick="copyText(state.urls.nakamaPassword, 'Đã copy mật khẩu admin Nakama!')">Copy Pass</button>
+          <button class="mini-btn" onclick="copyNakamaPassword()">Copy Pass</button>
           <a class="mini-btn" href="http://127.0.0.1:7351/" target="_blank" rel="noopener">Mở</a>
         </div>
       </div>
@@ -868,6 +906,24 @@ function renderHtml() {
   </div>
 
   <div class="card">
+    <h2>Email SMTP (Quên Mật Khẩu Tự Động) &amp; Yêu Cầu Khôi Phục GM</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:8px;">
+      <input id="smtpHost" placeholder="SMTP Host (vd: smtp.gmail.com)" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+      <input id="smtpPort" placeholder="Port (587)" value="587" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+      <input id="smtpUser" placeholder="SMTP User / Gmail" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+      <input id="smtpPass" type="password" placeholder="App Password (để trống nếu giữ cũ)" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+      <input id="smtpFrom" placeholder="Email hiển thị người gửi" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+      <input id="smtpTestTo" placeholder="Email nhận thử nghiệm" style="padding:8px;border:1px solid #d7cbb8;border-radius:8px;" />
+    </div>
+    <div class="mini-btns" style="margin-bottom:10px;">
+      <button class="mini-btn" onclick="saveSmtpConfig()">Lưu SMTP</button>
+      <button class="mini-btn" onclick="testSmtpEmail()">Gửi Email Test</button>
+      <button class="mini-btn" onclick="refreshPendingResets()">Làm mới yêu cầu OTP</button>
+    </div>
+    <pre id="pendingResetsBox" class="logbox" style="max-height:140px;">Chưa có yêu cầu khôi phục mật khẩu thủ công.</pre>
+  </div>
+
+  <div class="card">
     <h2>Nhật Ký Hoạt Động Trực Tiếp (Live Logs)</h2>
     <div class="tabs">
       <button class="tab active" onclick="selectTab('serverOut', this)">Server Out</button>
@@ -898,9 +954,91 @@ function renderHtml() {
 </div>
 
 <script>
+const CONSOLE_TOKEN = ${JSON.stringify(CONSOLE_CSRF_TOKEN)};
 let state = { urls: {} };
 let activeTab = 'serverOut';
 let lastLogs = { serverOut: '', serverErr: '', tunnel: '' };
+
+function postHeaders(extra) {
+  return Object.assign({ 'X-Console-Token': CONSOLE_TOKEN, 'Content-Type': 'application/json' }, extra || {});
+}
+
+function setBadgeSafe(badge, cls, labelText) {
+  badge.className = 'badge ' + cls;
+  badge.textContent = '';
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  const lbl = document.createElement('span');
+  lbl.textContent = labelText;
+  badge.appendChild(dot);
+  badge.appendChild(lbl);
+}
+
+async function copyNakamaPassword() {
+  try {
+    const res = await fetch('/api/reveal-nakama-password', { method: 'POST', headers: postHeaders() });
+    const data = await res.json();
+    if (!res.ok || !data.password) { showToast('Không lấy được mật khẩu admin.'); return; }
+    copyText(data.password, 'Đã copy mật khẩu admin Nakama!');
+  } catch (e) {
+    showToast('Lỗi: ' + e.message);
+  }
+}
+
+async function loadSmtpForm() {
+  try {
+    const res = await fetch('/api/smtp-config', { headers: { 'X-Console-Token': CONSOLE_TOKEN }, cache: 'no-store' });
+    const d = await res.json();
+    if (d && d.host) {
+      document.getElementById('smtpHost').value = d.host || '';
+      document.getElementById('smtpPort').value = d.port || 587;
+      document.getElementById('smtpUser').value = d.user || '';
+      document.getElementById('smtpFrom').value = d.from || '';
+    }
+  } catch {}
+}
+
+async function saveSmtpConfig() {
+  try {
+    const payload = {
+      host: document.getElementById('smtpHost').value.trim(),
+      port: Number(document.getElementById('smtpPort').value || 587),
+      user: document.getElementById('smtpUser').value.trim(),
+      pass: document.getElementById('smtpPass').value,
+      from: document.getElementById('smtpFrom').value.trim()
+    };
+    const res = await fetch('/api/smtp-config', { method: 'POST', headers: postHeaders(), body: JSON.stringify(payload) });
+    const d = await res.json();
+    showToast(d.message || d.error || 'Đã lưu SMTP!');
+    document.getElementById('smtpPass').value = '';
+  } catch (e) { showToast('Lỗi lưu SMTP: ' + e.message); }
+}
+
+async function testSmtpEmail() {
+  const to = document.getElementById('smtpTestTo').value.trim();
+  if (!to) { showToast('Hãy nhập Email nhận thử nghiệm!'); return; }
+  showToast('Đang gửi Email test...');
+  try {
+    const res = await fetch('/api/smtp-test', { method: 'POST', headers: postHeaders(), body: JSON.stringify({ to }) });
+    const d = await res.json();
+    showToast(d.message || d.error || 'Xong!');
+  } catch (e) { showToast('Lỗi gửi test: ' + e.message); }
+}
+
+async function refreshPendingResets() {
+  try {
+    const res = await fetch('/api/pending-resets', { headers: { 'X-Console-Token': CONSOLE_TOKEN }, cache: 'no-store' });
+    const d = await res.json();
+    const box = document.getElementById('pendingResetsBox');
+    if (!d.items || !d.items.length) {
+      box.textContent = 'Chưa có yêu cầu khôi phục mật khẩu thủ công nào còn hiệu lực.';
+      return;
+    }
+    box.textContent = d.items.map(x =>
+      '[' + x.createdAtIso + '] Tài khoản: ' + x.username + ' | Email: ' + x.maskedEmail + ' | Mã OTP 10 phút: ' + x.otp
+    ).join('\\n');
+  } catch {}
+}
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -937,17 +1075,13 @@ async function refreshStatus() {
 
     const badge = document.getElementById('statusBadge');
     if (data.busy) {
-      badge.className = 'badge lan';
-      badge.innerHTML = '<span class="dot"></span><span>' + (data.actionMessage || 'Đang xử lý...') + '</span>';
+      setBadgeSafe(badge, 'lan', data.actionMessage || 'Đang xử lý...');
     } else if (data.mode === 'public') {
-      badge.className = 'badge public';
-      badge.innerHTML = '<span class="dot"></span><span>ĐANG CHẠY PUBLIC (INTERNET)</span>';
+      setBadgeSafe(badge, 'public', 'ĐANG CHẠY PUBLIC (INTERNET)');
     } else if (data.mode === 'lan') {
-      badge.className = 'badge lan';
-      badge.innerHTML = '<span class="dot"></span><span>ĐANG CHẠY CHỈ LAN</span>';
+      setBadgeSafe(badge, 'lan', 'ĐANG CHẠY CHỈ LAN');
     } else {
-      badge.className = 'badge stopped';
-      badge.innerHTML = '<span class="dot"></span><span>MÁY CHỦ ĐANG TẮT</span>';
+      setBadgeSafe(badge, 'stopped', 'MÁY CHỦ ĐANG TẮT');
     }
 
     ['btnPublic', 'btnLan', 'btnStop'].forEach(id => {
@@ -1027,7 +1161,7 @@ async function testPublicLink() {
 async function doAction(action) {
   showToast('Đang thực thi lệnh: ' + action + '...');
   try {
-    const res = await fetch('/api/' + action, { method: 'POST' });
+    const res = await fetch('/api/' + action, { method: 'POST', headers: postHeaders() });
     const data = await res.json();
     if (!res.ok) {
       showToast('Lỗi: ' + (data.error || res.status));
@@ -1066,7 +1200,7 @@ async function confirmShutdown(stopServer) {
   if (logsTimer) clearInterval(logsTimer);
   showToast(stopServer ? 'Đang tắt máy chủ & đóng App Console...' : 'Đang đóng App Console...');
   try {
-    await fetch('/api/console/shutdown?stopServer=' + (stopServer ? '1' : '0'), { method: 'POST' });
+    await fetch('/api/console/shutdown?stopServer=' + (stopServer ? '1' : '0'), { method: 'POST', headers: postHeaders() });
   } catch {}
   document.getElementById('shutdownDoneText').textContent = stopServer
     ? 'Đã tắt toàn bộ Máy Chủ Game, Cloudflare Tunnel và App Console (0 MB RAM). Nhấn icon "Khí Vận Server Console" trên Desktop để mở lại khi cần.'
@@ -1077,11 +1211,20 @@ async function confirmShutdown(stopServer) {
 
 refreshStatus();
 refreshLogs();
+loadSmtpForm();
+refreshPendingResets();
 statusTimer = setInterval(refreshStatus, 3000);
-logsTimer = setInterval(refreshLogs, 4000);
+logsTimer = setInterval(() => { refreshLogs(); refreshPendingResets(); }, 4000);
 </script>
 </body>
 </html>`;
+}
+
+function hasValidConsoleToken(req) {
+  const hdr = String(req.headers['x-console-token'] || '');
+  const a = Buffer.from(hdr, 'utf8');
+  const b = Buffer.from(CONSOLE_CSRF_TOKEN, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function isLoopbackRequest(req) {
@@ -1092,26 +1235,110 @@ function isLoopbackRequest(req) {
 
   if (req.method === 'POST') {
     const origin = (req.headers.origin || '').toLowerCase();
-    if (origin) {
-      try {
-        const u = new URL(origin);
-        if (!ALLOWED_HOSTS.has(u.host.toLowerCase())) return false;
-      } catch {
-        return false;
-      }
+    if (!origin) return false;
+    try {
+      const u = new URL(origin);
+      if (!ALLOWED_HOSTS.has(u.host.toLowerCase())) return false;
+    } catch {
+      return false;
     }
+    if (!hasValidConsoleToken(req)) return false;
   }
   return true;
+}
+
+function readSmallJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', c => {
+      raw += c;
+      if (raw.length > 16384) { req.destroy(); reject(new Error('Body too large')); }
+    });
+    req.on('end', () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('Invalid JSON')); }
+    });
+    req.on('error', reject);
+  });
 }
 
 const server = http.createServer(async (req, res) => {
   if (!isLoopbackRequest(req)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden: Local Control Console only accepts loopback requests.');
+    res.end('Forbidden: Local Control Console requires loopback Origin + session token.');
     return;
   }
 
-  const url = new URL(req.url || '/', `http://${req.headers.host}`);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host}`);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Invalid URL');
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/reveal-nakama-password') {
+    const keys = readKeys();
+    sendJson(res, 200, { ok: true, password: keys.console || keys.consolePassword || '' });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/smtp-config') {
+    if (!hasValidConsoleToken(req)) { sendJson(res, 403, { error: 'Forbidden' }); return; }
+    const cfg = await loadSmtpConfig(LOCAL_DATA);
+    sendJson(res, 200, cfg ? { host: cfg.host, port: cfg.port, user: cfg.user, from: cfg.from, configured: true } : { configured: false });
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/smtp-config') {
+    try {
+      const body = await readSmallJsonBody(req);
+      const prev = await loadSmtpConfig(LOCAL_DATA);
+      const next = {
+        host: String(body.host || '').trim(),
+        port: Number(body.port || 587),
+        secure: Number(body.port || 587) === 465,
+        user: String(body.user || '').trim(),
+        pass: body.pass ? String(body.pass) : (prev?.pass || ''),
+        from: String(body.from || body.user || '').trim()
+      };
+      fs.writeFileSync(SMTP_FILE, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+      sendJson(res, 200, { ok: true, message: 'Đã lưu cấu hình Email SMTP thành công!' });
+    } catch (e) {
+      sendJson(res, 400, { error: e.message || String(e) });
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/smtp-test') {
+    try {
+      const body = await readSmallJsonBody(req);
+      const cfg = await loadSmtpConfig(LOCAL_DATA);
+      if (!cfg) { sendJson(res, 400, { error: 'Chưa cấu hình SMTP.' }); return; }
+      await sendSmtpMail(cfg, {
+        to: String(body.to || '').trim(),
+        subject: '[Khí Vận Chi Tử] Kiểm tra kết nối Email SMTP',
+        text: 'Xin chào Admin! Hệ thống gửi mã OTP Quên mật khẩu của Khí Vận Chi Tử đã hoạt động thành công.'
+      });
+      sendJson(res, 200, { ok: true, message: 'Đã gửi Email thử nghiệm thành công!' });
+    } catch (e) {
+      sendJson(res, 500, { error: 'Gửi Email thất bại: ' + (e.message || String(e)) });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/pending-resets') {
+    if (!hasValidConsoleToken(req)) { sendJson(res, 403, { error: 'Forbidden' }); return; }
+    let items = [];
+    try {
+      if (fs.existsSync(PENDING_RESETS_FILE)) {
+        const now = Date.now();
+        items = JSON.parse(fs.readFileSync(PENDING_RESETS_FILE, 'utf8')).filter(x => (x.expiresAtMs || 0) > now);
+      }
+    } catch { items = []; }
+    sendJson(res, 200, { ok: true, items });
+    return;
+  }
 
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -1131,6 +1358,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/console/shutdown') {
+    if (actionBusy) {
+      sendJson(res, 409, { error: 'Đang có thao tác khác đang chạy, vui lòng chờ giây lát.' });
+      return;
+    }
     const stopServer = url.searchParams.get('stopServer') !== '0';
     try {
       if (stopServer) {

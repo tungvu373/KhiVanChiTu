@@ -9,10 +9,17 @@ New-Item -ItemType Directory -Force -Path $localData | Out-Null
 
 $cfExe = Join-Path $localData 'cloudflared.exe'
 if (-not (Test-Path $cfExe)) {
-    Write-Host '[1/3] Dang tai cloudflared.exe chinh chu tu Cloudflare (GitHub Releases)...' -ForegroundColor Cyan
-    $dlUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe'
-    Invoke-WebRequest -Uri $dlUrl -OutFile $cfExe -UseBasicParsing
-    Write-Host "Da tai xong: $cfExe" -ForegroundColor Green
+    Write-Host '[1/3] Dang tai cloudflared.exe (phien ban co dinh 2025.4.0) tu Cloudflare...' -ForegroundColor Cyan
+    $cfTmp = $cfExe + '.download'
+    $dlUrl = 'https://github.com/cloudflare/cloudflared/releases/download/2025.4.0/cloudflared-windows-amd64.exe'
+    Invoke-WebRequest -Uri $dlUrl -OutFile $cfTmp -UseBasicParsing
+    $sig = Get-AuthenticodeSignature -FilePath $cfTmp
+    if ($sig.Status -ne 'Valid' -or ($sig.SignerCertificate.Subject -notmatch 'Cloudflare')) {
+        Remove-Item -LiteralPath $cfTmp -Force -ErrorAction SilentlyContinue
+        throw "Xac minh chu ky so cloudflared.exe that bai (Status=$($sig.Status)). Da huy tai xuong de bao ve may!"
+    }
+    Move-Item -LiteralPath $cfTmp -Destination $cfExe -Force
+    Write-Host "Da tai & xac minh chu ky Cloudflare thanh cong: $cfExe" -ForegroundColor Green
 }
 
 if ($InstallOnly) {
@@ -57,7 +64,19 @@ try {
 }
 finally {
     if ($serverProc -and -not $serverProc.HasExited) {
-        Write-Host 'Dang tat Local Server...' -ForegroundColor Yellow
-        Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue
+        Write-Host 'Dang tat em ai Local Server (Nakama + PostgreSQL)...' -ForegroundColor Yellow
+        try {
+            $keysPath = Join-Path $localData 'keys.json'
+            if (Test-Path $keysPath) {
+                $keysObj = Get-Content -LiteralPath $keysPath -Raw | ConvertFrom-Json
+                if ($keysObj.runtime) {
+                    Invoke-WebRequest -Uri 'http://127.0.0.1:8080/internal/shutdown' -Method Post -Headers @{ 'X-Runtime-Key' = $keysObj.runtime } -TimeoutSec 3 -UseBasicParsing | Out-Null
+                    $serverProc.WaitForExit(5000) | Out-Null
+                }
+            }
+        } catch {}
+        if (-not $serverProc.HasExited) {
+            Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue
+        }
     }
 }
