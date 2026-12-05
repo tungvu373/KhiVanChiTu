@@ -7,8 +7,6 @@ import { networkInterfaces } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import EmbeddedPostgres from 'embedded-postgres';
-import { build } from 'esbuild';
 import proxyFactory from 'http-proxy-3';
 import {
   AuthRateLimiter,
@@ -17,7 +15,7 @@ import {
 } from './auth-gateway.mjs';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
-const defaultLocalData = join(process.env.LOCALAPPDATA, 'KhiVanChiTu', 'LocalServer');
+const defaultLocalData = join(process.env.LOCALAPPDATA || process.env.HOME || '/var/lib', 'KhiVanChiTu', 'LocalServer');
 const localData = process.env.KHIVANTU_DATA_DIR ? resolve(process.env.KHIVANTU_DATA_DIR) : defaultLocalData;
 const ports = {
   web: Number(process.env.KHIVANTU_WEB_PORT || 8080),
@@ -61,16 +59,22 @@ if (!existsSync(configPath)) {
   }), { flag: 'wx' });
 }
 const keys = JSON.parse(await readFile(configPath, 'utf8'));
+const defaultExeName = process.platform === 'win32' ? 'nakama.exe' : 'nakama';
 const exe = process.env.KHIVANTU_NAKAMA_EXE
   ? resolve(process.env.KHIVANTU_NAKAMA_EXE)
-  : (existsSync(join(localData, 'nakama.exe')) ? join(localData, 'nakama.exe') : join(defaultLocalData, 'nakama.exe'));
-if (!existsSync(exe)) throw new Error('Run .\\Install-Nakama.ps1 before starting.');
+  : (existsSync(join(localData, defaultExeName)) ? join(localData, defaultExeName) : join(defaultLocalData, defaultExeName));
+if (!existsSync(exe)) throw new Error('Nakama binary not found. Run Install-Nakama.ps1 (Windows) or deploy-linux/install-vps.sh (Linux).');
 
-const pg = new EmbeddedPostgres({
-  databaseDir: pgDir, user: 'postgres', password: keys.database, port: ports.postgres,
-  onLog: () => {}, onError: console.error
-});
-const databaseDsn = `postgres:${keys.database}@127.0.0.1:${ports.postgres}/postgres`;
+const useExternalPg = process.env.KHIVANTU_EXTERNAL_PG === '1' || process.env.KHIVANTU_EXTERNAL_PG === 'true';
+let pg = null;
+if (!useExternalPg) {
+  const { default: EmbeddedPostgres } = await import('embedded-postgres');
+  pg = new EmbeddedPostgres({
+    databaseDir: pgDir, user: 'postgres', password: keys.database, port: ports.postgres,
+    onLog: () => {}, onError: console.error
+  });
+}
+const databaseDsn = process.env.KHIVANTU_PG_DSN || `postgres:${keys.database}@127.0.0.1:${ports.postgres}/postgres`;
 const nakamaYamlPath = join(localData, 'nakama.runtime.yml');
 const yamlQuote = v => JSON.stringify(String(v));
 const nakamaConfigYaml = [
@@ -121,7 +125,7 @@ async function stop(code) {
     processNakama.kill();
     await Promise.race([exited, delay(3000)]);
   }
-  if (pgStarted) await pg.stop().catch(err => console.error(err));
+  if (pgStarted && pg) await pg.stop().catch(err => console.error(err));
   process.exit(code);
 }
 
@@ -158,7 +162,7 @@ const contentTypes = {
   '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.ttf': 'font/ttf', '.otf': 'font/otf'
 };
-const gameDir = resolve(dir, '../../Builds/LocalWeb');
+const gameDir = process.env.KHIVANTU_GAME_DIR ? resolve(process.env.KHIVANTU_GAME_DIR) : resolve(dir, '../../Builds/LocalWeb');
 const publicTunnel = process.env.KHIVANTU_PUBLIC_TUNNEL === '1' || process.env.KHIVANTU_PUBLIC_TUNNEL === 'true';
 const isLoopbackAddr = ip => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 const isLocal = req => {
@@ -266,15 +270,22 @@ function safeEqualStr(a, b) {
 }
 
 try {
-  const result = await build({
-    entryPoints: [join(dir, 'client.js')], bundle: true,
-    write: false, minify: true, target: 'safari15', platform: 'browser'
-  });
-  const browserBundle = result.outputFiles[0].contents;
-  const page = await readFile(join(dir, 'index.html'));
-  if (!existsSync(join(pgDir, 'PG_VERSION'))) await pg.initialise();
-  await pg.start();
-  pgStarted = true;
+  let browserBundle = Buffer.alloc(0);
+  let page = Buffer.alloc(0);
+  if (!publicTunnel) {
+    const { build } = await import('esbuild');
+    const result = await build({
+      entryPoints: [join(dir, 'client.js')], bundle: true,
+      write: false, minify: true, target: 'safari15', platform: 'browser'
+    });
+    browserBundle = result.outputFiles[0].contents;
+    page = await readFile(join(dir, 'index.html'));
+  }
+  if (!useExternalPg && pg) {
+    if (!existsSync(join(pgDir, 'PG_VERSION'))) await pg.initialise();
+    await pg.start();
+    pgStarted = true;
+  }
   await done(spawn(exe, ['migrate', 'up', '--config', nakamaYamlPath], { cwd: localData, stdio: 'inherit' }));
   processNakama = spawn(exe, ['--config', nakamaYamlPath], { cwd: localData, stdio: 'inherit' });
   processNakama.on('error', error => { console.error(error); void stop(1); });
