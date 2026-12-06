@@ -19,8 +19,8 @@
         <!-- MIDDLE STAGE: Crisp 2D Character Showcase floating above the 3 vertical slots -->
         <ui:VisualElement name="cs-stage-layout" picking-mode="Ignore" style="flex-grow: 1; justify-content: flex-end; margin-top: 6px;">
 
-            <!-- 2D CHARACTER SHOWCASE ART (Replaces low-poly 3D close-up!) -->
-            <ui:VisualElement name="cs-2d-showcase-wrap" picking-mode="Ignore" style="flex-grow: 1; align-items: center; justify-content: center; margin-bottom: 4px;">
+            <!-- 3D TURNTABLE DRAG AREA (Drag horizontally to rotate 3D cultivator 360 degrees!) -->
+            <ui:VisualElement name="cs-2d-showcase-wrap" picking-mode="Position" style="flex-grow: 1; align-items: center; justify-content: center; margin-bottom: 4px;">
                 <ui:VisualElement name="cs-2d-showcase-ring" picking-mode="Ignore" class="cs-2d-showcase-ring">
                     <ui:VisualElement name="cs-2d-showcase-art" picking-mode="Ignore" class="art-slot cs-2d-showcase-art" />
                     <ui:VisualElement name="cs-2d-showcase-frame" picking-mode="Ignore" class="full-screen art-slot" />
@@ -37,7 +37,7 @@
 
             <!-- MAIN PANEL: 3 VERTICAL CHARACTER SLOTS + CREATE / ENTER PANEL (Scrollable for compact/landscape phones) -->
             <ui:VisualElement name="cs-main-panel" class="panel-light" style="width: 100%; max-width: 520px; max-height: 66%; align-self: center; padding: 12px;">
-                <ui:ScrollView mode="Vertical" style="flex-shrink: 1; width: 100%;">
+                <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden" style="flex-shrink: 1; width: 100%;">
                     <!-- 3 VERTICAL SLOTS -->
                     <ui:Label text="Chọn Ô Lưu Tu Luyện (Xếp Dọc — Tối Đa 3 Nhân Vật):" class="text-muted" style="margin-bottom: 6px; font-size: 12px;" />
                     <ui:VisualElement name="cs-slots-vertical" style="flex-direction: column; width: 100%; margin-bottom: 8px;" />
@@ -57,6 +57,18 @@
                                 <ui:VisualElement name="ico-gender-male" picking-mode="Ignore" class="art-slot" style="width: 20px; height: 20px; margin-right: 5px; flex-shrink: 0;" />
                                 <ui:Label text="Nam Tu (Kiếm Tu)" picking-mode="Ignore" class="font-ui-semibold" style="font-size: 12px; margin: 0; padding: 0;" />
                             </ui:Button>
+                        </ui:VisualElement>
+
+                        <!-- Appearance Customization (Hair Style, Hair Color, Face Style) -->
+                        <ui:VisualElement name="cs-appearance-picker" style="margin-bottom: 8px; padding-top: 4px; border-top-width: 1px; border-top-color: rgba(200, 155, 60, 0.25);">
+                            <ui:Label text="Kiểu Tóc (6 Kiểu):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:VisualElement name="cs-hair-style-row" style="flex-direction: row; flex-wrap: wrap; margin-bottom: 5px;" />
+
+                            <ui:Label text="Màu Tóc (8 Màu):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:VisualElement name="cs-hair-color-row" style="flex-direction: row; flex-wrap: wrap; align-items: center; margin-bottom: 5px;" />
+
+                            <ui:Label text="Khuôn Mặt &amp; Thần Thái (6 Kiểu):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:VisualElement name="cs-face-style-row" style="flex-direction: row; flex-wrap: wrap;" />
                         </ui:VisualElement>
 
                         <!-- Dao Name Input (Unique 3–16 chars, meaningful, no profanity) -->

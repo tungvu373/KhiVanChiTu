@@ -48,7 +48,10 @@
                         </ui:VisualElement>
                         <ui:VisualElement picking-mode="Ignore" class="panel-compact hud-hero-card">
                             <ui:Label name="hud-dao-name" text="Thanh Vân Tử" picking-mode="Ignore" class="text-section hud-hero-name" />
-                            <ui:Label name="hud-realm-label" text="Luyện Khí · T1 (0%)" picking-mode="Ignore" class="text-gold hud-hero-realm" />
+                            <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; align-items: center; justify-content: space-between;">
+                                <ui:Label name="hud-realm-label" text="Luyện Khí · T1 (0%)" picking-mode="Ignore" class="text-gold hud-hero-realm" />
+                                <ui:Label name="hud-cp-label" text="LC 120" picking-mode="Ignore" class="font-ui-semibold hud-hero-cp" />
+                            </ui:VisualElement>
                             <ui:VisualElement picking-mode="Ignore" class="bar-track" style="position: relative; margin-top: 3px; height: 6px;">
                                 <ui:VisualElement name="hud-hp-trail" picking-mode="Ignore" class="bar-fill-hp-trail" style="width: 100%;" />
                                 <ui:VisualElement name="hud-hp-fill" picking-mode="Ignore" class="bar-fill-hp" style="width: 100%;" />
@@ -110,8 +113,16 @@
                 </ui:VisualElement>
                 <ui:Button name="btn-challenge-boss" text="Khiêu Chiến Boss!" class="btn-primary" style="display: none; margin-top: 4px; padding: 5px 18px; min-width: 126px; font-size: 11px;" />
                 <ui:VisualElement name="challenge-banner" class="pill-light" style="display: none; margin-top: 4px; padding: 4px 10px; border-color: #DFAA44;">
-                    <ui:Label name="challenge-banner-label" text="Tháp T1 · 45s" class="font-calligraphy text-gold" style="font-size: 13.5px; margin-right: 6px;" />
+                    <ui:Label name="challenge-banner-label" text="Tháp T1 · 03:00" class="font-calligraphy text-gold" style="font-size: 13.5px; margin-right: 6px;" />
                     <ui:Button name="btn-exit-challenge" text="Rời" class="btn-compact" style="padding: 2px 8px; font-size: 10.5px;" />
+                </ui:VisualElement>
+                <ui:VisualElement name="linear-stage-progress-bar" picking-mode="Ignore" class="linear-stage-progress-bar" style="display: none;" />
+                <ui:VisualElement name="injury-seclusion-banner" picking-mode="Ignore" class="pill-light injury-seclusion-pill" style="display: none;">
+                    <ui:Label name="injury-seclusion-label" text="Bế Quan Trị Thương · Còn 05:00 (Tạm khóa diệt quái)" picking-mode="Ignore" class="font-ui-semibold injury-seclusion-text" />
+                </ui:VisualElement>
+                <ui:VisualElement name="pvp-duel-waiting-pill" class="pill-light" style="display: none; margin-top: 4px; padding: 4px 10px; border-color: #DFA83E;">
+                    <ui:Label name="pvp-duel-waiting-label" text="Đang chờ Đạo Hữu phản hồi tỷ thí (20s)..." class="font-ui-semibold text-gold" style="font-size: 11px; margin-right: 8px;" />
+                    <ui:Button name="btn-pvp-cancel-invite" text="Hủy" class="btn-compact" style="padding: 2px 8px; font-size: 10px;" />
                 </ui:VisualElement>
                 <ui:VisualElement name="hud-offline-banner" class="hud-offline-banner" style="display: none;">
                     <ui:Label name="hud-offline-label" text="Ngoại tuyến · Đang lưu trên máy" class="font-ui-semibold" style="font-size: 10.5px; color: #FFD99A; margin: 0 8px 0 0; padding: 0;" />
@@ -541,6 +552,7 @@
                         <ui:VisualElement class="bar-track" style="height: 4px; margin-top: 2px;">
                             <ui:VisualElement name="pvp-left-mp-fill" class="bar-fill-mp" style="width: 55%;" />
                         </ui:VisualElement>
+                        <ui:Label name="pvp-left-swords-lbl" text="Phi Kiếm: 3/3" class="font-ui-semibold text-gold pvp-sword-count" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
@@ -560,20 +572,22 @@
                         <ui:VisualElement class="bar-track" style="height: 4px; width: 100%; margin-top: 2px;">
                             <ui:VisualElement name="pvp-right-mp-fill" class="bar-fill-mp" style="width: 55%;" />
                         </ui:VisualElement>
+                        <ui:Label name="pvp-right-swords-lbl" text="Phi Kiếm: 3/3" class="font-ui-semibold text-gold pvp-sword-count" style="-unity-text-align: middle-right;" />
                     </ui:VisualElement>
                     <ui:VisualElement name="pvp-right-avatar-host" class="pvp-fighter-avatar-slot" style="margin-right: 0; margin-left: 8px;" />
                 </ui:VisualElement>
             </ui:VisualElement>
 
-            <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; align-items: flex-end; justify-content: space-between; padding-bottom: 8px;">
-                <ui:VisualElement picking-mode="Ignore" style="flex-grow: 1; align-items: center;">
+            <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; align-items: flex-end; justify-content: space-between; padding-bottom: 8px; flex-wrap: wrap;">
+                <ui:VisualElement picking-mode="Ignore" style="flex-grow: 1; align-items: center; margin-bottom: 4px;">
                     <ui:VisualElement name="pvp-action-banner" class="pvp-action-banner">
                         <ui:Label name="pvp-action-label" text="Song phương khai kiếm, chuẩn bị giao đấu!" class="font-ui-semibold pvp-action-label" />
                     </ui:VisualElement>
                 </ui:VisualElement>
                 <ui:VisualElement style="flex-direction: row; align-items: center; flex-shrink: 0;">
-                    <ui:Button name="btn-pvp-speed" text="Tốc độ x1" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; margin-right: 6px;" />
-                    <ui:Button name="btn-pvp-skip" text="Bỏ Qua" class="btn-primary" style="padding: 6px 14px; font-size: 12px;" />
+                    <ui:Button name="btn-pvp-camera" text="Góc Nhìn: Trên Cao" class="btn-secondary" style="padding: 6px 10px; font-size: 11.5px; margin-right: 6px;" />
+                    <ui:Button name="btn-pvp-speed" text="Tốc độ x1" class="btn-secondary" style="padding: 6px 10px; font-size: 11.5px; margin-right: 6px;" />
+                    <ui:Button name="btn-pvp-skip" text="Bỏ Qua" class="btn-primary" style="padding: 6px 12px; font-size: 11.5px;" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
@@ -666,6 +680,66 @@
             <ui:VisualElement class="bar-track" style="width: 100%; height: 9px; margin-top: 12px;">
                 <ui:VisualElement name="stage-trans-fill" class="bar-fill-tuvi" style="width: 15%;" />
             </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+
+    <!-- =================================================
+         WORLD CHAT AVATAR ACTION POPOVER & PLAYER INSPECT MODAL
+         ================================================= -->
+    <ui:VisualElement name="chat-player-popover-backdrop" class="drawer-backdrop hide-in-mini" style="display: none; align-items: center; justify-content: center; padding: 16px;">
+        <ui:VisualElement name="chat-player-popover" class="panel-light chat-player-popover">
+            <ui:VisualElement style="flex-direction: row; align-items: center; margin-bottom: 10px;">
+                <ui:VisualElement name="chat-pop-avatar-host" style="width: 56px; height: 56px; margin-right: 10px; flex-shrink: 0;" />
+                <ui:VisualElement style="flex-grow: 1; flex-shrink: 1; min-width: 0;">
+                    <ui:Label name="chat-pop-name" text="Đạo Hữu" class="font-heading text-gold" style="font-size: 17px; margin: 0;" />
+                    <ui:Label name="chat-pop-meta" text="Trúc Cơ T3 · LC 12.4K" class="text-muted" style="font-size: 11.5px; margin-top: 2px; white-space: normal;" />
+                </ui:VisualElement>
+                <ui:Button name="btn-chat-pop-close" text="X" class="gp-close-btn" style="flex-shrink: 0;" />
+            </ui:VisualElement>
+            <ui:VisualElement name="chat-pop-detail-box" class="card-light" style="display: none; margin-bottom: 10px; padding: 8px 10px;">
+                <ui:Label name="chat-pop-detail-text" text="Đang tải hồ sơ..." class="text-body" style="font-size: 11.5px; white-space: normal;" />
+            </ui:VisualElement>
+            <ui:VisualElement style="flex-direction: row; flex-wrap: wrap; justify-content: space-between;">
+                <ui:Button name="btn-chat-pop-addfriend" text="Kết Bạn" class="btn-secondary" style="flex-grow: 1; margin-right: 5px; margin-bottom: 5px; padding: 7px 10px; font-size: 12px;" />
+                <ui:Button name="btn-chat-pop-inspect" text="Xem Thông Tin" class="btn-secondary" style="flex-grow: 1; margin-right: 5px; margin-bottom: 5px; padding: 7px 10px; font-size: 12px;" />
+                <ui:Button name="btn-chat-pop-duel" text="Tỷ Thí" class="btn-primary" style="flex-grow: 1; margin-bottom: 5px; padding: 7px 12px; font-size: 12px;" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+
+    <!-- =================================================
+         REAL-TIME PVP DUEL INVITE MODAL (20s Countdown, Accept / Decline)
+         ================================================= -->
+    <ui:VisualElement name="pvp-duel-invite-overlay" class="drawer-backdrop hide-in-mini" style="display: none; align-items: center; justify-content: center; padding: 16px;">
+        <ui:VisualElement name="pvp-duel-invite-card" class="panel-light" style="width: 370px; max-width: 94%; padding: 18px 20px; align-items: stretch;">
+            <ui:Label text="CHIẾN THƯ TỶ THÍ THỜI GIAN THỰC" class="font-calligraphy text-gold" style="font-size: 20px; -unity-text-align: middle-center; margin-bottom: 8px; white-space: normal;" />
+            <ui:VisualElement style="flex-direction: row; align-items: center; margin-bottom: 10px;">
+                <ui:VisualElement name="pvp-inv-avatar-host" style="width: 62px; height: 62px; margin-right: 10px; flex-shrink: 0;" />
+                <ui:VisualElement style="flex-grow: 1; flex-shrink: 1; min-width: 0;">
+                    <ui:Label name="pvp-inv-name" text="Đạo Hữu" class="font-heading text-gold" style="font-size: 17px; margin: 0;" />
+                    <ui:Label name="pvp-inv-meta" text="Nguyên Anh T5 · Lực Chiến 48.2K" class="text-body" style="font-size: 12px; margin-top: 2px; white-space: normal;" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label name="pvp-inv-penalty-warn" text="Quy tắc Luận Kiếm: Ai thua trận sẽ phải Bế Quan Trị Thương 5 phút (tạm khóa diệt quái &amp; phó bản)!" class="font-ui-semibold text-danger" style="font-size: 11.5px; white-space: normal; -unity-text-align: middle-center; margin-bottom: 8px;" />
+            <ui:VisualElement class="bar-track" style="height: 7px; width: 100%; margin-bottom: 4px;">
+                <ui:VisualElement name="pvp-inv-timer-fill" class="bar-fill-tuvi" style="width: 100%;" />
+            </ui:VisualElement>
+            <ui:Label name="pvp-inv-timer-label" text="Tự động từ chối sau 20s" class="text-muted" style="font-size: 11px; -unity-text-align: middle-center; margin-bottom: 12px;" />
+            <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
+                <ui:Button name="btn-pvp-inv-decline" text="Từ Chối" class="btn-secondary" style="flex-grow: 1; margin-right: 8px; height: 38px; font-size: 13px;" />
+                <ui:Button name="btn-pvp-inv-accept" text="Chấp Nhận Tỷ Thí" class="btn-primary" style="flex-grow: 1; height: 38px; font-size: 13px;" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+
+    <!-- =================================================
+         FLOATING ROLLING COMBAT POWER BANNER (Layers ABOVE Open Modals!)
+         ================================================= -->
+    <ui:VisualElement name="cp-rolling-host" picking-mode="Ignore" class="cp-rolling-host">
+        <ui:VisualElement name="cp-rolling-banner" picking-mode="Ignore" class="cp-rolling-banner" style="display: none;">
+            <ui:Label text="LỰC CHIẾN" picking-mode="Ignore" class="font-ui-semibold cp-rolling-tag" />
+            <ui:Label name="cp-rolling-value" text="12,500" picking-mode="Ignore" class="font-heading cp-rolling-value" />
+            <ui:Label name="cp-rolling-delta" text="▲ +420" picking-mode="Ignore" class="font-ui-semibold cp-rolling-delta cp-delta-up" />
         </ui:VisualElement>
     </ui:VisualElement>
 

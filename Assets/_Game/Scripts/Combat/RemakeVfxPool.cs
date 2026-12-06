@@ -701,19 +701,19 @@ namespace KhiVanChiTu.Remake
             _soulOrbPool?.SpawnSoulAbsorption(pos, isBoss);
         }
 
-        // 1. SKILL 1: LOI PHAT (Sustained 3.5s Wide AoE Storm r=6.5m, 8 staggered lightning columns + glowing fissure!)
-        public void SpawnLoiPhatLightning(Vector3 targetPos)
+        // 1. SKILL 1: LOI PHAT (Sustained 3.5s Wide AoE Storm r=6.5m in PvE; tight 0.95s burst in PvP!)
+        public void SpawnLoiPhatLightning(Vector3 targetPos, bool pvpCompact = false)
         {
-            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 1.2f);
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, pvpCompact ? 0.85f : 1.2f);
             _loiPhatStormCenter = targetPos;
-            _loiPhatStormRemaining = 3.5f;
+            _loiPhatStormRemaining = pvpCompact ? 0.95f : 3.5f;
             _loiPhatNextBoltTimer = 0.01f; // First main cluster strikes immediately!
 
-            // Wide glowing GOLDEN ground lightning fissure lasting the full 3.8s storm duration!
-            SpawnGroundCrack(targetPos, 6.5f, 3.8f,
+            // Wide glowing GOLDEN ground lightning fissure
+            SpawnGroundCrack(targetPos, pvpCompact ? 3.2f : 6.5f, pvpCompact ? 1.15f : 3.8f,
                 new Color(2.55f, 2.05f, 0.38f, 1f),
                 new Color(1.95f, 1.25f, 0.12f, 0.88f));
-            SpawnDomeBurst(targetPos, 0.45f, 6.2f, 0.65f,
+            SpawnDomeBurst(targetPos, 0.45f, pvpCompact ? 3.4f : 6.2f, pvpCompact ? 0.48f : 0.65f,
                 new Color(2.15f, 1.55f, 0.18f, 0.85f),
                 new Color(2.55f, 2.30f, 0.85f, 1.0f));
         }
@@ -782,31 +782,45 @@ namespace KhiVanChiTu.Remake
         }
 
         // 2. SKILL 2: AM DUONG THAI CUC DO (3D Counter-Rotating Taiji + Bagua Rings + Commercial Magic Circle!)
-        public void SpawnYinYangDomain(Vector3 center)
+        public void SpawnYinYangDomain(Vector3 center, bool pvpCompact = false)
         {
+            float dur = pvpCompact ? 1.55f : 4.6f;
             if (_bank != null && _bank.prefabMagicCircle != null)
-                PlayPooledPrefab(_bank.prefabMagicCircle, new Vector3(center.x, 0.12f, center.z), Quaternion.identity, 2.2f, 4.5f, poolSize: 2);
+                PlayPooledPrefab(_bank.prefabMagicCircle, new Vector3(center.x, 0.12f, center.z), Quaternion.identity, pvpCompact ? 1.65f : 2.2f, dur, poolSize: 2);
             if (_yinYangRoot != null)
             {
                 _yinYangRoot.position = new Vector3(center.x, 0.08f, center.z);
                 _yinYangRoot.localScale = Vector3.one * 0.4f;
                 _yinYangRoot.gameObject.SetActive(true);
-                _yinYangTimer = 4.6f;
+                _yinYangTimer = dur;
             }
             SpawnDomeBurst(center, 0.4f, 3.2f, 0.42f,
                 new Color(0.28f, 1.50f, 1.22f, 0.78f),
                 new Color(1.95f, 2.15f, 1.55f, 1f));
         }
 
-        // 3. SKILL 3: VAN KIEM QUY TONG (~3.4s 2-Phase Choreography):
-        //    Phase 1 (1.15s): 18 oversized (1.85x) 3D Golden Swords fan out BEHIND the cultivator's back!
-        //    Phase 2 (2.2s): Swords plunge BLADE-TIP-FIRST (nose-down) straight into the ground across the horde!
+        // 3. SKILL 3: VAN KIEM QUY TONG (Phase 9: 6-Step Cinematic Gate of Babylon Barrage + Colossal Overhead Finisher!)
         public void SpawnWanJianVolley(Vector3 targetPos) =>
-            SpawnWanJianVolley(targetPos, RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerTransformRef : null);
+            SpawnWanJianVolley(targetPos, RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerTransformRef : null, null, false, null);
 
-        public void SpawnWanJianVolley(Vector3 targetPos, Transform playerTr)
+        public void SpawnWanJianVolley(Vector3 targetPos, Transform playerTr, Transform primaryTarget = null, bool isPvpCompact = false, Action onMegaImpact = null)
         {
-            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, 1.35f);
+            TryClaimDominantFlash(VfxVisualPriority.MajorEvent, isPvpCompact ? 1.85f : 2.2f);
+            Mesh heroSwordMesh = _bank != null ? _bank.sword3DMesh : null;
+            Transform resolvedTarget = primaryTarget;
+            if (resolvedTarget == null && !isPvpCompact && RemakeArenaController.Instance != null)
+            {
+                var nearestActor = RemakeArenaController.Instance.FindNearestMonsterTo(targetPos);
+                if (nearestActor != null && nearestActor.IsAlive) resolvedTarget = nearestActor.transform;
+            }
+
+            var gateVfx = RemakeWanJianGateVfx.EnsureCreated(heroSwordMesh);
+            if (gateVfx != null)
+            {
+                gateVfx.PlayWanJianBarrage(playerTr, targetPos, resolvedTarget, isPvpCompact, onMegaImpact);
+                return;
+            }
+
             bool minimal = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal;
             int swordCount = minimal ? 10 : _rainSwordPool.Count;
 
@@ -941,7 +955,10 @@ namespace KhiVanChiTu.Remake
                 _palmTimer = 1.25f;
                 _palmImpacted = false;
                 if (_palmHandMesh != null)
+                {
                     _palmHandMesh.localPosition = new Vector3(0f, 7.2f, 0f);
+                    _palmHandMesh.localScale = new Vector3(2.35f, 2.35f, 2.35f); // Fix pancake scale-leak bug on 2nd+ casts!
+                }
             }
         }
 
@@ -1554,7 +1571,7 @@ namespace KhiVanChiTu.Remake
             slot.renderer.SetPropertyBlock(_mpb);
         }
 
-        private void SpawnDomeBurst(Vector3 pos, float startRad, float endRad, float duration, Color mainCol, Color rimCol)
+        public void SpawnDomeBurst(Vector3 pos, float startRad, float endRad, float duration, Color mainCol, Color rimCol)
         {
             ActiveDomeBurst pick = null;
             for (int i = 0; i < _domePool.Count; i++)
@@ -1577,7 +1594,7 @@ namespace KhiVanChiTu.Remake
             pick.root.gameObject.SetActive(true);
         }
 
-        private void SpawnGroundCrack(Vector3 pos, float radius, float duration, Color borderHdr, Color fillHdr)
+        public void SpawnGroundCrack(Vector3 pos, float radius, float duration, Color borderHdr, Color fillHdr)
         {
             ActiveGroundCrack pick = null;
             for (int i = 0; i < _crackPool.Count; i++)

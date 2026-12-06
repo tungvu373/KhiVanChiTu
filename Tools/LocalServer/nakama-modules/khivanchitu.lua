@@ -1091,6 +1091,11 @@ local function sanitize_public_profile(raw_profile, user_id, now_ms)
         gender = math.max(0, math.min(1, math.floor(tonumber(raw_profile.gender) or 0))),
         avatarId = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarId) or 0))),
         avatarFrame = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarFrame) or 0))),
+        hairStyleId = math.max(0, math.min(10, math.floor(tonumber(raw_profile.hairStyleId) or 0))),
+        hairColorId = math.max(0, math.min(12, math.floor(tonumber(raw_profile.hairColorId) or 0))),
+        faceStyleId = math.max(0, math.min(10, math.floor(tonumber(raw_profile.faceStyleId) or 0))),
+        gearAuraTier = math.max(0, math.min(4, math.floor(tonumber(raw_profile.gearAuraTier) or 0))),
+        gearSetId = math.max(0, math.min(3, math.floor(tonumber(raw_profile.gearSetId) or 0))),
         combatPower = math.max(0, math.min(1e15, tonumber(raw_profile.combatPower) or 0)),
         stageCode = stage_code,
         formationName = form_name,
@@ -1801,6 +1806,168 @@ local function rpc_consume_hophap(context, payload)
     return nk.json_encode({ ok = true, consumed = consumed_count })
 end
 
+-- =========================================================================
+-- PHASE 9: REAL-TIME PVP DUEL INVITE & DETERMINISTIC MATCH SYNC (20s TTL)
+-- =========================================================================
+local DUEL_INVITE_TTL_MS = 20000
+
+local function rpc_send_duel_invite(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or not is_valid_uuid(req.targetUserId) then
+        return nk.json_encode({ ok = false, error = "invalid_target", message = "Không tìm thấy Đạo Hữu mục tiêu!" })
+    end
+    local target_uid = req.targetUserId
+    if target_uid == context.user_id then
+        return nk.json_encode({ ok = false, error = "cannot_self_duel", message = "Không thể tự tỷ thí với chính mình!" })
+    end
+
+    local now_ms = nk.time()
+    local invite_id = "duel_" .. tostring(now_ms) .. "_" .. string.sub(context.user_id, 1, 8)
+    local snap_json = tostring(req.challengerSnapshotJson or "")
+    if #snap_json > 4096 then snap_json = string.sub(snap_json, 1, 4096) end
+
+    local rec = {
+        inviteId = invite_id,
+        status = "pending",
+        challengerId = context.user_id,
+        challengerName = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.challengerName or "Đạo Hữu"))), 24),
+        challengerRealm = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.challengerRealm or "Luyện Khí"))), 28),
+        challengerPower = math.max(0, math.min(1e15, tonumber(req.challengerPower) or 0)),
+        challengerGender = math.max(0, math.min(1, math.floor(tonumber(req.challengerGender) or 0))),
+        challengerAvatarId = math.max(0, math.min(20, math.floor(tonumber(req.challengerAvatarId) or 0))),
+        challengerAvatarFrame = math.max(0, math.min(20, math.floor(tonumber(req.challengerAvatarFrame) or 0))),
+        challengerSnapshotJson = snap_json,
+        targetUserId = target_uid,
+        targetName = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.targetName or "Đạo Hữu"))), 24),
+        defenderSnapshotJson = "",
+        sharedSeed = 0,
+        createdAtMs = now_ms,
+        expiresAtMs = now_ms + DUEL_INVITE_TTL_MS
+    }
+
+    -- Check if target already has an unexpired pending invite
+    local existing_in = read_storage(COLLECTION_SOCIAL, "duel_in_" .. target_uid, SYSTEM_USER_ID)
+    if existing_in and existing_in.status == "pending" and (tonumber(existing_in.expiresAtMs) or 0) > now_ms and existing_in.challengerId ~= context.user_id then
+        return nk.json_encode({ ok = false, error = "target_busy", message = "Đạo Hữu này đang có lời mời tỷ thí khác, vui lòng thử lại sau vài giây!" })
+    end
+
+    write_storage(COLLECTION_SOCIAL, "duel_in_" .. target_uid, rec, SYSTEM_USER_ID, 0)
+    write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
+    return nk.json_encode({ ok = true, inviteId = invite_id, expiresAtMs = rec.expiresAtMs, serverNowMs = now_ms })
+end
+
+local function rpc_poll_duel_invites(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local now_ms = nk.time()
+    local incoming = read_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, SYSTEM_USER_ID)
+    local outgoing = read_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, SYSTEM_USER_ID)
+
+    local in_out = nil
+    if incoming and type(incoming) == "table" and incoming.inviteId then
+        local exp = tonumber(incoming.expiresAtMs) or 0
+        if incoming.status == "pending" and exp > now_ms then
+            in_out = incoming
+            in_out.remainingMs = math.max(0, exp - now_ms)
+        end
+    end
+
+    local out_res = nil
+    if outgoing and type(outgoing) == "table" and outgoing.inviteId then
+        local exp = tonumber(outgoing.expiresAtMs) or 0
+        if outgoing.status == "pending" and exp <= now_ms then
+            outgoing.status = "expired"
+            write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, outgoing, SYSTEM_USER_ID, 0)
+            out_res = outgoing
+        elseif outgoing.status == "pending" or outgoing.status == "accepted" or outgoing.status == "declined" then
+            out_res = outgoing
+            out_res.remainingMs = math.max(0, exp - now_ms)
+            -- Once challenger consumes terminal status (accepted/declined/expired), mark delivered so it never fires twice
+            if outgoing.status ~= "pending" then
+                outgoing.status = "consumed"
+                write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, outgoing, SYSTEM_USER_ID, 0)
+            end
+        end
+    end
+
+    return nk.json_encode({
+        ok = true,
+        serverNowMs = now_ms,
+        incoming = in_out,
+        outgoing = out_res
+    })
+end
+
+local function rpc_respond_duel_invite(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or not req.inviteId then
+        return nk.json_encode({ ok = false, error = "invalid_request" })
+    end
+    local now_ms = nk.time()
+    local invite_id = tostring(req.inviteId)
+    local accept = (req.accept == true)
+    local cancel_own = (req.cancelOwn == true)
+
+    if cancel_own then
+        local out_rec = read_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, SYSTEM_USER_ID)
+        if out_rec and out_rec.inviteId == invite_id then
+            out_rec.status = "consumed"
+            write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, out_rec, SYSTEM_USER_ID, 0)
+            if out_rec.targetUserId then
+                local t_in = read_storage(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, SYSTEM_USER_ID)
+                if t_in and t_in.inviteId == invite_id and t_in.status == "pending" then
+                    t_in.status = "cancelled"
+                    write_storage(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, t_in, SYSTEM_USER_ID, 0)
+                end
+            end
+        end
+        return nk.json_encode({ ok = true, status = "cancelled" })
+    end
+
+    local rec = read_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, SYSTEM_USER_ID)
+    if not rec or rec.inviteId ~= invite_id then
+        return nk.json_encode({ ok = false, error = "invite_not_found", message = "Lời mời tỷ thí đã hết hạn hoặc bị hủy!" })
+    end
+    if rec.status ~= "pending" or (tonumber(rec.expiresAtMs) or 0) <= now_ms then
+        return nk.json_encode({ ok = false, error = "invite_expired", message = "Lời mời tỷ thí đã quá thời gian 20 giây!" })
+    end
+
+    if not accept then
+        rec.status = "declined"
+        write_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
+        if rec.challengerId then
+            write_storage(COLLECTION_SOCIAL, "duel_out_" .. rec.challengerId, rec, SYSTEM_USER_ID, 0)
+        end
+        return nk.json_encode({ ok = true, status = "declined" })
+    end
+
+    local def_snap = tostring(req.defenderSnapshotJson or "")
+    if #def_snap > 4096 then def_snap = string.sub(def_snap, 1, 4096) end
+    local shared_seed = (now_ms % 2147483000) + math.random(1, 99999)
+    rec.status = "accepted"
+    rec.defenderSnapshotJson = def_snap
+    rec.sharedSeed = shared_seed
+    write_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
+    if rec.challengerId then
+        write_storage(COLLECTION_SOCIAL, "duel_out_" .. rec.challengerId, rec, SYSTEM_USER_ID, 0)
+    end
+    return nk.json_encode({
+        ok = true,
+        status = "accepted",
+        inviteId = rec.inviteId,
+        sharedSeed = shared_seed,
+        challengerSnapshotJson = rec.challengerSnapshotJson,
+        defenderSnapshotJson = def_snap
+    })
+end
+
 ensure_leaderboards()
 -- Internal server-only Auth RPCs (guarded by require_internal_only)
 nk.register_rpc(rpc_internal_check_availability,    "rpc_internal_check_availability")
@@ -1836,4 +2003,7 @@ nk.register_rpc(rpc_get_dm_unread_summary,     "rpc_get_dm_unread_summary")
 nk.register_rpc(rpc_assist_hophap,         "rpc_assist_hophap")
 nk.register_rpc(rpc_get_my_hophap,         "rpc_get_my_hophap")
 nk.register_rpc(rpc_consume_hophap,        "rpc_consume_hophap")
-nk.logger_info("[KhiVanChiTu] Nakama Lua v3 loaded: Auth/Email/OTP + Authoritative BXH + 5-Layer CloudSave + Hardened Social ready.")
+nk.register_rpc(rpc_send_duel_invite,      "rpc_send_duel_invite")
+nk.register_rpc(rpc_poll_duel_invites,     "rpc_poll_duel_invites")
+nk.register_rpc(rpc_respond_duel_invite,   "rpc_respond_duel_invite")
+nk.logger_info("[KhiVanChiTu] Nakama Lua v3.1 loaded: Auth/Email/OTP + Authoritative BXH + 5-Layer CloudSave + RealTime PvP Duel Invite (34 RPCs) ready.")

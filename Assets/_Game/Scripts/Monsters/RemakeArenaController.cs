@@ -489,30 +489,52 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // Always tick GPU-instanced Horde rendering (pauses chase/attack during pacing/respawn/tribulation)
+            // Always tick GPU-instanced Horde rendering (pauses chase/attack during pacing/respawn/tribulation/injury seclusion)
             bool frostActive = engine != null && engine.IsFormationActive(1, out _);
-            _hordeManager?.TickHorde(
-                Time.deltaTime,
-                PlayerWorldPosition,
-                respawning || inTrib || IsCombatPausedByPacing,
-                frostActive ? 5.5f : 0f,
-                0.60f);
+            bool inInjury = engine != null && engine.IsInInjurySeclusion;
+            if (inInjury)
+            {
+                if (_hordeManager != null && _hordeManager.AliveCount > 0)
+                    _hordeManager.ClearAll();
+                for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+                {
+                    if (_activeMonsters[i] != null) Destroy(_activeMonsters[i].gameObject);
+                    _activeMonsters.RemoveAt(i);
+                }
+            }
+            else
+            {
+                _hordeManager?.TickHorde(
+                    Time.deltaTime,
+                    PlayerWorldPosition,
+                    respawning || inTrib || IsCombatPausedByPacing,
+                    frostActive ? 5.5f : 0f,
+                    0.60f);
+            }
 
             SyncFormationRingVisual();
 
             if (_formationPulseTimer > 0f)
                 _formationPulseTimer = Mathf.Max(0f, _formationPulseTimer - Time.deltaTime);
 
-            // Ground formation ring & realm aura: calm steady rotation, amplified & lingering when Formation active or skill cast!
+            // Multi-layer 2/3/4/5 counter-rotating Formation Ring Rig (+1, -1, +1, -1, +1 alternating directions!)
             bool hasActiveForm = SaveService.Current != null && SaveService.Current.activeMainFormation >= 0;
             if (groundFormationRing != null)
             {
-                float ringSpd = inTrib ? 42f : (_formationPulseTimer > 0f ? 16f : hasActiveForm ? 10f : 6f);
-                groundFormationRing.Rotate(0f, 0f, ringSpd * Time.deltaTime, Space.Self);
+                var ringRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
+                if (ringRig != null)
+                {
+                    ringRig.TickRotation(Time.deltaTime, inTrib, _formationPulseTimer > 0f, hasActiveForm || inInjury);
+                }
+                else
+                {
+                    float ringSpd = inTrib ? 42f : (_formationPulseTimer > 0f ? 16f : hasActiveForm ? 10f : 6f);
+                    groundFormationRing.Rotate(0f, 0f, ringSpd * Time.deltaTime, Space.Self);
+                }
                 float pulseBoost = _formationPulseTimer > 0f
-                    ? 1.14f + 0.06f * Mathf.Sin(Time.time * 3.6f)
+                    ? 1.12f + 0.05f * Mathf.Sin(Time.time * 3.6f)
                     : hasActiveForm
-                        ? 1.05f + 0.03f * Mathf.Sin(Time.time * 2.0f)
+                        ? 1.04f + 0.025f * Mathf.Sin(Time.time * 2.0f)
                         : 1.0f;
                 groundFormationRing.localScale = _baseGroundRingScale * pulseBoost;
             }
@@ -693,6 +715,9 @@ namespace KhiVanChiTu.Remake
             _spawnCooldown = 0f;
             GameplayEngine.Instance?.SetActiveBoss(false, "", 0, 0);
             GameplayEngine.Instance?.ResetStageRunStats();
+            if (RemakeLinearStageController.Instance != null)
+                RemakeLinearStageController.Instance.ResetToStageZero(playerTransform);
+            MeadowEnvironmentController.Instance?.RefreshStageAtmosphereFromSave();
             BeginIntroPacing(StageIntroPacingDuration);
         }
 
@@ -738,35 +763,49 @@ namespace KhiVanChiTu.Remake
             if (IsCombatPausedByPacing) return;
             if (_activeMonsters.Count > 0 || (_hordeManager != null && _hordeManager.HasActiveOrPending) || _spawnCooldown > 0f) return;
             var engine = GameplayEngine.Instance;
-            if (engine == null || engine.IsInTribulation || engine.IsRespawning || engine.IsAwaitingOreWave2Decision) return;
+            if (engine == null || engine.IsInTribulation || engine.IsRespawning || engine.IsInInjurySeclusion || engine.IsAwaitingOreWave2Decision) return;
 
             var stage = engine.GetCurrentStageSpec();
             GameplayEngine.GetWavePlan(engine.ActiveArenaMode, stage.isBossStage, engine.ActiveChallengeFloor,
                 out _totalWaves, out _waveCounts, out _finalWaveIsBoss);
 
-            _currentWaveIndex++;
-            if (_currentWaveIndex > _totalWaves)
+            int nextWave = _currentWaveIndex + 1;
+            if (nextWave > _totalWaves)
             {
                 if (engine.ActiveArenaMode == RemakeArenaMode.Campaign)
-                    _currentWaveIndex = 1; // Continuous idle wave loop in Campaign
+                    nextWave = 1; // Continuous idle wave loop in Campaign
                 else
                     return; // Challenge mode ends on last kill
             }
 
-            // Tinh Thiet Dong Wave 2 decision check before spawning Elite Wave 3
+            // Tinh Thiet Dong decision check after clearing Stage C (wave 3) before opening final gate to Stage D Boss!
             if (engine.ActiveArenaMode == RemakeArenaMode.SecretRealm &&
                 engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern &&
-                _currentWaveIndex == 3 &&
+                nextWave == _totalWaves &&
                 !engine.OreWave3Approved)
             {
-                _currentWaveIndex = 2; // Hold until player chooses Extract vs Dig Deeper
                 engine.RequestOreWave2Decision();
                 return;
             }
 
+            // Linear Multi-Stage Gate Progression (A -> B -> C -> Boss):
+            // After clearing stage i, open Spirit Seal gate to stage i+1 and wait until player walks into the next chamber!
+            var linearCtrl = RemakeLinearStageController.Instance;
+            if (linearCtrl != null && linearCtrl.StageCount >= _totalWaves && nextWave >= 2)
+            {
+                int targetStageIdx = nextWave - 1;
+                if (linearCtrl.ActiveStageIndex < targetStageIdx)
+                {
+                    if (!linearCtrl.IsAwaitingPlayerArrivalAtNextStage || linearCtrl.TargetNextStageIndex < targetStageIdx)
+                        linearCtrl.UnlockNextStage(targetStageIdx);
+                    return;
+                }
+            }
+
+            _currentWaveIndex = nextWave;
             int count = _waveCounts[Mathf.Clamp(_currentWaveIndex - 1, 0, _waveCounts.Length - 1)];
             bool isFinalWave = _currentWaveIndex >= _totalWaves;
-            Vector3 center = PlayerWorldPosition;
+            Vector3 center = (linearCtrl != null && linearCtrl.StageCount > 0) ? linearCtrl.ActiveStageCenter : PlayerWorldPosition;
             MonsterDefinitionSO[] pool = ResolveNormalPool(engine);
             MonsterDefinitionSO bossDef = ResolveBossDefinition(engine);
 
@@ -777,25 +816,51 @@ namespace KhiVanChiTu.Remake
                 var towerSpec = CultivationTable.GetDemonTowerFloorSpec(engine.ActiveChallengeFloor);
                 if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
-                    SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, center + new Vector3(1.0f, 0f, 2.6f));
+                    Vector3 bossPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(0f, 0f, 3.2f), 0.7f);
+                    SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, bossPos);
                     engine.SetActiveBoss(true, $"Hộ Tháp Tầng {engine.ActiveChallengeFloor}", towerSpec.hp, towerSpec.hp);
+                    MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
                     MeadowEnvironmentController.Instance?.AddCameraTrauma(0.24f);
-                    banner = $"Hộ Tháp Thủ Lĩnh Tầng {engine.ActiveChallengeFloor} xuất hiện!";
+                    OnBossEntranceBannerRequested?.Invoke($"Hộ Tháp Tầng {engine.ActiveChallengeFloor}");
+                    banner = $"Đài Thủ Lĩnh Tầng {engine.ActiveChallengeFloor} — Hộ Tháp Yêu Vương xuất hiện!";
                 }
                 else if (pool != null && pool.Length > 0)
                 {
-                    double waveHp = _finalWaveIsBoss ? Math.Round(towerSpec.hp * 0.22) : towerSpec.hp;
+                    double waveHp = _finalWaveIsBoss ? Math.Round(towerSpec.hp * 0.24) : towerSpec.hp;
                     SpawnWaveRingCustom(pool, count, waveHp, towerSpec.dmg, center, isFinalWave && !_finalWaveIsBoss);
-                    banner = isFinalWave ? $"Tầng {engine.ActiveChallengeFloor} — Đợt Cuối (Tinh Anh)!" : $"Vạn Yêu Tháp T{engine.ActiveChallengeFloor} — Đợt {_currentWaveIndex}/{_totalWaves}";
+                    string nodeTag = linearCtrl != null && _currentWaveIndex - 1 < linearCtrl.StageCount
+                        ? linearCtrl.Stages[_currentWaveIndex - 1].title
+                        : $"Điểm {_currentWaveIndex}/{_totalWaves}";
+                    banner = isFinalWave
+                        ? $"Vạn Yêu Tháp T{engine.ActiveChallengeFloor} · {nodeTag} (Tinh Anh Trấn Tầng)!"
+                        : $"Vạn Yêu Tháp T{engine.ActiveChallengeFloor} · {nodeTag} ({_currentWaveIndex}/{_totalWaves})";
                 }
             }
             else if (engine.ActiveArenaMode == RemakeArenaMode.SecretRealm)
             {
                 var srSpec = CultivationTable.GetSecretRealmTierSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
-                if (pool != null && pool.Length > 0)
+                if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
-                    double hpScale = (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern && isFinalWave) ? 1.25 : 1.0;
-                    SpawnWaveRingCustom(pool, count, srSpec.hp * hpScale, srSpec.dmg, center, isFinalWave);
+                    string srBossName = engine.ActiveSecretRealmKind switch
+                    {
+                        RemakeSecretRealmKind.SwordTomb => "Kiếm Hồn Thủ Lĩnh",
+                        RemakeSecretRealmKind.HerbGarden => "Dược Linh Yêu Vương",
+                        _ => "Khoáng Mạch Thạch Vương"
+                    };
+                    double bossHp = Math.Max(120, Math.Round(srSpec.hp * (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern ? 2.6 : 2.35)));
+                    double bossDmg = Math.Max(6, Math.Round(srSpec.dmg * 1.45));
+                    Vector3 bossPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(0f, 0f, 3.4f), 0.75f);
+                    SpawnOneCustom(bossDef, bossHp, bossDmg, bossPos);
+                    engine.SetActiveBoss(true, srBossName, bossHp, bossHp);
+                    MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
+                    MeadowEnvironmentController.Instance?.AddCameraTrauma(0.26f);
+                    OnBossEntranceBannerRequested?.Invoke(srBossName);
+                    banner = $"{srSpec.title} — Thủ Lĩnh Bí Cảnh {srBossName} giáng lâm!";
+                }
+                else if (pool != null && pool.Length > 0)
+                {
+                    double hpScale = (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern && _currentWaveIndex >= 3) ? 1.22 : 1.0;
+                    SpawnWaveRingCustom(pool, count, srSpec.hp * hpScale, srSpec.dmg, center, _currentWaveIndex == 3);
                     if (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.HerbGarden && engine.IsHerbGuardModeActive && _activeMonsters.Count > 0)
                     {
                         _activeMonsters[0].SetHerbGuardInvader(true);
@@ -804,7 +869,10 @@ namespace KhiVanChiTu.Remake
                     {
                         RemakeVfxPool.Instance?.SpawnTutorialEmbryoRing(center + new Vector3(0f, 0.2f, 2.4f));
                     }
-                    banner = isFinalWave ? $"{srSpec.title} — Đợt Cuối (Thủ Vệ Tinh Anh)!" : $"{srSpec.title} — Đợt {_currentWaveIndex}/{_totalWaves}";
+                    string nodeTag = linearCtrl != null && _currentWaveIndex - 1 < linearCtrl.StageCount
+                        ? $"{linearCtrl.Stages[_currentWaveIndex - 1].code} · {linearCtrl.Stages[_currentWaveIndex - 1].title}"
+                        : $"Điểm {_currentWaveIndex}/{_totalWaves}";
+                    banner = $"{srSpec.title} — {nodeTag}";
                 }
             }
             else if (_finalWaveIsBoss && isFinalWave)
@@ -1170,6 +1238,17 @@ namespace KhiVanChiTu.Remake
         {
             if (groundFormationRing == null) return;
             int activeMain = SaveService.Current != null ? SaveService.Current.activeMainFormation : -1;
+            int activeSub = SaveService.Current != null ? SaveService.Current.activeSubFormation : -1;
+            bool inInjury = GameplayEngine.Instance != null && GameplayEngine.Instance.IsInInjurySeclusion;
+
+            var ringRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
+            if (ringRig != null)
+            {
+                ringRig.SyncFormations(activeMain, activeSub, inInjury);
+                _lastTintedFormation = activeMain;
+                return;
+            }
+
             if (activeMain == _lastTintedFormation) return;
             _lastTintedFormation = activeMain;
 

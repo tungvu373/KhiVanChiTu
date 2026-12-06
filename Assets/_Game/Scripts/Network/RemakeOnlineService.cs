@@ -117,6 +117,11 @@ namespace KhiVanChiTu.Remake
             public int gender;
             public int avatarId;
             public int avatarFrame;
+            public int hairStyleId;
+            public int hairColorId;
+            public int faceStyleId;
+            public int gearAuraTier;
+            public int gearSetId;
             public string kind; // "chat" or "announce"
             public string message;
             public long ts;
@@ -134,6 +139,11 @@ namespace KhiVanChiTu.Remake
             public int gender;
             public int avatarId;
             public int avatarFrame;
+            public int hairStyleId;
+            public int hairColorId;
+            public int faceStyleId;
+            public int gearAuraTier;
+            public int gearSetId;
             public int mainSwordLv = 1;
             public int towerFloor;
             public string formationName;
@@ -148,6 +158,11 @@ namespace KhiVanChiTu.Remake
             public int gender;
             public int avatarId;
             public int avatarFrame;
+            public int hairStyleId;
+            public int hairColorId;
+            public int faceStyleId;
+            public int gearAuraTier;
+            public int gearSetId;
             public string realmText;
             public string combatPowerText;
             public int mainSwordLv = 1;
@@ -184,6 +199,11 @@ namespace KhiVanChiTu.Remake
             public int gender;
             public int avatarId;
             public int avatarFrame;
+            public int hairStyleId;
+            public int hairColorId;
+            public int faceStyleId;
+            public int gearAuraTier;
+            public int gearSetId;
             public int realmIndex;
             public int subStage = 1;
             public double combatPower;
@@ -560,6 +580,13 @@ namespace KhiVanChiTu.Remake
             {
                 _pollTimer = 0f;
                 StartCoroutine(PollWorldChatAndHoPhapRoutine());
+            }
+
+            _duelPollTimer += Time.unscaledDeltaTime;
+            if (_duelPollTimer >= 1.6f && !_isPollingDuel)
+            {
+                _duelPollTimer = 0f;
+                StartCoroutine(PollDuelInvitesRoutine());
             }
 
             _scoreSyncTimer += Time.unscaledDeltaTime;
@@ -1811,6 +1838,18 @@ namespace KhiVanChiTu.Remake
             int pvpSwords = cur.equippedSwordLevels != null ? Mathf.Clamp(cur.equippedSwordLevels.Count, 1, 8) : 1;
             var ic = System.Globalization.CultureInfo.InvariantCulture;
 
+            int gearAuraTier = 0;
+            int gearSetId = 0;
+            if (cur.equippedGear != null)
+            {
+                for (int gi = 0; gi < cur.equippedGear.Count; gi++)
+                {
+                    var g = cur.equippedGear[gi];
+                    if (g == null) continue;
+                    if ((int)g.rarity > gearAuraTier) gearAuraTier = (int)g.rarity;
+                    if (g.slot == RemakeEquipSlot.Robe) gearSetId = (int)g.setId;
+                }
+            }
             string cardJson =
                 $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\"," +
                 $"\"realmIndex\":{cur.realmIndex}," +
@@ -1818,6 +1857,11 @@ namespace KhiVanChiTu.Remake
                 $"\"gender\":{(int)cur.gender}," +
                 $"\"avatarId\":{cur.equippedAvatarId}," +
                 $"\"avatarFrame\":{cur.equippedAvatarFrame}," +
+                $"\"hairStyleId\":{cur.hairStyleId}," +
+                $"\"hairColorId\":{cur.hairColorId}," +
+                $"\"faceStyleId\":{cur.faceStyleId}," +
+                $"\"gearAuraTier\":{gearAuraTier}," +
+                $"\"gearSetId\":{gearSetId}," +
                 $"\"combatPower\":{Math.Round(pwr).ToString(ic)}," +
                 $"\"bestSwordLevel\":{bestSword}," +
                 $"\"towerFloor\":{cur.demonTowerHighestFloor}," +
@@ -2647,5 +2691,262 @@ namespace KhiVanChiTu.Remake
         [Serializable] private sealed class PublicProfileBatchResponse { public bool ok; public PublicProfileCard[] profiles; }
         [Serializable] private sealed class DmUnreadSummaryItem { public string friendId; public long lastTs; public string lastFromId; public string lastMsg; }
         [Serializable] private sealed class DmUnreadSummaryResponse { public bool ok; public DmUnreadSummaryItem[] items; }
+
+        // =========================================================
+        // PHASE 9: REAL-TIME PVP DUEL INVITES & DETERMINISTIC MATCH SYNC
+        // =========================================================
+        [Serializable]
+        public sealed class RealtimeDuelInvite
+        {
+            public string inviteId;
+            public string status;
+            public string challengerId;
+            public string challengerName;
+            public string challengerRealm;
+            public double challengerPower;
+            public int challengerGender;
+            public int challengerAvatarId;
+            public int challengerAvatarFrame;
+            public string challengerSnapshotJson;
+            public string targetUserId;
+            public string targetName;
+            public string defenderSnapshotJson;
+            public int sharedSeed;
+            public long remainingMs;
+        }
+
+        [Serializable]
+        private sealed class DuelSendResponse { public bool ok; public string inviteId; public string error; public string message; }
+
+        [Serializable]
+        private sealed class DuelPollResponse
+        {
+            public bool ok;
+            public long serverNowMs;
+            public RealtimeDuelInvite incoming;
+            public RealtimeDuelInvite outgoing;
+        }
+
+        [Serializable]
+        private sealed class DuelRespondResponse
+        {
+            public bool ok;
+            public string status;
+            public string inviteId;
+            public int sharedSeed;
+            public string challengerSnapshotJson;
+            public string defenderSnapshotJson;
+            public string error;
+            public string message;
+        }
+
+        public event Action<RealtimeDuelInvite> OnRealtimeDuelInviteReceived;
+        public event Action<string, string, float> OnOutgoingDuelInviteUpdated; // (inviteId, targetName, remainingSec; empty when cleared)
+        public event Action<PvpFighterSnapshot, PvpFighterSnapshot, int, bool> OnRealtimeDuelMatchReady; // (challenger, defender, sharedSeed, viewerIsChallenger)
+
+        public RealtimeDuelInvite ActiveIncomingDuelInvite { get; private set; }
+        public string ActiveOutgoingDuelInviteId { get; private set; }
+        public string ActiveOutgoingDuelTargetName { get; private set; }
+
+        private float _duelPollTimer;
+        private bool _isPollingDuel;
+        private string _lastNotifiedIncomingInviteId = "";
+        private string _lastLaunchedMatchInviteId = "";
+
+        public void SendRealtimeDuelInvite(string targetUserId, string targetDaoName, Action<bool, string> onSent = null)
+        {
+            if (!IsConnected || string.IsNullOrEmpty(targetUserId))
+            {
+                onSent?.Invoke(false, "Cần kết nối máy chủ để gửi lời mời tỷ thí thời gian thực!");
+                return;
+            }
+            var eng = GameplayEngine.Instance;
+            if (eng != null && eng.IsInInjurySeclusion)
+            {
+                string msg = $"Đang Bế Quan Trị Thương (còn {GameplayEngine.FormatCountdownMmSs(eng.InjurySeclusionRemainingSec)}), chưa thể thách đấu!";
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, msg, RemakeNotifyZone.GrandTop, true);
+                onSent?.Invoke(false, msg);
+                return;
+            }
+            StartCoroutine(SendRealtimeDuelInviteRoutine(targetUserId, targetDaoName, onSent));
+        }
+
+        public void RespondRealtimeDuelInvite(string inviteId, bool accept)
+        {
+            if (!IsConnected || string.IsNullOrEmpty(inviteId)) return;
+            StartCoroutine(RespondRealtimeDuelInviteRoutine(inviteId, accept, cancelOwn: false));
+        }
+
+        public void CancelOutgoingDuelInvite()
+        {
+            if (string.IsNullOrEmpty(ActiveOutgoingDuelInviteId)) return;
+            string id = ActiveOutgoingDuelInviteId;
+            ActiveOutgoingDuelInviteId = "";
+            ActiveOutgoingDuelTargetName = "";
+            OnOutgoingDuelInviteUpdated?.Invoke("", "", 0f);
+            if (IsConnected)
+                StartCoroutine(RespondRealtimeDuelInviteRoutine(id, false, cancelOwn: true));
+        }
+
+        private IEnumerator SendRealtimeDuelInviteRoutine(string targetUid, string targetName, Action<bool, string> onSent)
+        {
+            var eng = GameplayEngine.Instance;
+            var save = SaveService.Current;
+            var snap = PvpFighterSnapshot.BuildFromLocalPlayer(save, eng);
+            string snapJson = JsonUtility.ToJson(snap);
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            string inner =
+                $"{{\"targetUserId\":\"{EscapeJson(targetUid)}\"," +
+                $"\"targetName\":\"{EscapeJson(targetName ?? "Đạo Hữu")}\"," +
+                $"\"challengerName\":\"{EscapeJson(snap.daoName)}\"," +
+                $"\"challengerRealm\":\"{EscapeJson(snap.realmText)}\"," +
+                $"\"challengerPower\":{Math.Round(snap.combatPower).ToString(ic)}," +
+                $"\"challengerGender\":{(int)snap.gender}," +
+                $"\"challengerAvatarId\":{snap.avatarId}," +
+                $"\"challengerAvatarFrame\":{snap.avatarFrame}," +
+                $"\"challengerSnapshotJson\":\"{EscapeJson(snapJson)}\"}}";
+
+            yield return PostRpcRoutine("rpc_send_duel_invite", inner, json =>
+            {
+                var res = JsonUtility.FromJson<DuelSendResponse>(json);
+                if (res != null && res.ok && !string.IsNullOrEmpty(res.inviteId))
+                {
+                    ActiveOutgoingDuelInviteId = res.inviteId;
+                    ActiveOutgoingDuelTargetName = targetName ?? "Đạo Hữu";
+                    OnOutgoingDuelInviteUpdated?.Invoke(res.inviteId, ActiveOutgoingDuelTargetName, 20f);
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, $"Đã gửi chiến thư tỷ thí tới {ActiveOutgoingDuelTargetName} (chờ 20s)!", RemakeNotifyZone.GrandTop);
+                    onSent?.Invoke(true, res.inviteId);
+                }
+                else
+                {
+                    string err = !string.IsNullOrEmpty(res?.message) ? res.message : "Không thể gửi lời mời tỷ thí lúc này!";
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, err, RemakeNotifyZone.GrandTop, true);
+                    onSent?.Invoke(false, err);
+                }
+            }, () => onSent?.Invoke(false, "Mất kết nối máy chủ."));
+        }
+
+        private IEnumerator RespondRealtimeDuelInviteRoutine(string inviteId, bool accept, bool cancelOwn)
+        {
+            string defSnapJson = "";
+            if (accept)
+            {
+                var snap = PvpFighterSnapshot.BuildFromLocalPlayer(SaveService.Current, GameplayEngine.Instance);
+                defSnapJson = JsonUtility.ToJson(snap);
+            }
+            string inner =
+                $"{{\"inviteId\":\"{EscapeJson(inviteId)}\"," +
+                $"\"accept\":{(accept ? "true" : "false")}," +
+                $"\"cancelOwn\":{(cancelOwn ? "true" : "false")}," +
+                $"\"defenderSnapshotJson\":\"{EscapeJson(defSnapJson)}\"}}";
+
+            ActiveIncomingDuelInvite = null;
+            OnRealtimeDuelInviteReceived?.Invoke(null);
+
+            yield return PostRpcRoutine("rpc_respond_duel_invite", inner, json =>
+            {
+                if (cancelOwn) return;
+                var res = JsonUtility.FromJson<DuelRespondResponse>(json);
+                if (res == null || !res.ok)
+                {
+                    string msg = !string.IsNullOrEmpty(res?.message) ? res.message : "Lời mời tỷ thí đã hết hạn!";
+                    BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, msg, RemakeNotifyZone.GrandTop, true);
+                    return;
+                }
+                if (accept && res.status == "accepted" && _lastLaunchedMatchInviteId != res.inviteId)
+                {
+                    _lastLaunchedMatchInviteId = res.inviteId;
+                    var chalSnap = !string.IsNullOrEmpty(res.challengerSnapshotJson) ? JsonUtility.FromJson<PvpFighterSnapshot>(res.challengerSnapshotJson) : new PvpFighterSnapshot();
+                    var defSnap = !string.IsNullOrEmpty(res.defenderSnapshotJson) ? JsonUtility.FromJson<PvpFighterSnapshot>(res.defenderSnapshotJson) : PvpFighterSnapshot.BuildFromLocalPlayer(SaveService.Current, GameplayEngine.Instance);
+                    OnRealtimeDuelMatchReady?.Invoke(chalSnap, defSnap, res.sharedSeed, false);
+                }
+            });
+        }
+
+        private IEnumerator PollDuelInvitesRoutine()
+        {
+            _isPollingDuel = true;
+            var eng = GameplayEngine.Instance;
+            bool busyInDuel = eng != null && eng.ActiveArenaMode == RemakeArenaMode.PvpDuel;
+            if (busyInDuel)
+            {
+                _isPollingDuel = false;
+                yield break;
+            }
+
+            yield return PostRpcRoutine("rpc_poll_duel_invites", "{}", json =>
+            {
+                var res = JsonUtility.FromJson<DuelPollResponse>(json);
+                if (res == null || !res.ok) return;
+
+                // 1. Incoming live duel challenge!
+                if (res.incoming != null && !string.IsNullOrEmpty(res.incoming.inviteId) && res.incoming.status == "pending")
+                {
+                    bool inSeclusion = GameplayEngine.Instance != null && GameplayEngine.Instance.IsInInjurySeclusion;
+                    if (inSeclusion)
+                    {
+                        // Auto-decline cleanly if player is currently in 5m Healing Seclusion
+                        RespondRealtimeDuelInvite(res.incoming.inviteId, false);
+                    }
+                    else
+                    {
+                        ActiveIncomingDuelInvite = res.incoming;
+                        if (_lastNotifiedIncomingInviteId != res.incoming.inviteId)
+                        {
+                            _lastNotifiedIncomingInviteId = res.incoming.inviteId;
+                            RemakeAudioService.Instance?.PlayCritPing();
+                        }
+                        OnRealtimeDuelInviteReceived?.Invoke(res.incoming);
+                    }
+                }
+                else if (ActiveIncomingDuelInvite != null)
+                {
+                    ActiveIncomingDuelInvite = null;
+                    OnRealtimeDuelInviteReceived?.Invoke(null);
+                }
+
+                // 2. Outgoing duel invite status (Pending / Accepted / Declined / Expired)!
+                if (res.outgoing != null && !string.IsNullOrEmpty(res.outgoing.inviteId))
+                {
+                    if (res.outgoing.status == "pending")
+                    {
+                        ActiveOutgoingDuelInviteId = res.outgoing.inviteId;
+                        ActiveOutgoingDuelTargetName = res.outgoing.targetName;
+                        OnOutgoingDuelInviteUpdated?.Invoke(res.outgoing.inviteId, res.outgoing.targetName, Mathf.Max(0f, res.outgoing.remainingMs / 1000f));
+                    }
+                    else if (res.outgoing.status == "accepted")
+                    {
+                        ActiveOutgoingDuelInviteId = "";
+                        ActiveOutgoingDuelTargetName = "";
+                        OnOutgoingDuelInviteUpdated?.Invoke("", "", 0f);
+                        if (_lastLaunchedMatchInviteId != res.outgoing.inviteId)
+                        {
+                            _lastLaunchedMatchInviteId = res.outgoing.inviteId;
+                            var chalSnap = !string.IsNullOrEmpty(res.outgoing.challengerSnapshotJson) ? JsonUtility.FromJson<PvpFighterSnapshot>(res.outgoing.challengerSnapshotJson) : PvpFighterSnapshot.BuildFromLocalPlayer(SaveService.Current, GameplayEngine.Instance);
+                            var defSnap = !string.IsNullOrEmpty(res.outgoing.defenderSnapshotJson) ? JsonUtility.FromJson<PvpFighterSnapshot>(res.outgoing.defenderSnapshotJson) : new PvpFighterSnapshot();
+                            OnRealtimeDuelMatchReady?.Invoke(chalSnap, defSnap, res.outgoing.sharedSeed, true);
+                        }
+                    }
+                    else if (res.outgoing.status == "declined" || res.outgoing.status == "expired")
+                    {
+                        string tgt = string.IsNullOrEmpty(res.outgoing.targetName) ? "Đối phương" : res.outgoing.targetName;
+                        ActiveOutgoingDuelInviteId = "";
+                        ActiveOutgoingDuelTargetName = "";
+                        OnOutgoingDuelInviteUpdated?.Invoke("", "", 0f);
+                        string notice = res.outgoing.status == "declined"
+                            ? $"{tgt} đã từ chối lời mời tỷ thí."
+                            : $"Lời mời tỷ thí gửi tới {tgt} đã hết thời gian 20 giây.";
+                        BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Social, notice, RemakeNotifyZone.GrandTop);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(ActiveOutgoingDuelInviteId))
+                {
+                    ActiveOutgoingDuelInviteId = "";
+                    ActiveOutgoingDuelTargetName = "";
+                    OnOutgoingDuelInviteUpdated?.Invoke("", "", 0f);
+                }
+            });
+            _isPollingDuel = false;
+        }
     }
 }

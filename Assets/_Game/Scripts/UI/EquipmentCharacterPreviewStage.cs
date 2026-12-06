@@ -94,8 +94,17 @@ namespace KhiVanChiTu.Remake
             if (_rt == null) BuildStage();
             if (_currentModel == null || _boundGender != gender)
                 RebuildModel(gender);
+            RefreshAppearance();
             SetPreviewActive(true);
             return _rt;
+        }
+
+        public void RefreshAppearance()
+        {
+            if (_currentModel == null) return;
+            var app = RemakeCharacterAppearanceController.Ensure(_currentModel);
+            app?.ApplyFromEngine(_boundGender, GameplayEngine.Instance);
+            app?.SetMeditatingExpression(false);
         }
 
         public void RotateByDelta(float deltaX)
@@ -145,6 +154,7 @@ namespace KhiVanChiTu.Remake
             var cycler = _currentModel.GetComponent<ChibiIdleCycler>() ?? _currentModel.AddComponent<ChibiIdleCycler>();
             if (_currentModel.activeInHierarchy)
                 cycler.PickAndPlayNext(immediate: true);
+            RefreshAppearance();
         }
 
         private void OnDestroy()

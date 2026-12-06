@@ -183,12 +183,58 @@ namespace KhiVanChiTu.Remake
             out Quaternion sunRotation)
         {
             int s = Mathf.Clamp(stageNumber, 1, 10);
-            if (theme == WorldThemePreset.DemonTower ||
-                theme == WorldThemePreset.SecretSwordTomb ||
+            if (theme == WorldThemePreset.DemonTower)
+            {
+                int floor = GameplayEngine.Instance != null ? Mathf.Max(1, GameplayEngine.Instance.ActiveChallengeFloor) : 1;
+                int tierBand = ((floor - 1) / 5) % 4;
+                if (tierBand == 0)
+                {
+                    label = $"Vạn Yêu Tháp · Huyết Quang Tầng {floor}";
+                    sky = new Color(0.54f, 0.44f, 0.50f, 1f);
+                    eq = new Color(0.74f, 0.56f, 0.46f, 1f);
+                    ground = new Color(0.42f, 0.34f, 0.32f, 1f);
+                    fog = new Color(0.68f, 0.56f, 0.52f, 1f);
+                    sunColor = new Color(1.00f, 0.86f, 0.72f, 1f);
+                }
+                else if (tierBand == 1)
+                {
+                    label = $"Vạn Yêu Tháp · Hàn Sương Tầng {floor}";
+                    sky = new Color(0.46f, 0.64f, 0.82f, 1f);
+                    eq = new Color(0.58f, 0.76f, 0.86f, 1f);
+                    ground = new Color(0.36f, 0.46f, 0.56f, 1f);
+                    fog = new Color(0.60f, 0.76f, 0.88f, 1f);
+                    sunColor = new Color(0.86f, 0.94f, 1.00f, 1f);
+                }
+                else if (tierBand == 2)
+                {
+                    label = $"Vạn Yêu Tháp · Kim Lôi Tầng {floor}";
+                    sky = new Color(0.74f, 0.66f, 0.44f, 1f);
+                    eq = new Color(0.86f, 0.76f, 0.52f, 1f);
+                    ground = new Color(0.48f, 0.42f, 0.30f, 1f);
+                    fog = new Color(0.82f, 0.74f, 0.56f, 1f);
+                    sunColor = new Color(1.00f, 0.92f, 0.66f, 1f);
+                }
+                else
+                {
+                    label = $"Vạn Yêu Tháp · Tử Tiêu Tầng {floor}";
+                    sky = new Color(0.56f, 0.46f, 0.74f, 1f);
+                    eq = new Color(0.68f, 0.56f, 0.80f, 1f);
+                    ground = new Color(0.38f, 0.32f, 0.48f, 1f);
+                    fog = new Color(0.64f, 0.56f, 0.78f, 1f);
+                    sunColor = new Color(0.95f, 0.88f, 1.00f, 1f);
+                }
+                sunIntensity = 1.24f;
+                lanternGlow = 1.45f;
+                sunRotation = Quaternion.Euler(46f, -30f + tierBand * 25f, 0f);
+                return;
+            }
+            if (theme == WorldThemePreset.SecretSwordTomb ||
                 theme == WorldThemePreset.SecretHerbGarden ||
                 theme == WorldThemePreset.SecretOreCavern)
             {
-                label = "Bí Cảnh Linh Khí";
+                label = theme == WorldThemePreset.SecretSwordTomb ? "Cổ Kiếm Mộ · Kiếm Khí Ngút Trời"
+                      : theme == WorldThemePreset.SecretHerbGarden ? "Linh Dược Viên · Thanh Phong Thảo Hương"
+                      : "Tinh Thiết Động · Địa Mạch Linh Quang";
                 sky = RenderSettings.ambientSkyColor;
                 eq = RenderSettings.ambientEquatorColor;
                 ground = RenderSettings.ambientGroundColor;
@@ -260,7 +306,9 @@ namespace KhiVanChiTu.Remake
 
         public void RefreshStageAtmosphereFromSave()
         {
-            int stageNum = SaveService.Current != null ? Mathf.Clamp(SaveService.Current.activeStage, 1, 10) : 1;
+            int stageNum = worldTheme == WorldThemePreset.DemonTower
+                ? (GameplayEngine.Instance != null ? 1000 + Mathf.Max(1, GameplayEngine.Instance.ActiveChallengeFloor) : 1001)
+                : (SaveService.Current != null ? Mathf.Clamp(SaveService.Current.activeStage, 1, 10) : 1);
             if (stageNum == _lastAppliedStageNum) return;
             _lastAppliedStageNum = stageNum;
 
@@ -568,6 +616,12 @@ namespace KhiVanChiTu.Remake
             cameraRot = Quaternion.LookRotation(focus - cameraPos, Vector3.up);
         }
 
+        public void SnapFollowTarget(Vector3 worldPos)
+        {
+            _smoothedFollowTarget = worldPos;
+            _followVel = Vector3.zero;
+        }
+
         private void UpdateCameraPose(float dt)
         {
             if (arenaCamera == null) return;
@@ -587,7 +641,10 @@ namespace KhiVanChiTu.Remake
             // SmoothDamp follow keeps overview camera ultra silky as player runs & dashes across 14m arena!
             _smoothedFollowTarget = Vector3.SmoothDamp(_smoothedFollowTarget, rawPlayerPos, ref _followVel, 0.14f, 40f, Mathf.Max(0.0001f, dt));
 
-            Vector3 overviewPos = _overviewOffset + new Vector3(_smoothedFollowTarget.x * 0.82f, 0f, _smoothedFollowTarget.z * 0.82f);
+            // In Linear Multi-Stage maps (Z = 0..72+), track Z 1:1 so camera stays centered over every stage A -> B -> C -> Boss!
+            float zTrack = RemakeArenaBounds.IsLinearMode ? 1.0f : 0.82f;
+            float xTrack = RemakeArenaBounds.IsLinearMode ? 0.72f : 0.82f;
+            Vector3 overviewPos = _overviewOffset + new Vector3(_smoothedFollowTarget.x * xTrack, 0f, _smoothedFollowTarget.z * zTrack);
             Vector3 position = overviewPos;
             Quaternion rotation = _overviewRotation;
 

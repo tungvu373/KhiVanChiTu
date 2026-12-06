@@ -727,12 +727,44 @@ namespace KhiVanChiTu.Remake
             public readonly string codexKey;
             public readonly bool isVipPvp;
             public readonly int prestigeCost;
+            public readonly float atkPct;        // e.g. 0.04f = +4% Sword/ATK Damage
+            public readonly float hpPct;         // e.g. 0.05f = +5% Max HP
+            public readonly float critChance;    // e.g. 0.02f = +2% Crit Chance
+            public readonly float critDmgPct;    // e.g. 0.12f = +12% Crit Damage
+            public readonly float drPct;         // e.g. 0.03f = +3% Damage Reduction
+            public readonly float armorPenPct;   // e.g. 0.04f = +4% Armor Penetration
+            public readonly float tuViPct;       // e.g. 0.06f = +6% Tu Vi Gain
+            public readonly float linhThachPct;  // e.g. 0.06f = +6% Linh Thach Gain
+            public readonly string bonusLabel;
 
-            public AvatarFrameMeta(int id, string name, string codexKey, bool isVipPvp = false, int prestigeCost = 0)
+            public AvatarFrameMeta(
+                int id,
+                string name,
+                string codexKey,
+                string bonusLabel = "",
+                float atkPct = 0f,
+                float hpPct = 0f,
+                float critChance = 0f,
+                float critDmgPct = 0f,
+                float drPct = 0f,
+                float armorPenPct = 0f,
+                float tuViPct = 0f,
+                float linhThachPct = 0f,
+                bool isVipPvp = false,
+                int prestigeCost = 0)
             {
                 this.id = id;
                 this.name = name;
                 this.codexKey = codexKey;
+                this.bonusLabel = bonusLabel;
+                this.atkPct = atkPct;
+                this.hpPct = hpPct;
+                this.critChance = critChance;
+                this.critDmgPct = critDmgPct;
+                this.drPct = drPct;
+                this.armorPenPct = armorPenPct;
+                this.tuViPct = tuViPct;
+                this.linhThachPct = linhThachPct;
                 this.isVipPvp = isVipPvp;
                 this.prestigeCost = prestigeCost;
             }
@@ -773,22 +805,30 @@ namespace KhiVanChiTu.Remake
 
         public static readonly AvatarFrameMeta[] AvatarFrameCatalog =
         {
-            new AvatarFrameMeta(0,  "Thanh Liên Mặc Định",  "HUD/hud_avatar_frame"),
-            new AvatarFrameMeta(3,  "Thanh Trúc Linh Ngọc", "Frames/frame_01"),
-            new AvatarFrameMeta(4,  "Bạch Ngọc Vân Văn",    "Frames/frame_02"),
-            new AvatarFrameMeta(5,  "Kim Liên Tịnh Thế",    "Frames/frame_03"),
-            new AvatarFrameMeta(6,  "Huyền Băng Hàn Sương", "Frames/frame_04"),
-            new AvatarFrameMeta(7,  "Xích Diễm Hỏa Phượng", "Frames/frame_05"),
-            new AvatarFrameMeta(8,  "Cửu Tiêu Lôi Vân",     "Frames/frame_06"),
-            new AvatarFrameMeta(9,  "Thương Long Kim Lân",  "Frames/frame_07"),
-            new AvatarFrameMeta(10, "Tinh Hà Huyền Tinh",   "Frames/frame_08"),
-            new AvatarFrameMeta(11, "Cổ Đồng Thái Cực",     "Frames/frame_09"),
-            new AvatarFrameMeta(12, "Huyết Ngọc Ma Tôn",    "Frames/frame_10"),
-            new AvatarFrameMeta(13, "Đào Hoa Tiên Ảnh",     "Frames/frame_11"),
-            new AvatarFrameMeta(14, "Bích Ngọc Linh Kiếm",  "Frames/frame_12"),
-            new AvatarFrameMeta(1,  "Kiếm Thánh (VIP)",     "HUD/frame_sword_saint", true, 350),
-            new AvatarFrameMeta(2,  "Thiên Đạo Chí Tôn (VIP)", "HUD/frame_heavenly_dao", true, 600)
+            new AvatarFrameMeta(0,  "Thanh Liên Mặc Định",  "HUD/hud_avatar_frame",  "+1% Công · +1% HP",                   atkPct: 0.01f, hpPct: 0.01f),
+            new AvatarFrameMeta(3,  "Thanh Trúc Linh Ngọc", "Frames/frame_01",       "+4% Công Kiếm",                       atkPct: 0.04f),
+            new AvatarFrameMeta(4,  "Bạch Ngọc Vân Văn",    "Frames/frame_02",       "+5% Khí Huyết",                       hpPct: 0.05f),
+            new AvatarFrameMeta(5,  "Kim Liên Tịnh Thế",    "Frames/frame_03",       "+6% Hiệu Suất Tu Vi",                 tuViPct: 0.06f),
+            new AvatarFrameMeta(6,  "Huyền Băng Hàn Sương", "Frames/frame_04",       "+3% Giảm ST · +3% HP",                hpPct: 0.03f, drPct: 0.03f),
+            new AvatarFrameMeta(7,  "Xích Diễm Hỏa Phượng", "Frames/frame_05",       "+14% ST Chí Mạng",                    critDmgPct: 0.14f),
+            new AvatarFrameMeta(8,  "Cửu Tiêu Lôi Vân",     "Frames/frame_06",       "+3% Công · +2.5% Bạo Kích",           atkPct: 0.03f, critChance: 0.025f),
+            new AvatarFrameMeta(9,  "Thương Long Kim Lân",  "Frames/frame_07",       "+4% Xuyên Giáp · +2% Công",           atkPct: 0.02f, armorPenPct: 0.04f),
+            new AvatarFrameMeta(10, "Tinh Hà Huyền Tinh",   "Frames/frame_08",       "+6% Linh Thạch Rơi",                  linhThachPct: 0.06f),
+            new AvatarFrameMeta(11, "Cổ Đồng Thái Cực",     "Frames/frame_09",       "+4% Giảm Sát Thương",                 drPct: 0.04f),
+            new AvatarFrameMeta(12, "Huyết Ngọc Ma Tôn",    "Frames/frame_10",       "+4.5% Công · +8% ST Bạo",             atkPct: 0.045f, critDmgPct: 0.08f),
+            new AvatarFrameMeta(13, "Đào Hoa Tiên Ảnh",     "Frames/frame_11",       "+4% Tu Vi · +4% Linh Thạch",          tuViPct: 0.04f, linhThachPct: 0.04f),
+            new AvatarFrameMeta(14, "Bích Ngọc Linh Kiếm",  "Frames/frame_12",       "+3% Công · +3% HP · +3% Tu Vi",       atkPct: 0.03f, hpPct: 0.03f, tuViPct: 0.03f),
+            new AvatarFrameMeta(1,  "Kiếm Thánh (VIP)",     "HUD/frame_sword_saint", "+8% Công · +4% Bạo · +5% HP",         atkPct: 0.08f, hpPct: 0.05f, critChance: 0.04f, isVipPvp: true, prestigeCost: 350),
+            new AvatarFrameMeta(2,  "Thiên Đạo Chí Tôn (VIP)", "HUD/frame_heavenly_dao", "+10% Công · +10% HP · +5% Bạo · +6% Tu Vi", atkPct: 0.10f, hpPct: 0.10f, critChance: 0.05f, tuViPct: 0.06f, isVipPvp: true, prestigeCost: 600)
         };
+
+        public static AvatarFrameMeta GetAvatarFrameMeta(int frameId)
+        {
+            for (int i = 0; i < AvatarFrameCatalog.Length; i++)
+                if (AvatarFrameCatalog[i].id == frameId)
+                    return AvatarFrameCatalog[i];
+            return AvatarFrameCatalog[0];
+        }
 
         public static readonly ChatEmoteMeta[] ChatEmoteCatalog =
         {

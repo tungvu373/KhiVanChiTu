@@ -215,7 +215,11 @@ namespace KhiVanChiTu.Remake
             UnsubscribeEngine();
             _subscribedEngine = engine;
             if (_subscribedEngine != null)
+            {
                 _subscribedEngine.OnSkillCast += HandleEngineSkillCast;
+                _subscribedEngine.OnStatsChanged += RefreshAppearanceVisual;
+            }
+            RefreshAppearanceVisual();
         }
 
         private void UnsubscribeEngine()
@@ -223,8 +227,26 @@ namespace KhiVanChiTu.Remake
             if (_subscribedEngine != null)
             {
                 _subscribedEngine.OnSkillCast -= HandleEngineSkillCast;
+                _subscribedEngine.OnStatsChanged -= RefreshAppearanceVisual;
                 _subscribedEngine = null;
             }
+        }
+
+        public void RefreshAppearanceVisual()
+        {
+            var eng = GameplayEngine.Instance;
+            if (_femaleVisual != null)
+                RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject)?.ApplyFromEngine(RemakeCharacterGender.Female, eng);
+            if (_maleVisual != null)
+                RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject)?.ApplyFromEngine(RemakeCharacterGender.Male, eng);
+        }
+
+        private void SetActiveAppearanceMeditation(bool seriousClosedEyes)
+        {
+            if (_femaleVisual != null)
+                RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject)?.SetMeditatingExpression(seriousClosedEyes);
+            if (_maleVisual != null)
+                RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject)?.SetMeditatingExpression(seriousClosedEyes);
         }
 
         private void HandleEngineSkillCast(int slot, Vector3 targetPos, double dmg, bool crit)
@@ -290,6 +312,7 @@ namespace KhiVanChiTu.Remake
             BindSwordToRig(_femaleRig, bestLv);
             BindSwordToRig(_maleRig, bestLv);
             UpdateSwordAttachmentVisibility();
+            RefreshAppearanceVisual();
         }
 
         private void Update()
@@ -322,9 +345,11 @@ namespace KhiVanChiTu.Remake
             }
 
             // Keep Auto-Battle & Dodge active in afkDimMode when enemies are present so AFK players don't die frozen!
-            // Sit peacefully in meditation when in Tribulation or between waves / outside combat.
+            // Sit peacefully in meditation when in Tribulation, Injury Seclusion (5m post-duel defeat), or between waves.
             bool hasLiveThreat = RemakeArenaController.Instance != null && RemakeArenaController.Instance.HasAliveTarget();
-            IsMeditating = inTrib || (afkSit && !hasLiveThreat);
+            bool inInjurySeclusion = SaveService.Current != null && SaveService.Current.injurySeclusionEndUtcSeconds > System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            IsMeditating = inTrib || inInjurySeclusion || (afkSit && !hasLiveThreat);
+            SetActiveAppearanceMeditation(IsMeditating && !respawning);
             if (respawning || IsMeditating)
             {
                 _velocity = Vector3.zero;
@@ -360,7 +385,10 @@ namespace KhiVanChiTu.Remake
                         else
                         {
                             _dieAnimPlayed = false;
-                            PlayAnimatorState(_activeRig, "Sitting", 0.14f, forceRestart: false);
+                            string medState = inTrib && _activeRig.animator.HasState(0, Animator.StringToHash("Tribulation"))
+                                ? "Tribulation"
+                                : "Sitting";
+                            PlayAnimatorState(_activeRig, medState, 0.14f, forceRestart: false);
                         }
                     }
                 }
@@ -450,6 +478,18 @@ namespace KhiVanChiTu.Remake
                         _smoothedAutoDir = safeEvade;
                         if (_dashCooldownTimer <= 0.01f)
                             wantDash = true;
+                    }
+                    else if (RemakeLinearStageController.Instance != null && RemakeLinearStageController.Instance.IsAwaitingPlayerArrivalAtNextStage)
+                    {
+                        // Linear Multi-Stage Map (A -> B -> C -> Boss): Auto-AI glides directly down the unlocked corridor to the next chamber!
+                        Vector3 wp = RemakeLinearStageController.Instance.NextStageWaypoint;
+                        Vector3 toWp = wp - transform.position;
+                        toWp.y = 0f;
+                        Vector3 rawNav = toWp.sqrMagnitude > 0.04f ? PickBestContextDirection(transform.position, toWp.normalized, false) : Vector3.forward;
+                        _smoothedAutoDir = _smoothedAutoDir.sqrMagnitude < 0.01f
+                            ? rawNav
+                            : Vector3.Lerp(_smoothedAutoDir, rawNav, 1f - Mathf.Exp(-12f * dt)).normalized;
+                        desiredMoveWorld = _smoothedAutoDir;
                     }
                     else
                     {
@@ -619,9 +659,18 @@ namespace KhiVanChiTu.Remake
 
         private void LateUpdate()
         {
-            if (IsMeditating || _activeRig == null || _activeRig.useAnimatorClips) return;
             var engine = GameplayEngine.Instance;
             if (engine != null && engine.IsRespawning) return;
+            if (IsMeditating)
+            {
+                if (_activeRig != null && _activeRig.visualRoot != null)
+                {
+                    var app = _activeRig.visualRoot.GetComponent<RemakeCharacterAppearanceController>();
+                    if (app != null) app.ApplyMeditationHandsOnKneesIK();
+                }
+                return;
+            }
+            if (_activeRig == null || _activeRig.useAnimatorClips) return;
 
             ApplyStandingActionRigPose(_activeRig);
         }
@@ -834,6 +883,23 @@ namespace KhiVanChiTu.Remake
         private static float EvaluatePositionClearanceScore(Vector3 p)
         {
             float score = 0f;
+            if (RemakeArenaBounds.IsLinearMode)
+            {
+                Vector3 clamped = RemakeArenaBounds.ClampAndSlide(p, 0.45f);
+                float dxC = clamped.x - p.x;
+                float dzC = clamped.z - p.z;
+                float outside = Mathf.Sqrt(dxC * dxC + dzC * dzC);
+                if (outside > 0.01f)
+                    score -= 4.0f * outside * outside + 2.8f * outside;
+                // Gentle margin check along outer walls using a slightly larger probe radius
+                Vector3 wideClamp = RemakeArenaBounds.ClampAndSlide(p, 1.45f);
+                float wx = wideClamp.x - p.x;
+                float wz = wideClamp.z - p.z;
+                float nearWall = Mathf.Sqrt(wx * wx + wz * wz);
+                if (nearWall > 0.05f)
+                    score -= 1.1f * nearWall;
+                return score;
+            }
             float r = Mathf.Sqrt(p.x * p.x + p.z * p.z);
             float safeMaxR = RemakeArenaBounds.OuterWalkableRadius - AutoSafeWallMargin;
             if (r > safeMaxR)
@@ -880,7 +946,8 @@ namespace KhiVanChiTu.Remake
             if (flatDesired.sqrMagnitude < 0.0001f) return Vector3.zero;
             flatDesired.Normalize();
 
-            Vector3 toCenter = new Vector3(-pos.x, 0f, -pos.z);
+            Vector3 anchorCenter = RemakeArenaBounds.GetCurrentStageCenter();
+            Vector3 toCenter = new Vector3(anchorCenter.x - pos.x, 0f, anchorCenter.z - pos.z);
             float distCenter = toCenter.magnitude;
             Vector3 centerDir = distCenter > 0.2f ? (toCenter / distCenter) : Vector3.zero;
 
@@ -917,6 +984,15 @@ namespace KhiVanChiTu.Remake
         public static Vector3 ComputeArenaSafetySteer(Vector3 pos)
         {
             Vector3 steer = Vector3.zero;
+            if (RemakeArenaBounds.IsLinearMode)
+            {
+                // Push gently inward from linear room/corridor walls without interfering with forward corridor passage!
+                Vector3 padded = RemakeArenaBounds.ClampAndSlide(pos, 1.75f);
+                Vector3 inward = new Vector3(padded.x - pos.x, 0f, padded.z - pos.z);
+                if (inward.sqrMagnitude > 0.01f)
+                    steer += inward * 1.35f;
+                return steer;
+            }
             Vector3 flatPos = new Vector3(pos.x, 0f, pos.z);
             float r = flatPos.magnitude;
 
@@ -992,12 +1068,14 @@ namespace KhiVanChiTu.Remake
             Vector3 safety = ComputeArenaSafetySteer(playerPos);
             Vector3 flatPos = new Vector3(playerPos.x, 0f, playerPos.z);
 
-            // 1. Between waves (no monsters): glide calmly back toward the open central arena and hold stance (no aimless circle running!)
+            // 1. Between waves (no monsters): glide calmly back toward the open center of the active stage and hold stance
             if (!hasThreat)
             {
-                if (flatPos.magnitude > 4.2f)
+                Vector3 stageCenter = RemakeArenaBounds.GetCurrentStageCenter();
+                Vector3 rel = flatPos - new Vector3(stageCenter.x, 0f, stageCenter.z);
+                if (rel.magnitude > 4.2f)
                 {
-                    Vector3 toCenter = -flatPos.normalized;
+                    Vector3 toCenter = -rel.normalized;
                     return PickBestContextDirection(playerPos, toCenter + safety * 0.6f, preferOpenCenter: true);
                 }
                 return Vector3.zero;

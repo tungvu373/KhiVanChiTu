@@ -36,7 +36,16 @@ namespace KhiVanChiTu.Remake
 
         private int _selectedSlot;
         private RemakeCharacterGender _draftGender = RemakeCharacterGender.Female;
+        private int _draftHairStyleId;
+        private int _draftHairColorId;
+        private int _draftFaceStyleId;
         private bool _userEditedName;
+        private VisualElement _hairStyleRow;
+        private VisualElement _hairColorRow;
+        private VisualElement _faceStyleRow;
+        private bool _draggingPreview;
+        private float _lastDragX;
+        private float _previewYawDeg = 180f;
 
         private void OnEnable()
         {
@@ -112,6 +121,35 @@ namespace KhiVanChiTu.Remake
             _showcaseRing = root.Q("cs-2d-showcase-ring");
             _showcaseArt = root.Q("cs-2d-showcase-art");
             _showcaseFrame = root.Q("cs-2d-showcase-frame");
+            _hairStyleRow = root.Q("cs-hair-style-row");
+            _hairColorRow = root.Q("cs-hair-color-row");
+            _faceStyleRow = root.Q("cs-face-style-row");
+
+            var dragStage = root.Q("cs-2d-showcase-wrap");
+            if (dragStage != null)
+            {
+                dragStage.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    _draggingPreview = true;
+                    _lastDragX = evt.position.x;
+                    dragStage.CapturePointer(evt.pointerId);
+                });
+                dragStage.RegisterCallback<PointerMoveEvent>(evt =>
+                {
+                    if (!_draggingPreview || previewTurntable == null) return;
+                    float dx = evt.position.x - _lastDragX;
+                    _lastDragX = evt.position.x;
+                    _previewYawDeg -= dx * 0.72f;
+                    previewTurntable.localRotation = Quaternion.Euler(0f, _previewYawDeg, 0f);
+                });
+                dragStage.RegisterCallback<PointerUpEvent>(evt =>
+                {
+                    _draggingPreview = false;
+                    if (dragStage.HasPointerCapture(evt.pointerId)) dragStage.ReleasePointer(evt.pointerId);
+                });
+                dragStage.RegisterCallback<PointerCaptureOutEvent>(_ => _draggingPreview = false);
+            }
+            RebuildAppearancePickers();
 
             _deleteModal = root.Q("cs-delete-modal");
             _deleteMessage = root.Q<Label>("cs-delete-message");
@@ -318,7 +356,7 @@ namespace KhiVanChiTu.Remake
         private void FinalizeCreateCharacter(string canonicalName)
         {
             GameplayEngine.Instance?.ReloadFromActiveProfile();
-            GameplayEngine.Instance?.CreateOrSelectCharacter(canonicalName, _draftGender);
+            GameplayEngine.Instance?.CreateOrSelectCharacter(canonicalName, _draftGender, _draftHairStyleId, _draftHairColorId, _draftFaceStyleId);
             RemakeOnlineService.Instance?.SwitchAccountProfile();
             RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
             ShowCharacterCreatedReveal(canonicalName, _draftGender);
@@ -568,14 +606,106 @@ namespace KhiVanChiTu.Remake
                 Set2DPreview(
                     selectedPeek.gender,
                     selectedPeek.equippedAvatarFrame,
-                    $"{CultivationTable.GetGenderLabel(selectedPeek.gender)} · {selectedPeek.daoName} ({CultivationTable.GetRealmShortName(selectedPeek.realmIndex, selectedPeek.subStage)})");
+                    $"{CultivationTable.GetGenderLabel(selectedPeek.gender)} · {selectedPeek.daoName} ({CultivationTable.GetRealmShortName(selectedPeek.realmIndex, selectedPeek.subStage)})",
+                    selectedPeek);
             }
             else
             {
                 if (!_userEditedName && _inputDaoName != null)
                     _inputDaoName.SetValueWithoutNotify(RemakeTextSanitizer.GenerateRandomDaoName(_draftGender));
+                RebuildAppearancePickers();
                 RefreshGenderButtonsAndPreview();
                 UpdateDaoNameValidationUi();
+            }
+        }
+
+        private void RebuildAppearancePickers()
+        {
+            if (_hairStyleRow != null)
+            {
+                _hairStyleRow.Clear();
+                for (int i = 0; i < CharacterAppearanceCatalog.HairStyles.Length; i++)
+                {
+                    int id = i;
+                    var meta = CharacterAppearanceCatalog.HairStyles[i];
+                    var btn = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        _draftHairStyleId = id;
+                        RebuildAppearancePickers();
+                        RefreshGenderButtonsAndPreview();
+                    })
+                    {
+                        name = $"btn-cs-hair-style-{id}",
+                        text = meta.name,
+                        style = { fontSize = 10.5f, paddingLeft = 7, paddingRight = 7, paddingTop = 4, paddingBottom = 4, marginRight = 4, marginBottom = 4 }
+                    };
+                    btn.AddToClassList(id == _draftHairStyleId ? "btn-primary" : "btn-compact");
+                    _hairStyleRow.Add(btn);
+                }
+            }
+
+            if (_hairColorRow != null)
+            {
+                _hairColorRow.Clear();
+                for (int i = 0; i < CharacterAppearanceCatalog.HairColors.Length; i++)
+                {
+                    int id = i;
+                    var meta = CharacterAppearanceCatalog.HairColors[i];
+                    bool sel = id == _draftHairColorId;
+                    var swatch = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        _draftHairColorId = id;
+                        RebuildAppearancePickers();
+                        RefreshGenderButtonsAndPreview();
+                    })
+                    {
+                        name = $"btn-cs-hair-color-{id}",
+                        tooltip = meta.name,
+                        text = sel ? "✓" : "",
+                        style =
+                        {
+                            width = 28, height = 28, marginRight = 5, marginBottom = 4,
+                            paddingLeft = 0, paddingRight = 0, paddingTop = 0, paddingBottom = 0,
+                            backgroundColor = meta.tint,
+                            color = (meta.tint.r + meta.tint.g + meta.tint.b) > 1.8f ? new Color(0.12f, 0.10f, 0.08f) : Color.white,
+                            fontSize = 12f,
+                            borderTopLeftRadius = 14, borderTopRightRadius = 14, borderBottomLeftRadius = 14, borderBottomRightRadius = 14,
+                            borderTopWidth = sel ? 2.5f : 1.2f, borderBottomWidth = sel ? 2.5f : 1.2f,
+                            borderLeftWidth = sel ? 2.5f : 1.2f, borderRightWidth = sel ? 2.5f : 1.2f,
+                            borderTopColor = sel ? new Color(1f, 0.84f, 0.28f) : new Color(0.55f, 0.45f, 0.35f),
+                            borderBottomColor = sel ? new Color(1f, 0.84f, 0.28f) : new Color(0.55f, 0.45f, 0.35f),
+                            borderLeftColor = sel ? new Color(1f, 0.84f, 0.28f) : new Color(0.55f, 0.45f, 0.35f),
+                            borderRightColor = sel ? new Color(1f, 0.84f, 0.28f) : new Color(0.55f, 0.45f, 0.35f)
+                        }
+                    };
+                    _hairColorRow.Add(swatch);
+                }
+            }
+
+            if (_faceStyleRow != null)
+            {
+                _faceStyleRow.Clear();
+                for (int i = 0; i < CharacterAppearanceCatalog.FaceStyles.Length; i++)
+                {
+                    int id = i;
+                    var meta = CharacterAppearanceCatalog.FaceStyles[i];
+                    var btn = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        _draftFaceStyleId = id;
+                        RebuildAppearancePickers();
+                        RefreshGenderButtonsAndPreview();
+                    })
+                    {
+                        name = $"btn-cs-face-style-{id}",
+                        text = meta.name,
+                        style = { fontSize = 10.5f, paddingLeft = 7, paddingRight = 7, paddingTop = 4, paddingBottom = 4, marginRight = 4, marginBottom = 4 }
+                    };
+                    btn.AddToClassList(id == _draftFaceStyleId ? "btn-primary" : "btn-compact");
+                    _faceStyleRow.Add(btn);
+                }
             }
         }
 
@@ -583,32 +713,55 @@ namespace KhiVanChiTu.Remake
         {
             _btnGenderFemale?.EnableInClassList("selected", _draftGender == RemakeCharacterGender.Female);
             _btnGenderMale?.EnableInClassList("selected", _draftGender == RemakeCharacterGender.Male);
+            string hName = CharacterAppearanceCatalog.GetHairStyle(_draftHairStyleId).name;
+            string cName = CharacterAppearanceCatalog.GetHairColor(_draftHairColorId).name;
+            string fName = CharacterAppearanceCatalog.GetFaceStyle(_draftFaceStyleId).name;
             string label = _draftGender == RemakeCharacterGender.Male
-                ? "Nam Tu · Kiếm Tu Bạch Lam (Khởi Tạo Mới)"
-                : "Nữ Tu · Tiên Tử Bạch Ngọc (Khởi Tạo Mới)";
-            Set2DPreview(_draftGender, 0, label);
+                ? $"Nam Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)"
+                : $"Nữ Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)";
+            Set2DPreview(_draftGender, 0, label, null);
         }
 
-        private void Set2DPreview(RemakeCharacterGender gender, int equippedFrameId, string caption)
+        private void Set2DPreview(RemakeCharacterGender gender, int equippedFrameId, string caption, RemakeSaveData occupiedData)
         {
-            // Display live 3D Chibi Male/Female model on the lotus pedestal with random Idle/Idle2/Idle3 cycling
+            // Display live 3D Chibi Male/Female model on the lotus pedestal with full Hair/Color/Face/Outfit customization!
             bool isMale = gender == RemakeCharacterGender.Male;
-            if (femalePreviewModel != null)
+            GameObject activeModel = isMale ? malePreviewModel : femalePreviewModel;
+            if (femalePreviewModel != null) femalePreviewModel.SetActive(!isMale);
+            if (malePreviewModel != null) malePreviewModel.SetActive(isMale);
+
+            if (activeModel != null)
             {
-                femalePreviewModel.SetActive(!isMale);
-                if (!isMale)
+                var cycler = activeModel.GetComponent<ChibiIdleCycler>() ?? activeModel.AddComponent<ChibiIdleCycler>();
+                cycler.PickAndPlayNext(immediate: true);
+
+                var app = RemakeCharacterAppearanceController.Ensure(activeModel);
+                if (app != null)
                 {
-                    var cycler = femalePreviewModel.GetComponent<ChibiIdleCycler>() ?? femalePreviewModel.AddComponent<ChibiIdleCycler>();
-                    cycler.PickAndPlayNext(immediate: true);
-                }
-            }
-            if (malePreviewModel != null)
-            {
-                malePreviewModel.SetActive(isMale);
-                if (isMale)
-                {
-                    var cycler = malePreviewModel.GetComponent<ChibiIdleCycler>() ?? malePreviewModel.AddComponent<ChibiIdleCycler>();
-                    cycler.PickAndPlayNext(immediate: true);
+                    if (occupiedData != null && occupiedData.hasCreatedCharacter)
+                    {
+                        RemakeRarity robeRar = RemakeRarity.Pham;
+                        RemakeEquipSet robeSet = RemakeEquipSet.None;
+                        RemakeRarity bestRar = RemakeRarity.Pham;
+                        int crownT = 0;
+                        bool hasRobe = false;
+                        if (occupiedData.equippedGear != null)
+                        {
+                            for (int i = 0; i < occupiedData.equippedGear.Count; i++)
+                            {
+                                var g = occupiedData.equippedGear[i];
+                                if (g == null) continue;
+                                if (g.rarity > bestRar) bestRar = g.rarity;
+                                if (g.slot == RemakeEquipSlot.Robe) { hasRobe = true; robeRar = g.rarity; robeSet = g.setId; }
+                                else if (g.slot == RemakeEquipSlot.Crown) crownT = Mathf.Max(crownT, (int)g.rarity + 1);
+                            }
+                        }
+                        app.ApplyAppearance(gender, occupiedData.hairStyleId, occupiedData.hairColorId, occupiedData.faceStyleId, robeRar, robeSet, bestRar, hasRobe, crownT);
+                    }
+                    else
+                    {
+                        app.ApplyAppearance(gender, _draftHairStyleId, _draftHairColorId, _draftFaceStyleId, RemakeRarity.Pham, RemakeEquipSet.None, RemakeRarity.Pham, false, 0);
+                    }
                 }
             }
 

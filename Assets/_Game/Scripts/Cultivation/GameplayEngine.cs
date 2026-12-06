@@ -65,6 +65,82 @@ namespace KhiVanChiTu.Remake
         public event Action<RemakeItemAcquiredPayload> OnItemAcquired;
         public event Action<string, float> OnStagePacingUpdated;
         public event Action<RemakeStageRunSummaryPayload> OnStageRunSummaryReady;
+        public event Action<double, double> OnCombatPowerChanged; // (oldPower, newPower) for Rolling CP Banner
+        public event Action<bool, float> OnInjurySeclusionChanged; // (active, remainingSeconds)
+
+        public const int InjurySeclusionDurationSec = 300; // 5 phút Bế Quan Trị Thương khi thua Tỷ Thí Thời Gian Thực
+        private double _lastBroadcastCombatPower = -1.0;
+        private bool _cpDeltaCheckPending;
+        private bool _wasInInjurySeclusion;
+
+        public bool IsInInjurySeclusion
+        {
+            get
+            {
+                var save = SaveService.Current;
+                if (save == null || save.injurySeclusionEndUtcSeconds <= 0) return false;
+                return save.injurySeclusionEndUtcSeconds > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            }
+        }
+
+        public float InjurySeclusionRemainingSec
+        {
+            get
+            {
+                var save = SaveService.Current;
+                if (save == null || save.injurySeclusionEndUtcSeconds <= 0) return 0f;
+                long rem = save.injurySeclusionEndUtcSeconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                return rem > 0 ? rem : 0f;
+            }
+        }
+
+        public void StartInjurySeclusion(int durationSec = InjurySeclusionDurationSec)
+        {
+            var save = SaveService.Current;
+            if (save == null) return;
+            int sec = Mathf.Max(1, durationSec);
+            save.injurySeclusionEndUtcSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + sec;
+            _wasInInjurySeclusion = true;
+            SaveService.Save();
+            OnInjurySeclusionChanged?.Invoke(true, sec);
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.Warning, $"Thua tỷ thí! Bạn phải Bế Quan Trị Thương {sec / 60} phút (tạm khóa diệt quái).", true, RemakeNotifyZone.GrandTop);
+        }
+
+        public void ClearInjurySeclusionForTest()
+        {
+            var save = SaveService.Current;
+            if (save == null) return;
+            save.injurySeclusionEndUtcSeconds = 0;
+            _wasInInjurySeclusion = false;
+            OnInjurySeclusionChanged?.Invoke(false, 0f);
+            OnStatsChanged?.Invoke();
+        }
+
+        public void ResetCombatPowerBaseline()
+        {
+            EnsureStatCache();
+            _lastBroadcastCombatPower = GetPlayerCombatPowerEstimate();
+            _cpDeltaCheckPending = false;
+        }
+
+        public void BroadcastCombatPowerDeltaNow()
+        {
+            _cpDeltaCheckPending = false;
+            EnsureStatCache();
+            double now = GetPlayerCombatPowerEstimate();
+            if (_lastBroadcastCombatPower < 0.0)
+            {
+                _lastBroadcastCombatPower = now;
+                return;
+            }
+            if (Math.Abs(now - _lastBroadcastCombatPower) >= 1.0)
+            {
+                double oldP = _lastBroadcastCombatPower;
+                _lastBroadcastCombatPower = now;
+                OnCombatPowerChanged?.Invoke(oldP, now);
+            }
+        }
 
         // V6: 2-Minute (120s) Timed Survival Stage State & Live Run Accumulators
         public const float StageSurvivalDurationSec = 120f;
@@ -269,7 +345,11 @@ namespace KhiVanChiTu.Remake
         private float _cachedCdRate = 1f;
         private float _cachedMpRegen = 7.5f;
 
-        public void InvalidateStatCache() => _statCacheDirty = true;
+        public void InvalidateStatCache()
+        {
+            _statCacheDirty = true;
+            _cpDeltaCheckPending = true;
+        }
 
         public void BeginAoEDamageBatch()
         {
@@ -368,7 +448,8 @@ namespace KhiVanChiTu.Remake
         public double ActiveBossMaxHp { get; private set; }
         public float ActiveBossTimeRemaining { get; private set; }
         public const float BossTimeLimit = 60.0f;
-        public const float DemonTowerTimeLimit = 55f;
+        public const float DemonTowerTimeLimit = 180f;   // 3 minutes for 3-stage linear floor (A -> B -> C)
+        public const float SecretRealmTimeLimit = 300f;  // 5 minutes for 4-stage linear realm (A -> B -> C -> Boss)
 
         // V3 Tactical Boss X-10 Shield-Break State (Pha Ho The)
         public bool BossShieldActive { get; private set; }
@@ -406,17 +487,19 @@ namespace KhiVanChiTu.Remake
             if (mode == RemakeArenaMode.DemonTower)
             {
                 bool towerBoss = (towerFloor % 5 == 0);
-                totalWaves = 2;
-                int hordeTotal = Mathf.Clamp(128 + (towerFloor / 5) * 4, 128, 180);
-                waveCounts = towerBoss ? new[] { 75, 1 } : new[] { hordeTotal / 2, hordeTotal - (hordeTotal / 2) };
+                totalWaves = 3; // 3 Linear Stages per floor: Sảnh A -> Cầu B -> Đài Tầng C
+                int extra = Mathf.Clamp((towerFloor / 10) * 2, 0, 12);
+                waveCounts = towerBoss
+                    ? new[] { 34 + extra, 40 + extra, 1 }
+                    : new[] { 32 + extra, 38 + extra, 42 + extra };
                 finalWaveIsBoss = towerBoss;
                 return;
             }
             if (mode == RemakeArenaMode.SecretRealm)
             {
-                totalWaves = 3;
-                waveCounts = new[] { 38, 42, 48 }; // 3 waves so OreCavern Wave-2 choice & HerbGarden 3/3 bloom trigger cleanly
-                finalWaveIsBoss = false;
+                totalWaves = 4; // 4 Linear Stages: A -> B -> C -> Boss Sanctum (final Guardian Boss!)
+                waveCounts = new[] { 24, 30, 34, 1 };
+                finalWaveIsBoss = true;
                 return;
             }
             if (isBossStage)
@@ -491,6 +574,8 @@ namespace KhiVanChiTu.Remake
                 stageDatabase = Resources.Load<ActStageDatabaseSO>("ActStageDatabase");
             _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
             RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
+            _wasInInjurySeclusion = IsInInjurySeclusion;
             RestorePendingActions();
         }
 
@@ -577,6 +662,8 @@ namespace KhiVanChiTu.Remake
             ResetSessionTransientState();
             _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
             RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
+            _wasInInjurySeclusion = IsInInjurySeclusion;
             RestorePendingActions();
             OnStatsChanged?.Invoke();
             OnStageChanged?.Invoke();
@@ -685,6 +772,27 @@ namespace KhiVanChiTu.Remake
             float dt = Time.deltaTime;
             if (_realmLockToastCooldown > 0f) _realmLockToastCooldown = Mathf.Max(0f, _realmLockToastCooldown - dt);
             EnsureStatCache();
+            if (_cpDeltaCheckPending) BroadcastCombatPowerDeltaNow();
+
+            // Tick 5-Minute Injury Seclusion recovery (auto-heals & resumes farming when timer completes!)
+            bool inInjuryNow = IsInInjurySeclusion;
+            if (_wasInInjurySeclusion && !inInjuryNow)
+            {
+                _wasInInjurySeclusion = false;
+                save.injurySeclusionEndUtcSeconds = 0;
+                PlayerCurrentHp = PlayerMaxHp;
+                SaveService.RequestDeferredSave();
+                OnInjurySeclusionChanged?.Invoke(false, 0f);
+                OnStatsChanged?.Invoke();
+                Notify(RemakeNotifyCategory.Breakthrough, "Thương thế đã hồi phục hoàn toàn! Tiếp tục xuất quan lịch luyện!", false, RemakeNotifyZone.GrandTop);
+            }
+            else if (inInjuryNow)
+            {
+                _wasInInjurySeclusion = true;
+                // Gentle passive HP recovery during seclusion
+                if (PlayerCurrentHp < PlayerMaxHp)
+                    PlayerCurrentHp = Math.Min(PlayerMaxHp, PlayerCurrentHp + PlayerMaxHp * 0.015 * dt);
+            }
             for (int i = 0; i < 4; i++)
             {
                 if (_skillCooldowns[i] > 0f)
@@ -831,20 +939,39 @@ namespace KhiVanChiTu.Remake
         public void CreateOrSelectCharacter(string rawName) =>
             CreateOrSelectCharacter(rawName, SaveService.Current != null ? SaveService.Current.gender : RemakeCharacterGender.Female);
 
-        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender)
+        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender) =>
+            CreateOrSelectCharacter(rawName, gender, 0, 0, 0);
+
+        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender, int hairStyleId, int hairColorId, int faceStyleId)
         {
             var save = SaveService.Current;
             string clean = string.IsNullOrWhiteSpace(rawName) ? "Thanh Vân Tử" : rawName.Trim();
             if (clean.Length > 20) clean = clean.Substring(0, 20);
             save.daoName = clean;
             save.gender = gender;
+            save.hairStyleId = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
+            save.hairColorId = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
+            save.faceStyleId = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
             save.hasCreatedCharacter = true;
             save.lastTickUtcTicks = DateTime.UtcNow.Ticks;
             RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
             SaveService.Save();
             RemakeOnlineService.Instance?.ConnectIfNeeded();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
+        }
+
+        public bool TryUpdateAppearance(int hairStyleId, int hairColorId, int faceStyleId)
+        {
+            var save = SaveService.Current;
+            if (save == null) return false;
+            save.hairStyleId = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
+            save.hairColorId = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
+            save.faceStyleId = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
+            SaveService.Save();
+            OnStatsChanged?.Invoke();
+            return true;
         }
 
         // =========================================================
@@ -1109,8 +1236,9 @@ namespace KhiVanChiTu.Remake
             float flameDrBonus = Mathf.Max(0, save.spiritFlameTier - 1) * 0.03f; // +3% DR per Spirit Flame tier
             float formAmp = 1f + GetDaoVanLevel("arts_formation") * 0.12f;
 
-            // Guaranteed Equipment Slot Enhancement Base Stats (all 6 slots)
+            // Guaranteed Equipment Slot Enhancement Base Stats (all 6 slots) & Equipped Avatar Frame Bonuses
             GetTotalEquipSlotEnhanceBonuses(out float enhFlatAtk, out float enhSwordDmgPct, out _, out _, out float enhDmgRedPct);
+            var frameMeta = CultivationTable.GetAvatarFrameMeta(save.equippedAvatarFrame);
 
             // Sword Damage Mult
             float daoSwordMult = 1f + coreLv * 0.10f + branchSwordLv * 0.15f + bodyLeechLv * 0.10f + swordMasteryLv * 0.28f;
@@ -1125,7 +1253,7 @@ namespace KhiVanChiTu.Remake
                 ? (1f + CultivationTable.GetSwordRidingDamageBonus(save.swordRidingLevel))
                 : 1f;
             _cachedSwordDmgMult = daoSwordMult
-                * (1f + eqSwordPct + formSwordPct + codexBonus + petCollectionBonus + alchemistAtkBonus + flameAtkBonus)
+                * (1f + eqSwordPct + formSwordPct + codexBonus + petCollectionBonus + alchemistAtkBonus + flameAtkBonus + frameMeta.atkPct)
                 * compSwordMult * legacySwordMult * ridingSwordMult;
 
             // Sword Speed Mult
@@ -1138,7 +1266,7 @@ namespace KhiVanChiTu.Remake
             _cachedSwordSpeedMult = spd;
 
             // Armor Pen & Boss Mult (Sword Riding Armor Pen directly counters StoneArmor Elite!)
-            float pen = swordArmorPenLv * 0.06f;
+            float pen = swordArmorPenLv * 0.06f + frameMeta.armorPenPct;
             if ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.PhaGiap) pen += 0.60f;
             if (save.swordRidingUnlocked && save.swordRidingLevel > 0)
                 pen += CultivationTable.GetSwordRidingArmorPen(save.swordRidingLevel);
@@ -1149,7 +1277,7 @@ namespace KhiVanChiTu.Remake
             _cachedBossMult = bossB;
 
             // Damage Reduction
-            float dr = bodyArmorLv * 0.03f + enhDmgRedPct / 100f + flameDrBonus;
+            float dr = bodyArmorLv * 0.03f + enhDmgRedPct / 100f + flameDrBonus + frameMeta.drPct;
             if (huyenVu >= 2) dr += 0.06f;
             if (huyenVu >= 4) dr += 0.12f;
             if (huyenVu >= 6) dr += 0.20f;
@@ -1166,23 +1294,23 @@ namespace KhiVanChiTu.Remake
             if (danTong >= 6) eqTuVi += 0.55f;
             float formTuVi = GetFormationBonus(f => f.tuViPct) / 100f;
             float legacyTuViBonus = HasLegacyRelic("legacy_frame_s1") ? 0.05f : 0f;
-            _cachedTuViMultNoKyNgo = daoTuVi * (1f + eqTuVi + formTuVi + codexBonus + legacyTuViBonus);
+            _cachedTuViMultNoKyNgo = daoTuVi * (1f + eqTuVi + formTuVi + codexBonus + legacyTuViBonus + frameMeta.tuViPct);
 
             float daoLt = 1f + branchWealthLv * 0.15f + wealthFortuneLv * 0.30f;
             if (companion == RemakeCompanionId.WhiteFox) daoLt += 0.15f;
             if (IsFormationActive(2, out bool form2Sub)) daoLt += (form2Sub ? 0.125f : 0.25f) * formAmp; // Bat Quai Tu Linh Tran +25% LT
             float eqLt = GetEquipmentStatSum(RemakeEquipStatType.LinhThachPct) / 100f;
-            _cachedLinhThachMult = daoLt * (1f + eqLt);
+            _cachedLinhThachMult = daoLt * (1f + eqLt + frameMeta.linhThachPct);
 
             // Crit
-            float crit = 0.08f + branchSwordLv * 0.02f;
+            float crit = 0.08f + branchSwordLv * 0.02f + frameMeta.critChance;
             if ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.KiemXuyen) crit += 0.08f;
             if (companion == RemakeCompanionId.WhiteFox) crit += 0.06f; // White Fox lucky crit bonus
             crit += GetEquipmentStatSum(RemakeEquipStatType.CritChancePct) / 100f;
             crit += GetFormationBonus(f => f.critChancePct) / 100f;
             _cachedCritChance = Mathf.Clamp(crit, 0.05f, 0.85f);
             double ridingCritBonus = (IsSwordRidingActive && CultivationTable.GetSwordRidingTier(save.swordRidingLevel) >= 3) ? 0.18 : 0.0;
-            _cachedCritDmgMult = 2.0 + swordCritDmgLv * 0.18 + ridingCritBonus;
+            _cachedCritDmgMult = 2.0 + swordCritDmgLv * 0.18 + ridingCritBonus + frameMeta.critDmgPct;
 
             // Total Sword Attack Power
             int maxSlots = CultivationTable.GetMaxSwordSlotsForRealm(save.realmIndex);
@@ -3806,6 +3934,11 @@ namespace KhiVanChiTu.Remake
 
         public bool TryStartDemonTowerFloor(int floor)
         {
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), tạm khóa Vạn Yêu Tháp!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
             if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
                 return false;
             var save = SaveService.Current;
@@ -3855,7 +3988,7 @@ namespace KhiVanChiTu.Remake
                 RemakeArenaController.Instance?.ResetForStageChange();
             }
             OnStageChanged?.Invoke();
-            Notify(RemakeNotifyCategory.ImmortalGate, $"Vào Vạn Yêu Tháp Tầng {nextFloor} ({totalWaves} Đợt · 55s)!", false, RemakeNotifyZone.GrandTop);
+            Notify(RemakeNotifyCategory.ImmortalGate, $"Vào Vạn Yêu Tháp Tầng {nextFloor} ({totalWaves} Điểm A→B→C · 3 phút)!", false, RemakeNotifyZone.GrandTop);
             return true;
         }
 
@@ -3980,6 +4113,11 @@ namespace KhiVanChiTu.Remake
 
         public bool TryEnterSecretRealm(RemakeSecretRealmKind kind, int tier)
         {
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), tạm khóa Thái Hư Bí Cảnh!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
             // Strict single-entry lock: block re-entry during transition OR while already in a challenge run!
             if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
                 return false;
@@ -4010,7 +4148,7 @@ namespace KhiVanChiTu.Remake
             ActiveArenaMode = RemakeArenaMode.SecretRealm;
             ActiveSecretRealmKind = kind;
             ActiveSecretRealmTier = tier;
-            ChallengeModeTimeRemaining = 60f;
+            ChallengeModeTimeRemaining = SecretRealmTimeLimit;
             ChallengeKillsRemaining = totalEnemies;
             CurrentWaveIndex = 1;
             TotalWavesInStage = totalWaves;
@@ -4043,7 +4181,7 @@ namespace KhiVanChiTu.Remake
                 RemakeArenaController.Instance?.ResetForStageChange();
             }
             OnStageChanged?.Invoke();
-            Notify(RemakeNotifyCategory.ImmortalGate, $"Tiến vào {title} ({totalWaves} Đợt · 60s)!", false, RemakeNotifyZone.GrandTop);
+            Notify(RemakeNotifyCategory.ImmortalGate, $"Tiến vào {title} ({totalWaves} Điểm A→B→C→Boss · 5 phút)!", false, RemakeNotifyZone.GrandTop);
             return true;
         }
 
@@ -4890,6 +5028,11 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), chưa thể tỷ thí!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
             if (ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning)
             {
                 Notify(RemakeNotifyCategory.ImmortalGate, "Hãy hoàn tất hoạt động hiện tại trước khi lên Luận Kiếm Đài!", true, RemakeNotifyZone.DrawerInline);
@@ -4912,6 +5055,42 @@ namespace KhiVanChiTu.Remake
                 GetCurrentStageSpec().linhThachPerKill);
             _pvpReportFinalized = false;
 
+            return LaunchPvpArenaWithReport(PendingPvpBattleReport, opponentSnap.daoName);
+        }
+
+        public bool TryStartRealtimePvpDuel(
+            PvpFighterSnapshot challengerSnap,
+            PvpFighterSnapshot defenderSnap,
+            int sharedSeed,
+            bool viewerIsChallenger)
+        {
+            if (challengerSnap == null || defenderSnap == null) return false;
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), chưa thể tỷ thí!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+            if (ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Hãy hoàn tất hoạt động hiện tại trước khi bước lên Luận Kiếm Đài!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+
+            PendingPvpBattleReport = PvpTurnBattleSimulator.SimulateCanonical(
+                challengerSnap,
+                defenderSnap,
+                sharedSeed,
+                viewerIsChallenger,
+                isFriendlyDuel: true,
+                stageBaseLtPerKill: GetCurrentStageSpec().linhThachPerKill,
+                isRealtimeChallenge: true);
+            _pvpReportFinalized = false;
+            string oppName = PendingPvpBattleReport.opponent != null ? PendingPvpBattleReport.opponent.daoName : "Đạo Hữu";
+            return LaunchPvpArenaWithReport(PendingPvpBattleReport, oppName);
+        }
+
+        private bool LaunchPvpArenaWithReport(PvpBattleReport report, string opponentDaoName)
+        {
             ActiveArenaMode = RemakeArenaMode.PvpDuel;
             SetActiveBoss(false, "", 0, 0);
             OnStageChanged?.Invoke();
@@ -4921,7 +5100,7 @@ namespace KhiVanChiTu.Remake
             {
                 bool switched = SceneFlowController.Instance.SwitchToArenaScene(
                     SceneFlowController.WorldPvpArenaScene,
-                    $"Luận Kiếm Đài · {opponentSnap.daoName}",
+                    $"Luận Kiếm Đài · {opponentDaoName}",
                     onFailed: () =>
                     {
                         FinalizePvpDuelResult(PendingPvpBattleReport);
@@ -4941,7 +5120,6 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                // Headless / EditMode fallback: apply result immediately
                 FinalizePvpDuelResult(PendingPvpBattleReport);
                 ActiveArenaMode = RemakeArenaMode.Campaign;
             }
@@ -4968,6 +5146,20 @@ namespace KhiVanChiTu.Remake
                     RemakeAudioService.Instance?.PlayClick();
                 }
                 SaveService.Save();
+            }
+            else if (report.isRealtimeChallenge)
+            {
+                if (report.playerWon)
+                {
+                    save.pvpWins++;
+                    SaveService.Save();
+                    RemakeAudioService.Instance?.PlayBreakthrough();
+                }
+                else
+                {
+                    // Phase 9 Real-Time Tỷ Thí Penalty: Loser enters 5-minute Healing Seclusion (300s, cannot farm monsters!)
+                    StartInjurySeclusion(InjurySeclusionDurationSec);
+                }
             }
             else
             {
@@ -5061,9 +5253,13 @@ namespace KhiVanChiTu.Remake
             }
             if (save.equippedAvatarFrame == clamped) return true;
             save.equippedAvatarFrame = clamped;
+            RecomputePlayerVitals(false);
+            BroadcastCombatPowerDeltaNow();
             SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
-            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Khung Avatar mới!", false, RemakeNotifyZone.DrawerInline);
+            var fm = CultivationTable.GetAvatarFrameMeta(clamped);
+            string bonusTxt = string.IsNullOrEmpty(fm.bonusLabel) ? "" : $" ({fm.bonusLabel})";
+            Notify(RemakeNotifyCategory.QuestDiary, $"Đã đeo khung {fm.name}{bonusTxt}!", false, RemakeNotifyZone.DrawerInline);
             return true;
         }
 
@@ -5151,8 +5347,10 @@ namespace KhiVanChiTu.Remake
             double flatBody = GetDaoVanLevel("branch_body") * 140.0 * Math.Pow(1.6, realm) + enhFlatHp;
             int ownedPets = CountBits(save.unlockedCompanionsMask, 4);
             float alchemistHpPct = Mathf.Max(0, save.alchemistRank - 1) * 0.03f;
+            float frameHpPct = CultivationTable.GetAvatarFrameMeta(save.equippedAvatarFrame).hpPct;
             float pctMult = 1f + GetDaoVanLevel("branch_body") * 0.06f
                 + alchemistHpPct
+                + frameHpPct
                 + ownedPets * 0.05f
                 + ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.JadeTurtle ? 0.15f : 0f)
                 + (GetEquipmentStatSum(RemakeEquipStatType.MaxHpPct) + enhMaxHpPct) / 100f

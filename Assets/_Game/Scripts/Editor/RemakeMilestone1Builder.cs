@@ -260,6 +260,77 @@ namespace KhiVanChiTu.Remake.Editor
             }
         }
 
+        [MenuItem("KhiVan/Remake/Build Production VPS WebGL (Builds/VpsWeb)")]
+        public static void BuildVpsWebGl()
+        {
+            OptimizeWebGlTexturesAndAudio();
+            string outDir = Path.GetFullPath("Builds/VpsWeb");
+            if (Directory.Exists(outDir))
+            {
+                try { Directory.Delete(outDir, true); } catch { }
+            }
+            Directory.CreateDirectory(outDir);
+
+            bool prevRunInBackground = PlayerSettings.runInBackground;
+            bool prevDataCaching = PlayerSettings.WebGL.dataCaching;
+            var hiddenLegacyFolders = HideLegacyUnusedResourcesForWebGlBuild();
+            try
+            {
+                var mobileUrp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+                if (mobileUrp != null && mobileUrp.supportsHDR)
+                {
+                    mobileUrp.supportsHDR = false;
+                    EditorUtility.SetDirty(mobileUrp);
+                    AssetDatabase.SaveAssets();
+                }
+                PlayerSettings.WebGL.template = "PROJECT:KhiVanDaylight";
+                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+                PlayerSettings.WebGL.decompressionFallback = true;
+                PlayerSettings.WebGL.dataCaching = true;
+                PlayerSettings.WebGL.initialMemorySize = 32;
+                PlayerSettings.WebGL.maximumMemorySize = 512;
+                PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
+                PlayerSettings.runInBackground = true;
+
+                var scenes = new[]
+                {
+                    ScenesRoot + "/00_Boot.unity",
+                    ScenesRoot + "/01_MainMenu.unity",
+                    ScenesRoot + "/01b_CharacterSelect.unity",
+                    ScenesRoot + "/02_World_Act1_Meadow.unity",
+                    ScenesRoot + "/03_World_Act2_Wasteland.unity",
+                    ScenesRoot + "/04_World_Act3_JadePeaks.unity",
+                    ScenesRoot + "/05_World_DemonTower.unity",
+                    ScenesRoot + "/06_World_Secret_SwordTomb.unity",
+                    ScenesRoot + "/07_World_Secret_HerbGarden.unity",
+                    ScenesRoot + "/08_World_Secret_OreCavern.unity",
+                    ScenesRoot + "/09_World_PvpArena.unity",
+                    ScenesRoot + "/99_UI_Overlay.unity"
+                };
+
+                var opts = new BuildPlayerOptions
+                {
+                    scenes = scenes,
+                    locationPathName = outDir,
+                    target = BuildTarget.WebGL,
+                    options = BuildOptions.None
+                };
+
+                var report = BuildPipeline.BuildPlayer(opts);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                {
+                    throw new InvalidOperationException($"VPS WebGL build failed: {report.summary.result} (errors={report.summary.totalErrors})");
+                }
+                Debug.Log($"[RemakeM1Builder] VPS WebGL build succeeded -> {outDir} ({report.summary.totalSize / (1024f * 1024f):0.2} MB)");
+            }
+            finally
+            {
+                RestoreLegacyUnusedResourcesAfterWebGlBuild(hiddenLegacyFolders);
+                PlayerSettings.WebGL.dataCaching = prevDataCaching;
+                PlayerSettings.runInBackground = prevRunInBackground;
+            }
+        }
+
         private static List<(string originalPath, string tempPath)> HideLegacyUnusedResourcesForWebGlBuild()
         {
             var moved = new List<(string, string)>();
@@ -1887,7 +1958,7 @@ namespace KhiVanChiTu.Remake.Editor
 
             // IMPORTANT: Dual-gender CultivatorPlayer root (Female + Male optimized prefabs, switched live by SaveService.Current.gender!)
             GameObject playerGo = new GameObject("CultivatorPlayer");
-            playerGo.transform.position = Vector3.zero;
+            playerGo.transform.position = new Vector3(0f, 0f, -2.5f);
             playerGo.transform.rotation = Quaternion.identity;
             playerGo.transform.localScale = Vector3.one * 1.25f;
             playerGo.AddComponent<RemakePlayerActionController>();
@@ -2019,11 +2090,12 @@ namespace KhiVanChiTu.Remake.Editor
             SetSerializedObjectEnum(envCtrl, "worldTheme", (int)theme);
 
             var groundRenderers = new List<Renderer>();
-            for (int c = 0; c < 3; c++)
+            // 5 contiguous ground chunks covering Z = -26 .. +114 for Linear Multi-Stage maps (A -> B -> C -> Boss)
+            for (int c = 0; c < 5; c++)
             {
                 var chunk = new GameObject($"GroundChunk_{c}");
                 chunk.transform.SetParent(envGo.transform, false);
-                chunk.transform.position = new Vector3(0f, 0f, (c - 1) * 28f);
+                chunk.transform.position = new Vector3(0f, 0f, -12f + c * 28f);
                 chunk.isStatic = true;
                 chunk.AddComponent<MeshFilter>().sharedMesh = art.groundChunkMesh;
                 var mr = chunk.AddComponent<MeshRenderer>();
@@ -2035,7 +2107,12 @@ namespace KhiVanChiTu.Remake.Editor
             var propsRoot = new GameObject("ChallengeArenaProps");
             propsRoot.transform.SetParent(envGo.transform, false);
             var codexPropRenderers = new List<Renderer>();
-            BuildChallengePerimeterProps(propsRoot.transform, theme, art, codexPropRenderers);
+            var linearStageDefs = BuildChallengePerimeterProps(propsRoot.transform, theme, art, codexPropRenderers);
+
+            var linearGo = new GameObject("LinearStageController");
+            var linearCtrl = linearGo.AddComponent<RemakeLinearStageController>();
+            linearCtrl.ConfigureStagesFromBuilder(linearStageDefs);
+            EditorUtility.SetDirty(linearCtrl);
 
             int moteThemeIdx = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? 0
                 : theme == MeadowEnvironmentController.WorldThemePreset.DemonTower ? 1 : 2;
@@ -2045,8 +2122,8 @@ namespace KhiVanChiTu.Remake.Editor
             sky.name = "ChallengeSkyDome";
             UnityEngine.Object.DestroyImmediate(sky.GetComponent<Collider>());
             sky.transform.SetParent(envGo.transform, false);
-            sky.transform.position = new Vector3(0f, -6f, 12f);
-            sky.transform.localScale = new Vector3(110f, 75f, 110f);
+            sky.transform.position = new Vector3(0f, -6f, 36f);
+            sky.transform.localScale = new Vector3(195f, 95f, 195f);
             var skyMr = sky.GetComponent<MeshRenderer>();
             skyMr.sharedMaterial = art.skyMat;
             skyMr.shadowCastingMode = ShadowCastingMode.Off;
@@ -2058,7 +2135,7 @@ namespace KhiVanChiTu.Remake.Editor
             SetSerializedObjectField(envCtrl, "arenaCamera", cam);
 
             GameObject playerGo = new GameObject("CultivatorPlayer");
-            playerGo.transform.position = Vector3.zero;
+            playerGo.transform.position = new Vector3(0f, 0f, -2.5f);
             playerGo.transform.rotation = Quaternion.identity;
             playerGo.transform.localScale = Vector3.one * 1.25f;
             playerGo.AddComponent<RemakePlayerActionController>();
@@ -2130,7 +2207,7 @@ namespace KhiVanChiTu.Remake.Editor
             EditorSceneManager.SaveScene(sc, scenePath);
         }
 
-        private static void BuildChallengePerimeterProps(
+        private static RemakeLinearStageController.StageNodeDef[] BuildChallengePerimeterProps(
             Transform parent,
             MeadowEnvironmentController.WorldThemePreset theme,
             MeadowDefaultAssets art,
@@ -2158,8 +2235,29 @@ namespace KhiVanChiTu.Remake.Editor
                 m.enableInstancing = true;
             });
 
-            LowPolyWorldMapBuilder.BuildChallengeArenaProps(
+            return LowPolyWorldMapBuilder.BuildChallengeArenaProps(
                 parent, theme, plazaMat, rimMat, art.swordAccentMat, art.oreAccentMat, bank, codexPropRenderers);
+        }
+
+        [MenuItem("KhiVanChiTu/Rebuild 4 Linear Challenge Scenes (Tower + Secret Realms)")]
+        public static void RebuildLinearChallengeScenesOnly()
+        {
+            var defaultArt = CreateOrUpdateDefaultMeadowArt();
+            var volumeProfile = CreateOrUpdateDaylightVolumeProfile();
+            var flyingSwordGo = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakeFlyingSword.prefab");
+            var flyingSwordPrefab = flyingSwordGo != null ? flyingSwordGo.GetComponent<RemakeFlyingSwordActor>() : null;
+            string[] act1Paths = { DataRoot + "/Monsters/Act1_Wolf.asset", DataRoot + "/Monsters/Act1_Bird.asset", DataRoot + "/Monsters/Act1_Turtle.asset", DataRoot + "/Monsters/Act1_Boss_Guardian.asset" };
+            string[] act2Paths = { DataRoot + "/Monsters/Act2_Scorpion.asset", DataRoot + "/Monsters/Act2_Bear.asset", DataRoot + "/Monsters/Act2_SandTurtle.asset", DataRoot + "/Monsters/Act2_Boss_Overlord.asset" };
+            string[] act3Paths = { DataRoot + "/Monsters/Act3_ThunderSpirit.asset", DataRoot + "/Monsters/Act3_JadeCrane.asset", DataRoot + "/Monsters/Act3_JadeTurtle.asset", DataRoot + "/Monsters/Act3_Boss_Archon.asset" };
+
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.DemonTower, ScenesRoot + "/05_World_DemonTower.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb, ScenesRoot + "/06_World_Secret_SwordTomb.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden, ScenesRoot + "/07_World_Secret_HerbGarden.unity", defaultArt, volumeProfile, flyingSwordPrefab, act1Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretOreCavern, ScenesRoot + "/08_World_Secret_OreCavern.unity", defaultArt, volumeProfile, flyingSwordPrefab, act2Paths);
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.OpenScene(ScenesRoot + "/00_Boot.unity", OpenSceneMode.Single);
+            Debug.Log("[RemakeM1Builder] Rebuilt all 4 Linear Multi-Stage Challenge Scenes (05_World_DemonTower, 06_World_Secret_SwordTomb, 07_World_Secret_HerbGarden, 08_World_Secret_OreCavern)!");
         }
 
         private static void BuildHolotnaPerimeterEnvironment(

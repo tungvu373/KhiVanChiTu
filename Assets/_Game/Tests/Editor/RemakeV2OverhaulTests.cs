@@ -602,22 +602,22 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.That(cBoss, Is.EqualTo(new[] { 80, 1 }));
             Assert.IsTrue(bBoss);
 
-            // Demon Tower normal (128-180 pure horde) vs floor-5 Boss (75 guards + 1 Boss)
+            // Demon Tower: 3 linear stages per floor (A -> B -> C; Boss on every 5th floor)
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 3, out int wTNorm, out int[] cTNorm, out bool bTNorm);
-            Assert.That(wTNorm, Is.EqualTo(2));
-            Assert.GreaterOrEqual(cTNorm[0] + cTNorm[1], 128);
+            Assert.That(wTNorm, Is.EqualTo(3));
+            Assert.GreaterOrEqual(cTNorm[0] + cTNorm[1] + cTNorm[2], 100);
             Assert.IsFalse(bTNorm);
 
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 5, out int wTBoss, out int[] cTBoss, out bool bTBoss);
-            Assert.That(wTBoss, Is.EqualTo(2));
-            Assert.That(cTBoss, Is.EqualTo(new[] { 75, 1 }));
+            Assert.That(wTBoss, Is.EqualTo(3));
+            Assert.That(cTBoss[2], Is.EqualTo(1));
             Assert.IsTrue(bTBoss);
 
-            // Secret Realm: 3 waves (38+42+48 = 128 pure horde enemies so OreCavern Wave-2 choice & HerbGarden 3/3 bloom trigger!)
+            // Secret Realm: 4 linear stages (A -> B -> C -> Boss Guardian!)
             GameplayEngine.GetWavePlan(RemakeArenaMode.SecretRealm, false, 1, out int wSr, out int[] cSr, out bool bSr);
-            Assert.That(wSr, Is.EqualTo(3));
-            Assert.That(cSr, Is.EqualTo(new[] { 38, 42, 48 }));
-            Assert.IsFalse(bSr);
+            Assert.That(wSr, Is.EqualTo(4));
+            Assert.That(cSr, Is.EqualTo(new[] { 24, 30, 34, 1 }));
+            Assert.IsTrue(bSr);
 
             // Dedicated scene mapping for 3 Secret Realms + Demon Tower
             Assert.That(SceneFlowController.GetWorldSceneForSecretRealm(RemakeSecretRealmKind.SwordTomb), Is.EqualTo(SceneFlowController.WorldSecretSwordScene));

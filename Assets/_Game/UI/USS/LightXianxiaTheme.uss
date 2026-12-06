@@ -2406,6 +2406,11 @@
     border-color: #C29F68;
 }
 
+.theme-light .toast-danger {
+    background-color: rgba(254, 241, 238, 0.98);
+    border-color: #D24334;
+}
+
 .theme-light .toast-tag {
     color: #FFFDF8;
 }
@@ -3118,4 +3123,205 @@
 .theme-light .pvp-action-label,
 .theme-light .pvp-hp-label {
     color: #362214;
+}
+
+/* =========================================================
+   PHASE 9: ROLLING COMBAT POWER BANNER, LOCK OVERLAY, LINEAR STAGE TRACKER, CHAT POPOVER & SECLUSION
+   ========================================================= */
+.hud-hero-cp {
+    font-size: 10px;
+    color: #79E6B2;
+    margin: 0 0 0 6px;
+    padding: 0;
+    flex-shrink: 0;
+}
+
+.theme-light .hud-hero-cp {
+    color: #146E4B;
+}
+
+.cp-rolling-host {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 72px;
+    align-items: center;
+    justify-content: center;
+}
+
+.cp-rolling-banner {
+    flex-direction: row;
+    align-items: center;
+    padding: 7px 16px;
+    border-radius: 999px;
+    background-color: rgba(24, 15, 11, 0.94);
+    border-width: 2px;
+    border-color: #E2AE3C;
+}
+
+.cp-rolling-tag {
+    font-size: 10.5px;
+    color: #EBC369;
+    margin-right: 8px;
+    letter-spacing: 0.6px;
+}
+
+.cp-rolling-value {
+    font-size: 18px;
+    color: #FFF5DD;
+    margin-right: 8px;
+}
+
+.cp-rolling-delta {
+    font-size: 13.5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.cp-delta-up {
+    color: #7CF4B4;
+    background-color: rgba(22, 92, 58, 0.72);
+}
+
+.cp-delta-down {
+    color: #FF9A92;
+    background-color: rgba(120, 26, 22, 0.78);
+}
+
+.theme-light .cp-rolling-banner {
+    background-color: rgba(252, 246, 232, 0.97);
+    border-color: #C98F24;
+}
+
+.theme-light .cp-rolling-tag {
+    color: #8C550E;
+}
+
+.theme-light .cp-rolling-value {
+    color: #2C1C10;
+}
+
+.theme-light .cp-delta-up {
+    color: #0E6B42;
+    background-color: rgba(196, 240, 214, 0.95);
+}
+
+.theme-light .cp-delta-down {
+    color: #AD2218;
+    background-color: rgba(252, 212, 208, 0.95);
+}
+
+/* Frosted Xianxia Lock Overlay for ALL locked features/buttons/cards */
+.locked-feature-overlay {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(14, 10, 9, 0.56);
+    border-radius: 10px;
+    align-items: center;
+    justify-content: center;
+}
+
+.circle-btn .locked-feature-overlay {
+    border-radius: 999px;
+}
+
+.locked-feature-icon {
+    width: 26px;
+    height: 26px;
+    opacity: 0.94;
+}
+
+.theme-light .locked-feature-overlay {
+    background-color: rgba(46, 34, 24, 0.42);
+}
+
+/* 5-Minute Healing Seclusion Banner */
+.injury-seclusion-pill {
+    margin-top: 4px;
+    padding: 4px 12px;
+    background-color: rgba(74, 18, 22, 0.92);
+    border-color: #E86A62;
+}
+
+.injury-seclusion-text {
+    font-size: 11px;
+    color: #FFD9D4;
+    margin: 0;
+    padding: 0;
+}
+
+.theme-light .injury-seclusion-pill {
+    background-color: rgba(254, 235, 232, 0.96);
+    border-color: #C93A30;
+}
+
+.theme-light .injury-seclusion-text {
+    color: #961E16;
+}
+
+/* Linear Multi-Stage Progress Strip (A -> B -> C -> Boss) */
+.linear-stage-progress-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    margin-top: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background-color: rgba(22, 14, 12, 0.86);
+    border-width: 1px;
+    border-color: rgba(216, 162, 62, 0.72);
+}
+
+.theme-light .linear-stage-progress-bar {
+    background-color: rgba(251, 245, 234, 0.94);
+    border-color: #C29642;
+}
+
+.linear-node-chip {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    background-color: rgba(58, 42, 34, 0.88);
+    color: #D8C7AE;
+}
+
+.linear-node-chip.done {
+    background-color: #1F6F50;
+    color: #E7FFF2;
+}
+
+.linear-node-chip.active {
+    background-color: #C98B20;
+    color: #FFF9EB;
+}
+
+.linear-node-chip.boss {
+    background-color: #8E231D;
+    color: #FFF0EC;
+}
+
+.linear-node-arrow {
+    font-size: 10px;
+    color: #C9A46B;
+    margin-left: 3px;
+    margin-right: 3px;
+}
+
+.pvp-sword-count {
+    font-size: 10px;
+    margin-top: 2px;
+    padding: 0;
+}
+
+.chat-player-popover {
+    width: 340px;
+    max-width: 92%;
+    padding: 14px 16px;
+}
+
+.wc-avatar-clickable:hover {
+    scale: 1.07 1.07;
 }

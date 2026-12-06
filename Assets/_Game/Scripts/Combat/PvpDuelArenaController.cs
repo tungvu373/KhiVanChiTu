@@ -6,11 +6,21 @@ using UnityEngine.Rendering;
 
 namespace KhiVanChiTu.Remake
 {
+    public enum PvpCameraMode
+    {
+        TopDown = 0,       // Mặc định: góc nhìn từ trên xuống bao quát toàn đài (PC + Mobile 9:16 không cắt rìa!)
+        SideBroadcast = 1, // Góc nhìn ngang truyền thống
+        DynamicAction = 2  // Góc nhìn điện ảnh bám theo người xuất chiêu & tuyệt kỹ
+    }
+
     /// <summary>
-    /// Dedicated 3D Turn-Based PvP Arena Controller for scene 09_World_PvpArena.
-    /// Zero monsters — spawns two real 3D Cultivator character rigs facing each other on a cloud-top
-    /// Jade Sword Terrace, with orbiting 3D Flying Swords, lunge attacks, real Animator combat clips,
-    /// skill VFX, hit-react recoil, floating damage popups, 1x/2x speed toggle, and Skip-to-Result.
+    /// Dedicated 3D Turn-Based PvP Arena Controller for scene 09_World_PvpArena (Phase 9 Overhaul).
+    /// Features:
+    ///   - Default Top-Down Camera + interactive 3-mode Camera Switcher with full 9:16 portrait responsiveness
+    ///   - Real RightHandSword_3D + glowing weapon slash trails & full 3D Hair/Face/Outfit/Aura on BOTH fighters
+    ///   - Slower, uncut turn-based animation pacing (2.3–3.1s/turn at 1x, Animator.speed synced to 1x/2x)
+    ///   - Parallel Per-Turn Flying Sword Clash, Gradual Destruction & Surviving Sword Assist follow-up strikes
+    ///   - 100% impact-synced 4 Great Skills including the 6-step Gilgamesh Vạn Kiếm Quy Tông barrage + Colossal Sword finisher!
     /// </summary>
     public sealed class PvpDuelArenaController : MonoBehaviour
     {
@@ -32,23 +42,39 @@ namespace KhiVanChiTu.Remake
 
         public bool IsDuelRunning { get; private set; }
         public float PlaybackSpeed { get; private set; } = 1f;
+        public PvpCameraMode CameraMode { get; private set; } = PvpCameraMode.TopDown;
         public PvpBattleReport ActiveReport { get; private set; }
+
+        private sealed class DuelSwordSlot
+        {
+            public Transform tr;
+            public TrailRenderer trail;
+            public int level;
+            public bool alive = true;
+            public bool busyInAction;
+        }
 
         private Vector3 _leftHomePos = new Vector3(-3.35f, 0f, 0f);
         private Vector3 _rightHomePos = new Vector3(3.35f, 0f, 0f);
         private Quaternion _leftHomeRot = Quaternion.Euler(0f, 90f, 0f);
         private Quaternion _rightHomeRot = Quaternion.Euler(0f, -90f, 0f);
-        private Vector3 _camBasePos = new Vector3(0f, 4.4f, -8.8f);
-        private Quaternion _camBaseRot = Quaternion.Euler(21f, 0f, 0f);
 
         private Animator _leftAnim;
         private Animator _rightAnim;
-        private readonly List<Transform> _leftOrbitSwords = new List<Transform>();
-        private readonly List<Transform> _rightOrbitSwords = new List<Transform>();
+        private TrailRenderer _leftHandTrail;
+        private TrailRenderer _rightHandTrail;
+        private readonly List<DuelSwordSlot> _leftSwords = new List<DuelSwordSlot>();
+        private readonly List<DuelSwordSlot> _rightSwords = new List<DuelSwordSlot>();
+
         private bool _skipRequested;
         private float _shakeTimer;
         private float _shakeAmp;
+        private Vector3 _dynamicFocusPos = Vector3.zero;
+        private float _dynamicZoomOffset = 0f;
         private Coroutine _duelRoutine;
+        private Material _swordTrailMat;
+
+        private static readonly Quaternion BladeForwardFlip = Quaternion.Euler(0f, 180f, 0f);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatic()
@@ -77,11 +103,9 @@ namespace KhiVanChiTu.Remake
                 _rightHomePos = rightFighterRoot.position;
                 _rightHomeRot = rightFighterRoot.rotation;
             }
-            if (duelCamera != null)
-            {
-                _camBasePos = duelCamera.transform.position;
-                _camBaseRot = duelCamera.transform.rotation;
-            }
+            // Start cleanly in default Top-Down framing!
+            CameraMode = PvpCameraMode.TopDown;
+            SnapCameraToActiveMode();
         }
 
         private void Start()
@@ -98,42 +122,109 @@ namespace KhiVanChiTu.Remake
             if (Instance == this) Instance = null;
         }
 
-        private void Update()
+        public string GetCameraModeLabel() => CameraMode switch
         {
-            // Gently orbit both fighters' 3D flying swords behind their backs
-            float t = Time.time * 2.4f;
-            AnimateOrbitSwords(_leftOrbitSwords, leftFighterRoot, t, 1f);
-            AnimateOrbitSwords(_rightOrbitSwords, rightFighterRoot, t + 1.5f, -1f);
+            PvpCameraMode.TopDown => "Góc Nhìn: Trên Cao",
+            PvpCameraMode.SideBroadcast => "Góc Nhìn: Ngang Đài",
+            _ => "Góc Nhìn: Điện Ảnh"
+        };
 
-            // Subtle camera impact shake on crits / ultimate skills
-            if (duelCamera != null)
-            {
-                if (_shakeTimer > 0f)
-                {
-                    _shakeTimer = Mathf.Max(0f, _shakeTimer - Time.deltaTime);
-                    float falloff = _shakeTimer * 4f;
-                    Vector3 jitter = new Vector3(
-                        Mathf.Sin(Time.time * 52f) * _shakeAmp * falloff,
-                        Mathf.Cos(Time.time * 47f) * _shakeAmp * 0.6f * falloff,
-                        0f);
-                    duelCamera.transform.position = _camBasePos + jitter;
-                }
-                else
-                {
-                    duelCamera.transform.position = Vector3.Lerp(duelCamera.transform.position, _camBasePos, Time.deltaTime * 8f);
-                }
-                duelCamera.transform.rotation = _camBaseRot;
-            }
+        public string CycleCameraMode()
+        {
+            CameraMode = (PvpCameraMode)(((int)CameraMode + 1) % 3);
+            return GetCameraModeLabel();
+        }
+
+        public void SetCameraMode(PvpCameraMode mode)
+        {
+            CameraMode = mode;
         }
 
         public void TogglePlaybackSpeed()
         {
             PlaybackSpeed = PlaybackSpeed < 1.5f ? 2.0f : 1.0f;
+            SyncAnimatorSpeeds();
         }
 
         public void SkipToResult()
         {
             _skipRequested = true;
+            RemakeWanJianGateVfx.Instance?.StopAllImmediately();
+        }
+
+        private void SyncAnimatorSpeeds()
+        {
+            if (_leftAnim != null) _leftAnim.speed = PlaybackSpeed;
+            if (_rightAnim != null) _rightAnim.speed = PlaybackSpeed;
+        }
+
+        private void Update()
+        {
+            float t = Time.time * 2.2f;
+            AnimateIdleOrbitSwords(_leftSwords, leftFighterRoot, t);
+            AnimateIdleOrbitSwords(_rightSwords, rightFighterRoot, t + 1.6f);
+
+            UpdateDuelCamera(Time.deltaTime);
+        }
+
+        private void SnapCameraToActiveMode()
+        {
+            if (duelCamera == null) return;
+            ComputeDesiredCameraPose(out Vector3 pos, out Quaternion rot, out float fov);
+            duelCamera.transform.SetPositionAndRotation(pos, rot);
+            duelCamera.fieldOfView = fov;
+        }
+
+        private void ComputeDesiredCameraPose(out Vector3 targetPos, out Quaternion targetRot, out float targetFov)
+        {
+            float aspect = Screen.height > 0 ? (Screen.width / (float)Screen.height) : 1.77f;
+            // Portrait phones (aspect ~0.46..0.65) pull back smoothly so BOTH fighters (±3.35m) & flying swords fit 100% on-screen!
+            float portraitPull = aspect < 1.05f ? Mathf.Lerp(1.62f, 1.0f, Mathf.Clamp01((aspect - 0.48f) / 0.57f)) : 1.0f;
+
+            switch (CameraMode)
+            {
+                case PvpCameraMode.SideBroadcast:
+                    targetPos = new Vector3(0f, 3.85f * Mathf.Lerp(1f, 1.25f, portraitPull - 1f), -8.6f * portraitPull);
+                    targetRot = Quaternion.LookRotation((new Vector3(0f, 1.1f, 0f) - targetPos).normalized, Vector3.up);
+                    targetFov = aspect < 1f ? 48f : 42f;
+                    break;
+
+                case PvpCameraMode.DynamicAction:
+                    Vector3 dynFocus = Vector3.Lerp(Vector3.zero, _dynamicFocusPos, 0.45f) + new Vector3(0f, 1.15f, 0f);
+                    float dist = (8.8f + _dynamicZoomOffset) * portraitPull;
+                    targetPos = dynFocus + new Vector3(dynFocus.x * 0.22f, 6.2f * Mathf.Lerp(1f, 1.2f, portraitPull - 1f), -dist);
+                    targetRot = Quaternion.LookRotation((dynFocus - targetPos).normalized, Vector3.up);
+                    targetFov = aspect < 1f ? 50f : 44f;
+                    break;
+
+                default: // PvpCameraMode.TopDown (DEFAULT!)
+                    targetPos = new Vector3(0f, 11.4f * portraitPull, -7.2f * portraitPull);
+                    targetRot = Quaternion.LookRotation((new Vector3(0f, 0.55f, 0.25f) - targetPos).normalized, Vector3.up);
+                    targetFov = aspect < 1f ? 49f : 43f;
+                    break;
+            }
+        }
+
+        private void UpdateDuelCamera(float dt)
+        {
+            if (duelCamera == null) return;
+            ComputeDesiredCameraPose(out Vector3 desiredPos, out Quaternion desiredRot, out float desiredFov);
+
+            Vector3 jitter = Vector3.zero;
+            if (_shakeTimer > 0f)
+            {
+                _shakeTimer = Mathf.Max(0f, _shakeTimer - dt);
+                float falloff = _shakeTimer * 4.2f;
+                jitter = new Vector3(
+                    Mathf.Sin(Time.time * 54f) * _shakeAmp * falloff,
+                    Mathf.Cos(Time.time * 49f) * _shakeAmp * 0.65f * falloff,
+                    0f);
+            }
+
+            float lerpK = 1f - Mathf.Exp(-7.5f * dt);
+            duelCamera.transform.position = Vector3.Lerp(duelCamera.transform.position, desiredPos, lerpK) + jitter;
+            duelCamera.transform.rotation = Quaternion.Slerp(duelCamera.transform.rotation, desiredRot, lerpK);
+            duelCamera.fieldOfView = Mathf.Lerp(duelCamera.fieldOfView, desiredFov, lerpK);
         }
 
         public void BeginDuelPlayback(PvpBattleReport report)
@@ -142,9 +233,13 @@ namespace KhiVanChiTu.Remake
             ActiveReport = report;
             _skipRequested = false;
             IsDuelRunning = true;
+            _dynamicFocusPos = Vector3.zero;
+            _dynamicZoomOffset = 0f;
 
-            SetupFighterVisual(leftFighterRoot, leftFemaleVisual, leftMaleVisual, report.player, _leftHomePos, _leftHomeRot, out _leftAnim, _leftOrbitSwords);
-            SetupFighterVisual(rightFighterRoot, rightFemaleVisual, rightMaleVisual, report.opponent, _rightHomePos, _rightHomeRot, out _rightAnim, _rightOrbitSwords);
+            SetupFighterVisual(leftFighterRoot, leftFemaleVisual, leftMaleVisual, report.player, _leftHomePos, _leftHomeRot, out _leftAnim, out _leftHandTrail, _leftSwords);
+            SetupFighterVisual(rightFighterRoot, rightFemaleVisual, rightMaleVisual, report.opponent, _rightHomePos, _rightHomeRot, out _rightAnim, out _rightHandTrail, _rightSwords);
+            SyncAnimatorSpeeds();
+            SnapCameraToActiveMode();
 
             OnDuelStarted?.Invoke(report);
             if (_duelRoutine != null) StopCoroutine(_duelRoutine);
@@ -159,12 +254,14 @@ namespace KhiVanChiTu.Remake
             Vector3 homePos,
             Quaternion homeRot,
             out Animator activeAnim,
-            List<Transform> orbitOut)
+            out TrailRenderer handTrail,
+            List<DuelSwordSlot> swordsOut)
         {
             activeAnim = null;
-            for (int i = 0; i < orbitOut.Count; i++)
-                if (orbitOut[i] != null) Destroy(orbitOut[i].gameObject);
-            orbitOut.Clear();
+            handTrail = null;
+            for (int i = 0; i < swordsOut.Count; i++)
+                if (swordsOut[i]?.tr != null) Destroy(swordsOut[i].tr.gameObject);
+            swordsOut.Clear();
 
             if (root == null) return;
             root.position = homePos;
@@ -189,59 +286,154 @@ namespace KhiVanChiTu.Remake
                 if (activeAnim != null)
                 {
                     activeAnim.enabled = true;
+                    activeAnim.speed = PlaybackSpeed;
                     CrossFadeSafe(activeAnim, "Idle", 0.05f);
                 }
+
+                // Apply full 3D Hair, Hair Color, Face, Outfit Colors, Accessories & High-Tier Aura!
+                if (snap != null)
+                {
+                    var app = RemakeCharacterAppearanceController.Ensure(activeVisual);
+                    app?.ApplyAppearance(
+                        snap.gender,
+                        snap.hairStyleId,
+                        snap.hairColorId,
+                        snap.faceStyleId,
+                        (RemakeRarity)Mathf.Clamp(snap.robeRarity, 0, 4),
+                        (RemakeEquipSet)Mathf.Clamp(snap.robeSet, 0, 3),
+                        (RemakeRarity)Mathf.Clamp(snap.highestGearRarity, 0, 4),
+                        snap.hasRobe,
+                        snap.crownTier);
+                    app?.SetMeditatingExpression(false);
+                }
+
+                // Attach REAL 3D Right-Hand Sword + Weapon Slash Trail so basic sword attacks visibly swing a blade!
+                handTrail = AttachHandSwordToFighter(activeVisual, snap != null ? snap.bestSwordLevel : 1);
             }
 
-            // Spawn decorative 3D orbiting flying swords behind fighter using real tier meshes
+            // Spawn REAL equipped 3D Flying Swords behind fighter (with forward blade tip orientation & glowing trails!)
             if (flyingSwordPrefab != null && snap != null)
             {
                 flyingSwordPrefab.GetTierAssets(out Mesh[] meshes, out Material[] mats);
-                int count = Mathf.Clamp(snap.swordCount, 1, 5);
-                int tierIdx = Mathf.Clamp(snap.bestSwordLevel - 1, 0, meshes != null ? meshes.Length - 1 : 0);
-                Mesh swMesh = meshes != null && meshes.Length > 0 ? meshes[tierIdx] : null;
-                Material swMat = mats != null && mats.Length > 0 ? mats[Mathf.Clamp(tierIdx, 0, mats.Length - 1)] : null;
-                if (swMesh != null)
+                int[] swLevels = snap.GetResolvedSwordLevels();
+                EnsureTrailMaterial();
+
+                for (int s = 0; s < swLevels.Length && s < 8; s++)
                 {
-                    for (int s = 0; s < count; s++)
-                    {
-                        var swGo = new GameObject($"DuelOrbitSword_{s}");
-                        swGo.transform.SetParent(transform, false);
-                        swGo.AddComponent<MeshFilter>().sharedMesh = swMesh;
-                        var mr = swGo.AddComponent<MeshRenderer>();
-                        if (swMat != null) mr.sharedMaterial = swMat;
-                        mr.shadowCastingMode = ShadowCastingMode.Off;
-                        mr.receiveShadows = false;
-                        float maxAxis = Mathf.Max(0.1f, Mathf.Max(swMesh.bounds.size.x, Mathf.Max(swMesh.bounds.size.y, swMesh.bounds.size.z)));
-                        float sc = 1.05f / maxAxis;
-                        swGo.transform.localScale = Vector3.one * sc;
-                        orbitOut.Add(swGo.transform);
-                    }
+                    int lv = Mathf.Clamp(swLevels[s], 1, 10);
+                    int tierIdx = Mathf.Clamp(lv - 1, 0, meshes != null ? meshes.Length - 1 : 0);
+                    Mesh swMesh = meshes != null && meshes.Length > 0 ? meshes[tierIdx] : null;
+                    Material swMat = mats != null && mats.Length > 0 ? mats[Mathf.Clamp(tierIdx, 0, mats.Length - 1)] : null;
+                    if (swMesh == null) continue;
+
+                    var swGo = new GameObject($"DuelFlyingSword_{s}_Lv{lv}");
+                    swGo.transform.SetParent(transform, false);
+                    swGo.AddComponent<MeshFilter>().sharedMesh = swMesh;
+                    var mr = swGo.AddComponent<MeshRenderer>();
+                    if (swMat != null) mr.sharedMaterial = swMat;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
+                    float maxAxis = Mathf.Max(0.1f, Mathf.Max(swMesh.bounds.size.x, Mathf.Max(swMesh.bounds.size.y, swMesh.bounds.size.z)));
+                    swGo.transform.localScale = Vector3.one * (1.12f / maxAxis);
+
+                    var tr = swGo.AddComponent<TrailRenderer>();
+                    tr.sharedMaterial = _swordTrailMat;
+                    tr.time = 0.18f;
+                    tr.startWidth = 0.14f;
+                    tr.endWidth = 0.01f;
+                    tr.emitting = false;
+                    Color swTint = lv >= 8 ? new Color(1f, 0.84f, 0.28f) : (lv >= 5 ? new Color(0.45f, 0.85f, 1f) : new Color(0.82f, 0.96f, 0.92f));
+                    var g = new Gradient();
+                    g.SetKeys(new[] { new GradientColorKey(swTint, 0f), new GradientColorKey(Color.white, 1f) }, new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0f, 1f) });
+                    tr.colorGradient = g;
+
+                    swordsOut.Add(new DuelSwordSlot { tr = swGo.transform, trail = tr, level = lv, alive = true, busyInAction = false });
                 }
             }
         }
 
-        private static void AnimateOrbitSwords(List<Transform> swords, Transform owner, float time, float sideSign)
+        private TrailRenderer AttachHandSwordToFighter(GameObject visualRoot, int swordLv)
+        {
+            if (flyingSwordPrefab == null || visualRoot == null) return null;
+            Transform rightHand = null;
+            foreach (var t in visualRoot.GetComponentsInChildren<Transform>(true))
+                if (t.name.Equals("RightHand", StringComparison.OrdinalIgnoreCase)) { rightHand = t; break; }
+            if (rightHand == null) return null;
+
+            Transform old = rightHand.Find("PvpRightHandSword_3D");
+            if (old != null) Destroy(old.gameObject);
+
+            flyingSwordPrefab.GetTierAssets(out Mesh[] meshes, out Material[] mats);
+            if (meshes == null || meshes.Length == 0) return null;
+            int idx = Mathf.Clamp(swordLv - 1, 0, meshes.Length - 1);
+            Mesh swMesh = meshes[idx];
+            Material swMat = mats != null && mats.Length > 0 ? mats[Mathf.Clamp(idx, 0, mats.Length - 1)] : null;
+            if (swMesh == null) return null;
+
+            var swGo = new GameObject("PvpRightHandSword_3D");
+            swGo.transform.SetParent(rightHand, false);
+            float boneScale = Mathf.Max(0.0001f, rightHand.lossyScale.x);
+            float inv = 1f / boneScale;
+            float maxAxis = Mathf.Max(0.1f, Mathf.Max(swMesh.bounds.size.x, Mathf.Max(swMesh.bounds.size.y, swMesh.bounds.size.z)));
+            float targetLen = 1.25f;
+            swGo.transform.localScale = Vector3.one * ((targetLen / maxAxis) * inv);
+            swGo.transform.localPosition = new Vector3(0.02f, 0.08f, 0.03f) * inv;
+            swGo.transform.localRotation = Quaternion.Euler(86f, 180f, 0f); // Blade tip extending cleanly out of fist!
+
+            swGo.AddComponent<MeshFilter>().sharedMesh = swMesh;
+            var mr = swGo.AddComponent<MeshRenderer>();
+            if (swMat != null) mr.sharedMaterial = swMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+
+            EnsureTrailMaterial();
+            var tipGo = new GameObject("BladeTrailTip");
+            tipGo.transform.SetParent(swGo.transform, false);
+            tipGo.transform.localPosition = new Vector3(0f, 0f, -swMesh.bounds.extents.z);
+            var tr = tipGo.AddComponent<TrailRenderer>();
+            tr.sharedMaterial = _swordTrailMat;
+            tr.time = 0.20f;
+            tr.startWidth = 0.24f;
+            tr.endWidth = 0.02f;
+            tr.emitting = false;
+            return tr;
+        }
+
+        private void EnsureTrailMaterial()
+        {
+            if (_swordTrailMat != null) return;
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            _swordTrailMat = new Material(sh) { name = "Mat_PvpSwordTrail" };
+            if (_swordTrailMat.HasProperty("_BaseColor")) _swordTrailMat.SetColor("_BaseColor", new Color(1f, 0.90f, 0.45f, 0.9f));
+        }
+
+        private static void AnimateIdleOrbitSwords(List<DuelSwordSlot> swords, Transform owner, float time)
         {
             if (owner == null || swords.Count == 0) return;
+            int aliveCnt = 0;
+            for (int i = 0; i < swords.Count; i++)
+                if (swords[i].alive && !swords[i].busyInAction) aliveCnt++;
+            if (aliveCnt == 0) return;
+
             Vector3 back = -owner.forward;
             Vector3 right = owner.right;
-            int n = swords.Count;
-            for (int i = 0; i < n; i++)
+            int slotIdx = 0;
+            for (int i = 0; i < swords.Count; i++)
             {
                 var sw = swords[i];
-                if (sw == null) continue;
-                float frac = n == 1 ? 0f : ((float)i / (n - 1)) * 2f - 1f;
-                float bob = Mathf.Sin(time + i * 1.1f) * 0.14f;
-                Vector3 target = owner.position + back * 0.85f + right * (frac * 0.95f) + Vector3.up * (1.45f + Mathf.Abs(frac) * 0.25f + bob);
-                sw.position = Vector3.Lerp(sw.position, target, Time.deltaTime * 10f);
-                sw.rotation = Quaternion.LookRotation(owner.forward, Vector3.up) * Quaternion.Euler(12f * sideSign, 0f, frac * 22f);
+                if (!sw.alive || sw.busyInAction || sw.tr == null) continue;
+                float frac = aliveCnt == 1 ? 0f : ((float)slotIdx / (aliveCnt - 1)) * 2f - 1f;
+                float bob = Mathf.Sin(time + i * 1.15f) * 0.13f;
+                Vector3 target = owner.position + back * 0.92f + right * (frac * 1.05f) + Vector3.up * (1.55f + Mathf.Abs(frac) * 0.28f + bob);
+                sw.tr.position = Vector3.Lerp(sw.tr.position, target, Time.deltaTime * 10f);
+                // Fixed 180° Y flip so blade tips point heroically FORWARD toward opponent!
+                sw.tr.rotation = Quaternion.LookRotation(owner.forward, Vector3.up) * BladeForwardFlip * Quaternion.Euler(10f, 0f, -frac * 20f);
+                slotIdx++;
             }
         }
 
         private IEnumerator DuelPlaybackRoutine(PvpBattleReport report)
         {
-            yield return WaitScaled(0.65f);
+            yield return WaitScaled(0.85f);
 
             for (int i = 0; i < report.turns.Count; i++)
             {
@@ -252,121 +444,349 @@ namespace KhiVanChiTu.Remake
                 Transform defRoot = act.attackerIsPlayer ? rightFighterRoot : leftFighterRoot;
                 Animator atkAnim = act.attackerIsPlayer ? _leftAnim : _rightAnim;
                 Animator defAnim = act.attackerIsPlayer ? _rightAnim : _leftAnim;
+                TrailRenderer atkHandTrail = act.attackerIsPlayer ? _leftHandTrail : _rightHandTrail;
                 Vector3 atkHome = act.attackerIsPlayer ? _leftHomePos : _rightHomePos;
                 Vector3 defHome = act.attackerIsPlayer ? _rightHomePos : _leftHomePos;
                 int swordLv = act.attackerIsPlayer ? report.player.bestSwordLevel : report.opponent.bestSwordLevel;
 
-                bool isRangedSkill = act.actionKind == PvpActionKind.SkillLoiPhat || act.actionKind == PvpActionKind.SkillSwordRain;
+                _dynamicFocusPos = Vector3.zero;
+                _dynamicZoomOffset = 0f;
 
-                // 1. Dash forward toward opponent (or step forward slightly for ranged cast)
+                // PHASE 1: PARALLEL FLYING SWORD CLASH & GRADUAL ELIMINATION IN CENTER ARENA!
+                if (act.swordClashPairs > 0)
+                {
+                    yield return PlaySwordClashRoutine(act.swordClashPairs, act.playerSwordsDestroyed, act.opponentSwordsDestroyed);
+                    if (_skipRequested) break;
+                }
+
+                // PHASE 2: APPROACH OR CAST STANCE
+                bool isRangedSkill = act.actionKind == PvpActionKind.SkillLoiPhat ||
+                                     act.actionKind == PvpActionKind.SkillSwordRain ||
+                                     act.actionKind == PvpActionKind.SkillYinYang;
                 Vector3 strikePos = isRangedSkill
-                    ? Vector3.Lerp(atkHome, defHome, 0.28f)
-                    : Vector3.Lerp(atkHome, defHome, 0.72f);
+                    ? Vector3.Lerp(atkHome, defHome, 0.22f)
+                    : Vector3.Lerp(atkHome, defHome, 0.68f);
 
-                CrossFadeSafe(atkAnim, "Walk", 0.05f);
-                yield return MoveSmoothRoutine(atkRoot, atkHome, strikePos, 0.22f);
+                _dynamicFocusPos = strikePos;
+                _dynamicZoomOffset = act.actionKind == PvpActionKind.SkillSwordRain ? 2.4f : (isRangedSkill ? 0.6f : -0.6f);
+
+                CrossFadeSafe(atkAnim, "Walk", 0.08f);
+                yield return MoveSmoothRoutine(atkRoot, atkHome, strikePos, 0.36f);
                 if (_skipRequested) break;
 
-                // 2. Play attack / skill animation
-                string animState = act.actionKind switch
-                {
-                    PvpActionKind.SkillLoiPhat => "Skill1",
-                    PvpActionKind.SkillSwordRain => "Skill1",
-                    PvpActionKind.SkillYinYang => "Skill2",
-                    PvpActionKind.SkillPalm => "Skill2",
-                    _ => (act.turnNumber % 3 == 0 ? "Attack3" : (act.turnNumber % 2 == 0 ? "Attack2" : "Attack1"))
-                };
-                CrossFadeSafe(atkAnim, animState, 0.05f, forceRestart: true);
-                yield return WaitScaled(0.24f);
-                if (_skipRequested) break;
-
-                // 3. Impact VFX, SFX, Damage Popup & Defender Hit Recoil
+                // PHASE 3: FULL UNCUT ANIMATION + 100% SYNCED SKILL / BASIC SWORD IMPACT!
                 Vector3 hitWorldPos = defRoot != null ? defRoot.position + Vector3.up * 1.15f : defHome + Vector3.up * 1.15f;
-                SpawnTurnImpactVfx(act, atkRoot != null ? atkRoot.position : atkHome, defRoot != null ? defRoot.position : defHome, swordLv);
-                if (act.isCrit)
-                {
-                    RemakeAudioService.Instance?.PlayCritPing();
-                    TriggerShake(0.18f, 0.22f);
-                }
-                else
-                {
-                    RemakeAudioService.Instance?.PlaySwordHit();
-                    if (act.actionKind != PvpActionKind.BasicSwordCombo) TriggerShake(0.12f, 0.14f);
-                }
-
-                OnDuelTurnPlayed?.Invoke(report, act, hitWorldPos);
-
-                // Defender knockback recoil (or Die animation on knockout)
                 bool defenderDead = act.attackerIsPlayer ? act.opponentHpAfter <= 0.0 : act.playerHpAfter <= 0.0;
-                if (defRoot != null)
+                var vfx = RemakeVfxPool.Instance;
+
+                if (act.actionKind == PvpActionKind.BasicSwordCombo)
                 {
-                    Vector3 pushDir = (defHome - atkHome).normalized;
-                    Vector3 recoilPos = defHome + pushDir * (act.isCrit ? 0.55f : 0.30f);
-                    yield return MoveSmoothRoutine(defRoot, defHome, recoilPos, 0.10f);
-                    if (defenderDead)
-                    {
-                        CrossFadeSafe(defAnim, "Die", 0.06f, forceRestart: true);
-                    }
-                    else
-                    {
-                        yield return MoveSmoothRoutine(defRoot, recoilPos, defHome, 0.14f);
-                    }
+                    // Full real 2-slash or heavy finisher sword combo using the real 3D RightHandSword + glowing trail!
+                    if (atkHandTrail != null) { atkHandTrail.Clear(); atkHandTrail.emitting = true; }
+                    string firstAnim = (act.turnNumber % 2 == 0) ? "Attack2" : "Attack1";
+                    CrossFadeSafe(atkAnim, firstAnim, 0.06f, forceRestart: true);
+                    yield return WaitScaled(0.36f);
+                    if (_skipRequested) break;
+
+                    // Slash 1 visual + SFX
+                    Quaternion look = Quaternion.LookRotation((defHome - strikePos).normalized, Vector3.up);
+                    vfx?.SpawnMeleeSlashArc(strikePos + Vector3.up * 0.65f, look, 1, swordLv);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, false);
+                    RemakeAudioService.Instance?.PlaySwordHit();
+
+                    yield return WaitScaled(0.30f);
+                    if (_skipRequested) break;
+
+                    // Slash 2 / Finisher Strike with full impact damage popup & knockback!
+                    CrossFadeSafe(atkAnim, "Attack3", 0.06f, forceRestart: true);
+                    yield return WaitScaled(0.46f);
+                    if (_skipRequested) break;
+
+                    vfx?.SpawnMeleeSlashArc(strikePos + Vector3.up * 0.65f, look, act.isCrit ? 3 : 2, swordLv);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.95f, act.isCrit);
+                    if (act.isCrit) vfx?.SpawnComboFinisherExplosion(defHome, swordLv);
+                    if (atkHandTrail != null) atkHandTrail.emitting = false;
+
+                    EmitTurnImpactFeedback(report, act, hitWorldPos);
+                    yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, act.isCrit, defenderDead);
+                    yield return WaitScaled(0.34f);
                 }
+                else if (act.actionKind == PvpActionKind.SkillSwordRain)
+                {
+                    // FULL 6-STEP GILGAMESH VẠN KIẾM QUY TÔNG!
+                    CrossFadeSafe(atkAnim, "Skill1", 0.07f, forceRestart: true);
+                    yield return WaitScaled(0.32f);
+                    if (_skipRequested) break;
+
+                    bool megaHitFired = false;
+                    vfx?.SpawnWanJianVolley(defHome, atkRoot, defRoot, isPvpCompact: true, onMegaImpact: () =>
+                    {
+                        megaHitFired = true;
+                        TriggerShake(0.28f, 0.30f);
+                    });
+
+                    // Wait cleanly through staggered portal waves + porcupine impales until Colossal Great-Sword lands!
+                    yield return WaitScaled(1.15f);
+                    if (_skipRequested) break;
+                    // Mid-barrage stagger shudder on defender while bristling with blades!
+                    if (defRoot != null)
+                    {
+                        Vector3 pushDir = (defHome - atkHome).normalized;
+                        yield return MoveSmoothRoutine(defRoot, defHome, defHome + pushDir * 0.22f, 0.12f);
+                        yield return MoveSmoothRoutine(defRoot, defRoot.position, defHome, 0.14f);
+                    }
+                    // Wait for Colossal Great-Sword slam (up to ~0.75s)
+                    float waitMega = 0.75f / Mathf.Max(0.5f, PlaybackSpeed);
+                    while (!megaHitFired && waitMega > 0f && !_skipRequested)
+                    {
+                        waitMega -= Time.deltaTime;
+                        yield return null;
+                    }
+                    if (_skipRequested) break;
+
+                    EmitTurnImpactFeedback(report, act, hitWorldPos);
+                    yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, true, defenderDead);
+                    yield return WaitScaled(0.45f);
+                }
+                else if (act.actionKind == PvpActionKind.SkillPalm)
+                {
+                    // Thiên Địa Ấn Chưởng — damage & recoil fire EXACTLY when giant golden palm slams the arena floor!
+                    CrossFadeSafe(atkAnim, "Skill2", 0.07f, forceRestart: true);
+                    yield return WaitScaled(0.44f);
+                    if (_skipRequested) break;
+
+                    vfx?.SpawnAnChuongStrike(defHome);
+                    yield return WaitScaled(0.28f); // Exact 0.28s palm descent!
+                    if (_skipRequested) break;
+
+                    EmitTurnImpactFeedback(report, act, hitWorldPos);
+                    TriggerShake(0.24f, 0.28f);
+                    yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, true, defenderDead);
+                    yield return WaitScaled(0.46f);
+                }
+                else if (act.actionKind == PvpActionKind.SkillLoiPhat)
+                {
+                    CrossFadeSafe(atkAnim, "Skill1", 0.07f, forceRestart: true);
+                    yield return WaitScaled(0.42f);
+                    if (_skipRequested) break;
+
+                    vfx?.SpawnLoiPhatLightning(defHome, pvpCompact: true);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, act.isCrit);
+                    EmitTurnImpactFeedback(report, act, hitWorldPos);
+                    yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, act.isCrit, defenderDead);
+                    yield return WaitScaled(0.62f);
+                }
+                else // SkillYinYang
+                {
+                    CrossFadeSafe(atkAnim, "Skill2", 0.07f, forceRestart: true);
+                    yield return WaitScaled(0.46f);
+                    if (_skipRequested) break;
+
+                    vfx?.SpawnYinYangDomain(defHome, pvpCompact: true);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, act.isCrit);
+                    vfx?.SpawnDomeBurst(strikePos, 0.3f, 2.1f, 0.45f,
+                        new Color(0.24f, 1.35f, 0.82f, 0.65f),
+                        new Color(0.95f, 2.20f, 1.45f, 0.95f)); // Jade heal aura on caster!
+                    EmitTurnImpactFeedback(report, act, hitWorldPos);
+                    yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, act.isCrit, defenderDead);
+                    yield return WaitScaled(0.62f);
+                }
+
                 if (_skipRequested) break;
 
-                // 4. Attacker glides back to home stance
-                CrossFadeSafe(atkAnim, "Walk", 0.06f);
-                yield return MoveSmoothRoutine(atkRoot, strikePos, atkHome, 0.22f);
-                CrossFadeSafe(atkAnim, "Idle", 0.08f);
-                if (!defenderDead) CrossFadeSafe(defAnim, "Idle", 0.08f);
+                // PHASE 4: SURVIVING FLYING SWORDS FOLLOW-UP ASSIST STRIKE!
+                if (act.assistSwordCount > 0 && !defenderDead)
+                {
+                    var atkSwords = act.attackerIsPlayer ? _leftSwords : _rightSwords;
+                    yield return PlaySurvivingSwordAssistRoutine(atkSwords, defHome, act.assistSwordCount);
+                    if (_skipRequested) break;
+                }
 
-                yield return WaitScaled(0.26f);
+                // PHASE 5: SMOOTH RETURN & COMPOSED BREATHER BEFORE NEXT TURN
+                _dynamicFocusPos = Vector3.zero;
+                _dynamicZoomOffset = 0f;
+                CrossFadeSafe(atkAnim, "Walk", 0.08f);
+                yield return MoveSmoothRoutine(atkRoot, strikePos, atkHome, 0.34f);
+                CrossFadeSafe(atkAnim, "Idle", 0.10f);
+                if (!defenderDead) CrossFadeSafe(defAnim, "Idle", 0.10f);
+
+                yield return WaitScaled(0.42f);
             }
 
-            // Ensure final standing / defeat poses even when skipped
+            // Guarantee final pose & live sword counts even if skipped
             if (leftFighterRoot != null) leftFighterRoot.position = _leftHomePos;
             if (rightFighterRoot != null) rightFighterRoot.position = _rightHomePos;
+            if (_leftHandTrail != null) _leftHandTrail.emitting = false;
+            if (_rightHandTrail != null) _rightHandTrail.emitting = false;
             CrossFadeSafe(report.playerWon ? _rightAnim : _leftAnim, "Die", 0.06f, forceRestart: true);
             CrossFadeSafe(report.playerWon ? _leftAnim : _rightAnim, "Idle", 0.08f);
 
             if (report.turns.Count > 0)
-            {
-                var last = report.turns[report.turns.Count - 1];
-                OnDuelTurnPlayed?.Invoke(report, last, Vector3.zero);
-            }
+                OnDuelTurnPlayed?.Invoke(report, report.turns[report.turns.Count - 1], Vector3.zero);
 
             IsDuelRunning = false;
             GameplayEngine.Instance?.FinalizePvpDuelResult(report);
             OnDuelFinished?.Invoke(report);
         }
 
-        private void SpawnTurnImpactVfx(PvpTurnAction act, Vector3 atkPos, Vector3 defPos, int swordLv)
+        private IEnumerator PlaySwordClashRoutine(int pairs, int pDestroyed, int oDestroyed)
         {
-            var vfx = RemakeVfxPool.Instance;
-            if (vfx == null) return;
-            Quaternion look = Quaternion.LookRotation((defPos - atkPos).sqrMagnitude > 0.01f ? (defPos - atkPos).normalized : Vector3.right, Vector3.up);
-            switch (act.actionKind)
+            var leftPick = PickAliveSwords(_leftSwords, pairs);
+            var rightPick = PickAliveSwords(_rightSwords, pairs);
+            int actualPairs = Mathf.Min(leftPick.Count, rightPick.Count);
+            if (actualPairs <= 0) yield break;
+
+            var lStarts = new Vector3[actualPairs];
+            var rStarts = new Vector3[actualPairs];
+            var clashPts = new Vector3[actualPairs];
+
+            for (int k = 0; k < actualPairs; k++)
             {
-                case PvpActionKind.SkillLoiPhat:
-                    vfx.SpawnLoiPhatLightning(defPos);
-                    vfx.SpawnSwordHit(defPos, act.isCrit);
-                    break;
-                case PvpActionKind.SkillYinYang:
-                    vfx.SpawnYinYangDomain(defPos);
-                    vfx.SpawnBreakthroughFlash(atkPos, true);
-                    break;
-                case PvpActionKind.SkillSwordRain:
-                    vfx.SpawnWanJianVolley(defPos, act.attackerIsPlayer ? leftFighterRoot : rightFighterRoot);
-                    break;
-                case PvpActionKind.SkillPalm:
-                    vfx.SpawnAnChuongStrike(defPos);
-                    break;
-                default:
-                    vfx.SpawnMeleeSlashArc(atkPos, look, act.isCrit ? 3 : 1, Mathf.Clamp(swordLv, 1, 10));
-                    vfx.SpawnSwordHit(defPos, act.isCrit);
-                    if (act.isCrit) vfx.SpawnComboFinisherExplosion(defPos, Mathf.Clamp(swordLv, 1, 10));
-                    break;
+                leftPick[k].busyInAction = true;
+                rightPick[k].busyInAction = true;
+                lStarts[k] = leftPick[k].tr.position;
+                rStarts[k] = rightPick[k].tr.position;
+                float zOff = actualPairs == 1 ? 0f : (k == 0 ? -0.65f : 0.65f);
+                clashPts[k] = new Vector3(0f, 1.45f + k * 0.25f, zOff);
+                if (leftPick[k].trail != null) { leftPick[k].trail.Clear(); leftPick[k].trail.emitting = true; }
+                if (rightPick[k].trail != null) { rightPick[k].trail.Clear(); rightPick[k].trail.emitting = true; }
             }
+
+            // Dart inward to center arena
+            float dur = 0.24f / Mathf.Max(0.5f, PlaybackSpeed);
+            float el = 0f;
+            while (el < dur && !_skipRequested)
+            {
+                el += Time.deltaTime;
+                float u = Mathf.Clamp01(el / dur);
+                float ease = u * u;
+                for (int k = 0; k < actualPairs; k++)
+                {
+                    Vector3 lPos = Vector3.Lerp(lStarts[k], clashPts[k] + Vector3.left * 0.28f, ease);
+                    Vector3 rPos = Vector3.Lerp(rStarts[k], clashPts[k] + Vector3.right * 0.28f, ease);
+                    leftPick[k].tr.SetPositionAndRotation(lPos, Quaternion.LookRotation((clashPts[k] - lStarts[k]).normalized, Vector3.up) * BladeForwardFlip);
+                    rightPick[k].tr.SetPositionAndRotation(rPos, Quaternion.LookRotation((clashPts[k] - rStarts[k]).normalized, Vector3.up) * BladeForwardFlip);
+                }
+                yield return null;
+            }
+
+            // Clash Spark Impact + Shatter Destroyed Blades!
+            var vfx = RemakeVfxPool.Instance;
+            RemakeAudioService.Instance?.PlaySwordHit();
+            TriggerShake(0.10f, 0.12f);
+            for (int k = 0; k < actualPairs; k++)
+            {
+                vfx?.SpawnSwordHit(clashPts[k], true);
+                vfx?.SpawnDomeBurst(clashPts[k], 0.15f, 1.35f, 0.25f,
+                    new Color(1.6f, 1.9f, 2.4f, 0.62f),
+                    new Color(2.5f, 2.2f, 1.1f, 0.92f));
+            }
+
+            // Eliminate destroyed swords visually with shatter flash!
+            for (int d = 0; d < pDestroyed && d < leftPick.Count; d++)
+            {
+                leftPick[d].alive = false;
+                if (leftPick[d].trail != null) leftPick[d].trail.emitting = false;
+                if (leftPick[d].tr != null) leftPick[d].tr.gameObject.SetActive(false);
+                vfx?.SpawnComboFinisherExplosion(clashPts[Mathf.Min(d, actualPairs - 1)], leftPick[d].level);
+            }
+            for (int d = 0; d < oDestroyed && d < rightPick.Count; d++)
+            {
+                rightPick[d].alive = false;
+                if (rightPick[d].trail != null) rightPick[d].trail.emitting = false;
+                if (rightPick[d].tr != null) rightPick[d].tr.gameObject.SetActive(false);
+                vfx?.SpawnComboFinisherExplosion(clashPts[Mathf.Min(d, actualPairs - 1)], rightPick[d].level);
+            }
+
+            yield return WaitScaled(0.24f);
+
+            // Surviving swords glide cleanly back to guard formation
+            for (int k = 0; k < actualPairs; k++)
+            {
+                if (leftPick[k].trail != null) leftPick[k].trail.emitting = false;
+                if (rightPick[k].trail != null) rightPick[k].trail.emitting = false;
+                leftPick[k].busyInAction = false;
+                rightPick[k].busyInAction = false;
+            }
+        }
+
+        private IEnumerator PlaySurvivingSwordAssistRoutine(List<DuelSwordSlot> attackerSwords, Vector3 defenderPos, int assistCount)
+        {
+            var strikers = PickAliveSwords(attackerSwords, Mathf.Clamp(assistCount, 1, 4));
+            if (strikers.Count == 0) yield break;
+
+            var starts = new Vector3[strikers.Count];
+            for (int k = 0; k < strikers.Count; k++)
+            {
+                strikers[k].busyInAction = true;
+                starts[k] = strikers[k].tr.position;
+                if (strikers[k].trail != null) { strikers[k].trail.Clear(); strikers[k].trail.emitting = true; }
+            }
+
+            Vector3 targetPt = defenderPos + Vector3.up * 1.05f;
+            float dur = 0.24f / Mathf.Max(0.5f, PlaybackSpeed);
+            float el = 0f;
+            while (el < dur && !_skipRequested)
+            {
+                el += Time.deltaTime;
+                float u = Mathf.Clamp01(el / dur);
+                for (int k = 0; k < strikers.Count; k++)
+                {
+                    float arcLift = Mathf.Sin(u * Mathf.PI) * (0.85f + k * 0.28f);
+                    Vector3 pos = Vector3.Lerp(starts[k], targetPt, u * u) + Vector3.up * arcLift;
+                    Vector3 dir = (targetPt - pos).normalized;
+                    if (dir.sqrMagnitude < 0.001f) dir = (targetPt - starts[k]).normalized;
+                    strikers[k].tr.SetPositionAndRotation(pos, Quaternion.LookRotation(dir, Vector3.up) * BladeForwardFlip);
+                }
+                yield return null;
+            }
+
+            RemakeVfxPool.Instance?.SpawnSwordHit(targetPt, true);
+            RemakeAudioService.Instance?.PlayCritPing();
+            TriggerShake(0.11f, 0.14f);
+            yield return WaitScaled(0.16f);
+
+            for (int k = 0; k < strikers.Count; k++)
+            {
+                if (strikers[k].trail != null) strikers[k].trail.emitting = false;
+                strikers[k].busyInAction = false;
+            }
+        }
+
+        private static List<DuelSwordSlot> PickAliveSwords(List<DuelSwordSlot> list, int count)
+        {
+            var res = new List<DuelSwordSlot>(count);
+            for (int i = list.Count - 1; i >= 0 && res.Count < count; i--)
+                if (list[i].alive && !list[i].busyInAction && list[i].tr != null)
+                    res.Add(list[i]);
+            return res;
+        }
+
+        private void EmitTurnImpactFeedback(PvpBattleReport report, PvpTurnAction act, Vector3 hitWorldPos)
+        {
+            if (act.isCrit)
+            {
+                RemakeAudioService.Instance?.PlayCritPing();
+                TriggerShake(0.20f, 0.24f);
+            }
+            else
+            {
+                RemakeAudioService.Instance?.PlaySwordHit();
+                if (act.actionKind != PvpActionKind.BasicSwordCombo) TriggerShake(0.14f, 0.16f);
+            }
+            OnDuelTurnPlayed?.Invoke(report, act, hitWorldPos);
+        }
+
+        private IEnumerator PlayDefenderRecoilRoutine(Transform defRoot, Animator defAnim, Vector3 atkHome, Vector3 defHome, bool heavyHit, bool defenderDead)
+        {
+            if (defRoot == null) yield break;
+            Vector3 pushDir = (defHome - atkHome).normalized;
+            Vector3 recoilPos = defHome + pushDir * (heavyHit ? 0.62f : 0.34f);
+            yield return MoveSmoothRoutine(defRoot, defHome, recoilPos, 0.11f);
+            if (defenderDead)
+                CrossFadeSafe(defAnim, "Die", 0.06f, forceRestart: true);
+            else
+                yield return MoveSmoothRoutine(defRoot, recoilPos, defHome, 0.16f);
         }
 
         private void TriggerShake(float duration, float amp)

@@ -209,8 +209,9 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.IsNotNull(anim);
             Assert.IsNotNull(anim.runtimeAnimatorController);
             var clipNames = anim.runtimeAnimatorController.animationClips.Select(c => c.name).ToHashSet();
-            foreach (string req in new[] { "Idle", "Idle2", "Idle3", "Walk", "Attack1", "Attack2", "Attack3", "Skill1", "Skill2", "Sitting", "Die" })
+            foreach (string req in new[] { "Idle", "Idle2", "Idle3", "Walk", "Attack1", "Attack2", "Attack3", "Skill1", "Skill2", "Die" })
                 Assert.IsTrue(clipNames.Contains(req), $"Missing Animator clip {req}");
+            Assert.IsTrue(clipNames.Contains("MeditationLoop") || clipNames.Contains("Sitting"), "Missing meditation clip (MeditationLoop or Sitting)");
             Assert.IsFalse(clipNames.Contains("Fly"), "Fly clip must be removed");
             Assert.IsFalse(clipNames.Contains("CloseSword"), "CloseSword clip must be removed");
 

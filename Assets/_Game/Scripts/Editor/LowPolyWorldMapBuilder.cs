@@ -18,6 +18,9 @@ namespace KhiVanChiTu.Remake.Editor
         private const string NaturePrefabs = "Assets/SimpleNaturePack/Prefabs/";
         private const string DesertPrefabs = "Assets/Free Low Poly Desert Pack/Unity Prefabs/";
         private const string DungeonTiles = "Assets/BrokenVector/LowPolyDungeon/Prefabs/Tiles/";
+        private const string KayKitFbx = "Assets/_Game/Art/ThirdParty/KayKit_CC0/fbx/";
+        private const string KayKitTexPath = "Assets/_Game/Art/ThirdParty/KayKit_CC0/texture/dungeon_texture.png";
+        private const string KayKitMatPath = "Assets/_Game/Art/ThirdParty/KayKit_CC0/Mat_KayKitDungeon_URP.mat";
 
         public static void UpgradeImportedLowPolyPacksToUrp()
         {
@@ -722,7 +725,251 @@ namespace KhiVanChiTu.Remake.Editor
         // =========================================================================
         // 2. CHALLENGE ARENAS (DEMON TOWER & 3 SECRET REALMS — FRAMED FOR CAMERA!)
         // =========================================================================
-        public static void BuildChallengeArenaProps(
+        // =========================================================================
+        // 2. LINEAR MULTI-STAGE CHALLENGE MAPS (A -> B -> C -> BOSS ALONG +Z!)
+        //    ZERO CIRCULAR PLAZAS: Connected rectangular chambers + corridors + Spirit Seal Gates!
+        // =========================================================================
+        private static Material GetOrCreateKayKitMaterial()
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(KayKitMatPath);
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (mat == null)
+            {
+                mat = new Material(urpLit);
+                AssetDatabase.CreateAsset(mat, KayKitMatPath);
+            }
+            if (mat.shader != urpLit) mat.shader = urpLit;
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(KayKitTexPath);
+            if (tex != null && mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.16f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static GameObject SpawnKayKitProp(
+            string fbxName,
+            Transform parent,
+            string instanceName,
+            Vector3 position,
+            Quaternion rotation,
+            float targetSizeMeters,
+            bool normalizeByMaxAxis = false)
+        {
+            var go = SpawnNormalizedProp(KayKitFbx + fbxName, parent, instanceName, position, rotation, targetSizeMeters, normalizeByMaxAxis);
+            if (go != null)
+            {
+                var mat = GetOrCreateKayKitMaterial();
+                if (mat != null)
+                {
+                    foreach (var mr in go.GetComponentsInChildren<MeshRenderer>(true))
+                        mr.sharedMaterial = mat;
+                }
+            }
+            return go;
+        }
+
+        private static Material CreateLinearAccentMaterial(string assetPath, Color baseColor, Color emissionColor, bool transparent)
+        {
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+            Shader sh = transparent
+                ? (Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color"))
+                : (Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
+            if (mat == null)
+            {
+                mat = new Material(sh);
+                AssetDatabase.CreateAsset(mat, assetPath);
+            }
+            if (mat.shader != sh) mat.shader = sh;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            if (transparent)
+            {
+                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+                if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+                if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+                mat.renderQueue = 3000;
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            }
+            else if (emissionColor.maxColorComponent > 0.01f && mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", emissionColor);
+            }
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static RemakeLinearStageController.StageNodeDef[] BuildLinearStageFramework(
+            Transform parent,
+            string[] codes,
+            string[] titles,
+            bool finalIsBoss,
+            Material floorMat,
+            Material rimMat,
+            Color gateTint)
+        {
+            const string matDir = "Assets/_Game/DefaultArt";
+            if (!AssetDatabase.IsValidFolder(matDir))
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/_Game")) AssetDatabase.CreateFolder("Assets", "_Game");
+                AssetDatabase.CreateFolder("Assets/_Game", "DefaultArt");
+            }
+            Material gateMat = CreateLinearAccentMaterial($"{matDir}/Mat_LinearSpiritGate.mat",
+                new Color(gateTint.r, gateTint.g, gateTint.b, 0.56f), gateTint * 1.4f, transparent: true);
+            Material guideMat = CreateLinearAccentMaterial($"{matDir}/Mat_LinearQiGuide.mat",
+                new Color(1.00f, 0.84f, 0.28f, 0.88f), new Color(1.4f, 1.05f, 0.28f), transparent: true);
+
+            int count = codes.Length;
+            var defs = new RemakeLinearStageController.StageNodeDef[count];
+            const float stageSpacingZ = 24f;
+
+            for (int i = 0; i < count; i++)
+            {
+                bool isBoss = finalIsBoss && i == count - 1;
+                Vector3 center = new Vector3(0f, 0f, i * stageSpacingZ);
+                Vector2 halfExt = isBoss ? new Vector2(9.4f, 8.0f) : new Vector2(8.0f, 7.0f);
+                Vector2 corHalf = new Vector2(2.9f, 5.0f);
+
+                // Rectangular stepped chamber floor pad + stone border strips
+                var chamberGo = new GameObject($"StageChamber_{i}_{codes[i]}");
+                chamberGo.transform.SetParent(parent, false);
+                chamberGo.transform.position = center;
+
+                var floorPad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                floorPad.name = "ChamberFloor";
+                UnityEngine.Object.DestroyImmediate(floorPad.GetComponent<Collider>());
+                floorPad.transform.SetParent(chamberGo.transform, false);
+                floorPad.transform.localPosition = new Vector3(0f, -0.06f, 0f);
+                floorPad.transform.localScale = new Vector3(halfExt.x * 2f + 0.6f, 0.16f, halfExt.y * 2f + 0.6f);
+                floorPad.GetComponent<MeshRenderer>().sharedMaterial = floorMat;
+                StripShadowsRecursive(floorPad);
+
+                // Left & Right raised border trims framing the chamber cleanly
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var sideRim = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    sideRim.name = side < 0 ? "RimLeft" : "RimRight";
+                    UnityEngine.Object.DestroyImmediate(sideRim.GetComponent<Collider>());
+                    sideRim.transform.SetParent(chamberGo.transform, false);
+                    sideRim.transform.localPosition = new Vector3(side * (halfExt.x + 0.35f), 0.12f, 0f);
+                    sideRim.transform.localScale = new Vector3(0.55f, 0.32f, halfExt.y * 2f + 1.0f);
+                    sideRim.GetComponent<MeshRenderer>().sharedMaterial = rimMat;
+                    StripShadowsRecursive(sideRim);
+                }
+
+                // Connecting Corridor & Spirit Seal Gate between Stage i and Stage i+1
+                Transform barrierRoot = null;
+                Transform guideRoot = null;
+                if (i < count - 1)
+                {
+                    float nextHalfZ = (finalIsBoss && i + 1 == count - 1) ? 8.0f : 7.0f;
+                    float corZMin = center.z + halfExt.y;
+                    float corZMax = (i + 1) * stageSpacingZ - nextHalfZ;
+                    float corLen = Mathf.Max(4f, corZMax - corZMin);
+                    float corMidZ = (corZMin + corZMax) * 0.5f;
+
+                    var corFloor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    corFloor.name = $"CorridorFloor_{i}";
+                    UnityEngine.Object.DestroyImmediate(corFloor.GetComponent<Collider>());
+                    corFloor.transform.SetParent(parent, false);
+                    corFloor.transform.position = new Vector3(0f, -0.05f, corMidZ);
+                    corFloor.transform.localScale = new Vector3(corHalf.x * 2f + 0.4f, 0.16f, corLen + 1.2f);
+                    corFloor.GetComponent<MeshRenderer>().sharedMaterial = floorMat;
+                    StripShadowsRecursive(corFloor);
+
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var curb = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        curb.name = $"CorridorCurb_{i}_{(side < 0 ? "L" : "R")}";
+                        UnityEngine.Object.DestroyImmediate(curb.GetComponent<Collider>());
+                        curb.transform.SetParent(parent, false);
+                        curb.transform.position = new Vector3(side * (corHalf.x + 0.25f), 0.14f, corMidZ);
+                        curb.transform.localScale = new Vector3(0.45f, 0.34f, corLen + 0.4f);
+                        curb.GetComponent<MeshRenderer>().sharedMaterial = rimMat;
+                        StripShadowsRecursive(curb);
+                    }
+
+                    // Glowing Spirit Seal Barrier Gate sealing north doorway until Stage i is cleared!
+                    var gateGo = new GameObject($"SpiritSealGate_{i}");
+                    gateGo.transform.SetParent(parent, false);
+                    gateGo.transform.position = new Vector3(0f, 0f, corZMin + 0.35f);
+
+                    var curtain = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    curtain.name = "SealCurtain";
+                    UnityEngine.Object.DestroyImmediate(curtain.GetComponent<Collider>());
+                    curtain.transform.SetParent(gateGo.transform, false);
+                    curtain.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+                    curtain.transform.localScale = new Vector3(corHalf.x * 2f, 3.1f, 0.16f);
+                    curtain.GetComponent<MeshRenderer>().sharedMaterial = gateMat;
+                    StripShadowsRecursive(curtain);
+
+                    for (int bar = 0; bar < 2; bar++)
+                    {
+                        var runeBar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        runeBar.name = $"SealBar_{bar}";
+                        UnityEngine.Object.DestroyImmediate(runeBar.GetComponent<Collider>());
+                        runeBar.transform.SetParent(gateGo.transform, false);
+                        runeBar.transform.localPosition = new Vector3(0f, 0.9f + bar * 1.15f, 0f);
+                        runeBar.transform.localScale = new Vector3(corHalf.x * 2f + 0.3f, 0.14f, 0.26f);
+                        runeBar.GetComponent<MeshRenderer>().sharedMaterial = guideMat;
+                        StripShadowsRecursive(runeBar);
+                    }
+                    barrierRoot = gateGo.transform;
+
+                    // Glowing Golden Qi Guide Trail along corridor floor (lights up when gate breaks!)
+                    var guideGo = new GameObject($"CorridorQiGuide_{i}");
+                    guideGo.transform.SetParent(parent, false);
+                    guideGo.transform.position = new Vector3(0f, 0.08f, corMidZ);
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float cz = (c - 1) * (corLen * 0.28f);
+                        var chevL = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        chevL.name = $"QiChevronL_{c}";
+                        UnityEngine.Object.DestroyImmediate(chevL.GetComponent<Collider>());
+                        chevL.transform.SetParent(guideGo.transform, false);
+                        chevL.transform.localPosition = new Vector3(-0.55f, 0f, cz);
+                        chevL.transform.localRotation = Quaternion.Euler(0f, 38f, 0f);
+                        chevL.transform.localScale = new Vector3(1.55f, 0.04f, 0.26f);
+                        chevL.GetComponent<MeshRenderer>().sharedMaterial = guideMat;
+                        StripShadowsRecursive(chevL);
+
+                        var chevR = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                        chevR.name = $"QiChevronR_{c}";
+                        UnityEngine.Object.DestroyImmediate(chevR.GetComponent<Collider>());
+                        chevR.transform.SetParent(guideGo.transform, false);
+                        chevR.transform.localPosition = new Vector3(0.55f, 0f, cz);
+                        chevR.transform.localRotation = Quaternion.Euler(0f, -38f, 0f);
+                        chevR.transform.localScale = new Vector3(1.55f, 0.04f, 0.26f);
+                        chevR.GetComponent<MeshRenderer>().sharedMaterial = guideMat;
+                        StripShadowsRecursive(chevR);
+                    }
+                    guideGo.SetActive(false);
+                    guideRoot = guideGo.transform;
+                }
+
+                defs[i] = new RemakeLinearStageController.StageNodeDef
+                {
+                    code = codes[i],
+                    title = titles[i],
+                    center = center,
+                    halfExtents = halfExt,
+                    isBossStage = isBoss,
+                    barrierGateRoot = barrierRoot,
+                    corridorGuideRoot = guideRoot,
+                    corridorHalfExtents = corHalf
+                };
+            }
+
+            return defs;
+        }
+
+        public static RemakeLinearStageController.StageNodeDef[] BuildChallengeArenaProps(
             Transform parent,
             MeadowEnvironmentController.WorldThemePreset theme,
             Material plazaMat,
@@ -732,193 +979,260 @@ namespace KhiVanChiTu.Remake.Editor
             RemakeStylizedVfxBankSO bank,
             List<Renderer> codexPropRenderers)
         {
-            BuildCentralDaoPlaza(parent, plazaMat, rimMat);
-
             if (theme == MeadowEnvironmentController.WorldThemePreset.DemonTower)
             {
-                BuildDemonTowerArena(parent);
+                var defs = BuildLinearStageFramework(
+                    parent,
+                    new[] { "A", "B", "C" },
+                    new[] { "Tiền Sảnh Yêu Tháp", "Chiến Kiều Trấn Yêu", "Đài Thủ Lĩnh Tầng" },
+                    finalIsBoss: true,
+                    plazaMat, rimMat, new Color(0.95f, 0.34f, 0.20f));
+                BuildLinearDemonTowerProps(parent, defs);
+                return defs;
             }
-            else if (theme == MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb)
+            if (theme == MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb)
             {
-                BuildSwordTombArena(parent, bank, swordAccentMat);
+                var defs = BuildLinearStageFramework(
+                    parent,
+                    new[] { "A", "B", "C", "BOSS" },
+                    new[] { "Đoạn Kiếm Cốc", "Kiếm Trủng Cổ", "Hàn Kiếm Trì", "Kiếm Tôn Điện" },
+                    finalIsBoss: true,
+                    plazaMat, rimMat, new Color(0.32f, 0.88f, 0.96f));
+                BuildLinearSwordTombProps(parent, defs, bank, swordAccentMat);
+                return defs;
             }
-            else if (theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden)
+            if (theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden)
             {
-                BuildHerbGardenArena(parent);
+                var defs = BuildLinearStageFramework(
+                    parent,
+                    new[] { "A", "B", "C", "BOSS" },
+                    new[] { "Thảo Đường Môn", "Bách Thảo Kiều", "Thiên Linh Trì", "Dược Vương Đình" },
+                    finalIsBoss: true,
+                    plazaMat, rimMat, new Color(0.28f, 0.92f, 0.56f));
+                BuildLinearHerbGardenProps(parent, defs);
+                return defs;
             }
             else
             {
-                BuildOreCavernArena(parent, oreAccentMat);
+                var defs = BuildLinearStageFramework(
+                    parent,
+                    new[] { "A", "B", "C", "BOSS" },
+                    new[] { "Khẩu Động Khai Khoáng", "Hành Lang Tinh Thạch", "Khoáng Mạch Tâm", "Huyết Tinh Huyệt" },
+                    finalIsBoss: true,
+                    plazaMat, rimMat, new Color(0.96f, 0.72f, 0.22f));
+                BuildLinearOreCavernProps(parent, defs, oreAccentMat);
+                return defs;
             }
         }
 
-        private static void BuildDemonTowerArena(Transform parent)
+        private static void BuildLinearDemonTowerProps(Transform parent, RemakeLinearStageController.StageNodeDef[] defs)
         {
-            // Grand LowPolyDungeon circular fortress clearly visible inside MainCamera (r = 9.4m..12.6m)!
-            for (int i = 0; i < 12; i++)
+            for (int s = 0; s < defs.Length; s++)
             {
-                float deg = i * 30f + 15f;
-                if (deg > 235f && deg < 305f) continue; // Keep south camera view unobstructed
-                float rad = deg * Mathf.Deg2Rad;
-                Vector3 wallPos = new Vector3(Mathf.Cos(rad) * 12.2f, 0f, Mathf.Sin(rad) * 11.4f);
-                Quaternion faceCenter = Quaternion.Euler(0f, -deg - 90f, 0f);
+                var st = defs[s];
+                float z = st.center.z;
+                float hx = st.halfExtents.x;
+                float hz = st.halfExtents.y;
 
-                string wallPrefab = (i % 3 == 0) ? DungeonTiles + "Dungeon_Wall_Window.prefab"
-                                  : (i % 3 == 1) ? DungeonTiles + "Dungeon_Wall_Var1.prefab"
-                                  : DungeonTiles + "Dungeon_Wall_Var2.prefab";
-                SpawnNormalizedProp(wallPrefab, parent, $"TowerWall_{i}", wallPos, faceCenter, 4.6f);
-
-                // Inner ring carved stone pillars right inside frame at r = 9.2m
-                if (i % 2 == 0)
+                // Flanking KayKit dungeon walls, decorated pillars, red banners & lit torches
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    Vector3 pPos = new Vector3(Mathf.Cos(rad) * 9.2f, 0f, Mathf.Sin(rad) * 8.6f);
-                    SpawnNormalizedProp(DungeonTiles + "Pillar.prefab", parent, $"TowerPillar_{i}", pPos, faceCenter, 3.6f);
-                }
-            }
-
-            // Northern Boss Gate with stairs & iron portcullis right at top center of camera!
-            SpawnNormalizedProp(DungeonTiles + "Stairs_High.prefab", parent, "TowerNorthStairs", new Vector3(0f, 0f, 9.8f), Quaternion.Euler(0f, 180f, 0f), 1.9f);
-            SpawnNormalizedProp(DungeonTiles + "Dungeon_Custom_Border_Arched.prefab", parent, "TowerBossArch", new Vector3(0f, 0f, 11.6f), Quaternion.Euler(0f, 180f, 0f), 5.6f);
-            SpawnNormalizedProp(DungeonTiles + "Portcullis_Metal.prefab", parent, "TowerBossGate", new Vector3(0f, 0f, 11.2f), Quaternion.Euler(0f, 180f, 0f), 3.6f);
-            SpawnNormalizedProp(IthappyPrefabs + "barrel_001.prefab", parent, "TowerBarrel_L", new Vector3(-5.2f, 0f, 8.8f), Quaternion.Euler(0f, 20f, 0f), 1.25f);
-            SpawnNormalizedProp(IthappyPrefabs + "barrel_001.prefab", parent, "TowerBarrel_R", new Vector3(5.2f, 0f, 8.8f), Quaternion.Euler(0f, -35f, 0f), 1.25f);
-        }
-
-        private static void BuildSwordTombArena(Transform parent, RemakeStylizedVfxBankSO bank, Material swordAccentMat)
-        {
-            // Ancient Sword Tomb: weathered boulders + dramatic upright 3D Spirit Swords planted beside every boulder!
-            string[] rocks = { NaturePrefabs + "Rock_01.prefab", NaturePrefabs + "Rock_03.prefab", NaturePrefabs + "Rock_04.prefab", NaturePrefabs + "Rock_05.prefab" };
-
-            for (int i = 0; i < 12; i++)
-            {
-                float deg = i * 30f + 15f;
-                if (deg > 235f && deg < 305f) continue;
-                float rad = deg * Mathf.Deg2Rad;
-                Vector3 rockPos = new Vector3(Mathf.Cos(rad) * 10.6f, 0f, Mathf.Sin(rad) * 9.8f);
-                SpawnNormalizedProp(rocks[i % rocks.Length], parent, $"TombRock_{i}", rockPos, Quaternion.Euler(0f, i * 47f, 0f), 1.85f + (i % 3) * 0.35f);
-
-                // Upright tilted 3D Spirit Sword planted cleanly IN FRONT of the boulder (never buried inside it!)
-                Vector3 bladePos = new Vector3(Mathf.Cos(rad) * 8.4f, 0f, Mathf.Sin(rad) * 7.8f);
-                if (bank != null && bank.sword3DMesh != null)
-                {
-                    CreateEmbedded3DSword(parent, $"TombAncientSword_{i}", bladePos, i * 38f, 14f - (i % 3) * 5f, 3.6f + (i % 2) * 0.7f, bank.sword3DMesh, swordAccentMat);
+                    float wallX = side * (hx + 1.35f);
+                    Quaternion faceIn = Quaternion.Euler(0f, side < 0 ? 90f : -90f, 0f);
+                    SpawnKayKitProp(s % 2 == 0 ? "wall_arched.fbx" : "wall_gated.fbx", parent, $"TowerWall_{s}_{side}_0", new Vector3(wallX, 0f, z - 3.6f), faceIn, 4.4f);
+                    SpawnKayKitProp("wall_arched.fbx", parent, $"TowerWall_{s}_{side}_1", new Vector3(wallX, 0f, z + 3.6f), faceIn, 4.4f);
+                    SpawnKayKitProp("pillar_decorated.fbx", parent, $"TowerPillar_{s}_{side}_S", new Vector3(side * (hx + 0.5f), 0f, z - hz + 0.8f), faceIn, 4.2f);
+                    SpawnKayKitProp("pillar_decorated.fbx", parent, $"TowerPillar_{s}_{side}_N", new Vector3(side * (hx + 0.5f), 0f, z + hz - 0.8f), faceIn, 4.2f);
+                    SpawnKayKitProp("torch_lit.fbx", parent, $"TowerTorch_{s}_{side}", new Vector3(side * (hx + 0.1f), 0f, z), faceIn, 2.4f);
+                    SpawnKayKitProp("banner_red.fbx", parent, $"TowerBanner_{s}_{side}", new Vector3(side * (hx + 0.85f), 0f, z + 1.6f), faceIn, 3.2f);
                 }
 
-                // Outer silhouette: old pines & ancient pillars at r = 13.4m
-                Vector3 outerPos = new Vector3(Mathf.Cos(rad) * 13.6f, 0f, Mathf.Sin(rad) * 12.6f);
-                string outerPf = (i % 2 == 0) ? IthappyPrefabs + "fir_001.prefab" : DungeonTiles + "Pillar.prefab";
-                SpawnNormalizedProp(outerPf, parent, $"TombOuter_{i}", outerPos, Quaternion.Euler(0f, i * 33f, 0f), i % 2 == 0 ? 5.8f : 4.0f);
-            }
-
-            // Northern Sword Monument Arch + Colossal Blade right at top center!
-            SpawnNormalizedProp(DungeonTiles + "Dungeon_Custom_Border_Arched.prefab", parent, "SwordTombArch", new Vector3(0f, 0f, 11.4f), Quaternion.Euler(0f, 180f, 0f), 5.8f);
-            if (bank != null && bank.sword3DMesh != null)
-                CreateEmbedded3DSword(parent, "SwordTombColossalBlade", new Vector3(0f, 0f, 9.6f), 0f, 8f, 5.8f, bank.sword3DMesh, swordAccentMat);
-        }
-
-        private static void BuildHerbGardenArena(Transform parent)
-        {
-            // Lush Immortal Herb Sanctuary framed tightly for MainCamera!
-            SpawnNormalizedProp(IthappyPrefabs + "house_001.prefab", parent, "ApothecaryPavilion", new Vector3(0f, 0f, 12.6f), Quaternion.Euler(0f, 180f, 0f), 5.4f);
-            SpawnNormalizedProp(IthappyPrefabs + "big_fabulous_tree_001.prefab", parent, "SacredHerbTree_L", new Vector3(-7.4f, 0f, 11.2f), Quaternion.Euler(0f, 20f, 0f), 7.2f);
-            SpawnNormalizedProp(IthappyPrefabs + "big_fabulous_tree_001.prefab", parent, "SacredHerbTree_R", new Vector3(7.4f, 0f, 11.2f), Quaternion.Euler(0f, -35f, 0f), 7.0f);
-            SpawnNormalizedProp(IthappyPrefabs + "stall_001.prefab", parent, "HerbDryingStall", new Vector3(-4.2f, 0f, 9.6f), Quaternion.Euler(0f, 155f, 0f), 2.8f);
-            SpawnNormalizedProp(IthappyPrefabs + "jug_002.prefab", parent, "ElixirVat_0", new Vector3(3.8f, 0f, 9.4f), Quaternion.Euler(0f, -20f, 0f), 1.45f);
-            SpawnNormalizedProp(IthappyPrefabs + "bucket_001.prefab", parent, "HerbBucket_0", new Vector3(5.0f, 0f, 9.0f), Quaternion.Euler(0f, 45f, 0f), 1.05f);
-
-            string[] gardenOuter =
-            {
-                IthappyPrefabs + "fabulous_tree_001.prefab",
-                NaturePrefabs + "Tree_01.prefab",
-                NaturePrefabs + "Tree_04.prefab",
-                IthappyPrefabs + "fabulous_mushroom_004.prefab",
-                NaturePrefabs + "Bush_01.prefab",
-                NaturePrefabs + "Bush_03.prefab"
-            };
-            for (int i = 0; i < 18; i++)
-            {
-                float deg = i * 20f + 10f;
-                if ((deg > 236f && deg < 304f) || (deg > 62f && deg < 118f)) continue;
-                float rad = deg * Mathf.Deg2Rad;
-                Vector3 pos = new Vector3(Mathf.Cos(rad) * 11.8f, 0f, Mathf.Sin(rad) * 10.6f);
-                string pf = gardenOuter[i % gardenOuter.Length];
-                float h = pf.Contains("Tree") || pf.Contains("tree") ? 5.2f : (pf.Contains("mushroom") ? 2.1f : 1.85f);
-                SpawnNormalizedProp(pf, parent, $"HerbOuter_{i}", pos, Quaternion.Euler(0f, i * 39f, 0f), h);
-            }
-
-            string[] herbs =
-            {
-                NaturePrefabs + "Flowers_01.prefab",
-                NaturePrefabs + "Flowers_02.prefab",
-                IthappyPrefabs + "fabulous_mushroom_001.prefab",
-                IthappyPrefabs + "fabulous_mushroom_002.prefab",
-                IthappyPrefabs + "fabulous_mushroom_003.prefab",
-                NaturePrefabs + "Grass_01.prefab"
-            };
-            for (int hIdx = 0; hIdx < 34; hIdx++)
-            {
-                float deg = hIdx * (360f / 34f);
-                float mod90 = Mathf.Abs(((deg + 45f) % 90f) - 45f);
-                if (mod90 < 10f) deg += 12f;
-                float rad = deg * Mathf.Deg2Rad;
-                float r = 5.6f + (hIdx % 5) * 1.15f;
-                Vector3 pos = new Vector3(Mathf.Cos(rad) * r, 0f, Mathf.Sin(rad) * r);
-                if (pos.z > 9.0f) continue;
-                SpawnNormalizedProp(herbs[hIdx % herbs.Length], parent, $"SpiritHerb_{hIdx}", pos, Quaternion.Euler(0f, hIdx * 51f, 0f), 1.10f + (hIdx % 3) * 0.22f);
-            }
-        }
-
-        private static void BuildOreCavernArena(Transform parent, Material oreAccentMat)
-        {
-            // Spirit Ore Cavern framed inside MainCamera: cavern boulders, dungeon mine entrance, crane, carts, crates & glowing ore veins!
-            string[] cavernRocks =
-            {
-                NaturePrefabs + "Rock_02.prefab",
-                NaturePrefabs + "Rock_04.prefab",
-                NaturePrefabs + "Rock_05.prefab",
-                DesertPrefabs + "Rocks/Flat_Rock_01.prefab"
-            };
-
-            for (int i = 0; i < 16; i++)
-            {
-                float deg = i * 22.5f + 11f;
-                if (deg > 236f && deg < 304f) continue;
-                float rad = deg * Mathf.Deg2Rad;
-                Vector3 wallPos = new Vector3(Mathf.Cos(rad) * 11.8f, 0f, Mathf.Sin(rad) * 10.8f);
-                Quaternion faceCenter = Quaternion.Euler(0f, -deg - 90f, 0f);
-
-                if (i % 3 == 0)
-                    SpawnNormalizedProp(DungeonTiles + "Dungeon_Wall_Var3.prefab", parent, $"CavernWall_{i}", wallPos, faceCenter, 4.4f);
-                else
-                    SpawnNormalizedProp(cavernRocks[i % cavernRocks.Length], parent, $"CavernBoulder_{i}", wallPos, Quaternion.Euler(0f, i * 43f, 0f), 2.8f + (i % 3) * 0.55f);
-
-                if (i % 2 == 0)
+                // Corridor columns & stairs connecting to next stage
+                if (s < defs.Length - 1)
                 {
-                    Vector3 orePos = new Vector3(Mathf.Cos(rad) * 9.2f, 0f, Mathf.Sin(rad) * 8.4f);
-                    var oreCluster = new GameObject($"SpiritOreVein_{i}");
-                    oreCluster.transform.SetParent(parent, false);
-                    oreCluster.transform.position = orePos;
-                    for (int c = 0; c < 3; c++)
+                    float corMidZ = z + hz + 5.0f;
+                    for (int side = -1; side <= 1; side += 2)
                     {
-                        var shard = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                        shard.name = $"OreShard_{c}";
-                        UnityEngine.Object.DestroyImmediate(shard.GetComponent<Collider>());
-                        shard.transform.SetParent(oreCluster.transform, false);
-                        shard.transform.localPosition = new Vector3((c - 1) * 0.36f, 0.65f + (c == 1 ? 0.40f : 0f), (c % 2) * 0.24f);
-                        shard.transform.localRotation = Quaternion.Euler(14f + c * 9f, i * 30f + c * 42f, -18f + c * 18f);
-                        shard.transform.localScale = new Vector3(0.42f, 1.55f + (c == 1 ? 0.70f : 0f), 0.42f);
-                        shard.GetComponent<MeshRenderer>().sharedMaterial = oreAccentMat;
-                        StripShadowsRecursive(shard);
+                        SpawnKayKitProp("column.fbx", parent, $"TowerCorCol_{s}_{side}_0", new Vector3(side * 3.65f, 0f, corMidZ - 2.6f), Quaternion.identity, 3.8f);
+                        SpawnKayKitProp("column.fbx", parent, $"TowerCorCol_{s}_{side}_1", new Vector3(side * 3.65f, 0f, corMidZ + 2.6f), Quaternion.identity, 3.8f);
+                        SpawnKayKitProp("torch_lit.fbx", parent, $"TowerCorTorch_{s}_{side}", new Vector3(side * 3.4f, 0f, corMidZ), Quaternion.identity, 2.2f);
+                    }
+                    if (s == defs.Length - 2)
+                        SpawnKayKitProp("stairs_wide.fbx", parent, "TowerBossApproachStairs", new Vector3(0f, 0f, corMidZ), Quaternion.identity, 1.2f);
+                }
+            }
+
+            // Stage C Grand Floor Sanctum North Backdrop (Portcullis Arch + Gold Treasure Chest + Red Banners)
+            var bossSt = defs[defs.Length - 1];
+            float northZ = bossSt.center.z + bossSt.halfExtents.y + 1.4f;
+            SpawnNormalizedProp(DungeonTiles + "Dungeon_Custom_Border_Arched.prefab", parent, "TowerSanctumArch", new Vector3(0f, 0f, northZ), Quaternion.Euler(0f, 180f, 0f), 6.2f);
+            SpawnNormalizedProp(DungeonTiles + "Portcullis_Metal.prefab", parent, "TowerSanctumGate", new Vector3(0f, 0f, northZ - 0.35f), Quaternion.Euler(0f, 180f, 0f), 3.9f);
+            SpawnKayKitProp("chest_gold.fbx", parent, "TowerRewardChest", new Vector3(0f, 0f, northZ - 2.2f), Quaternion.Euler(0f, 180f, 0f), 1.45f);
+            SpawnKayKitProp("banner_red.fbx", parent, "TowerBossBanner_L", new Vector3(-4.4f, 0f, northZ - 0.8f), Quaternion.Euler(0f, 180f, 0f), 3.8f);
+            SpawnKayKitProp("banner_red.fbx", parent, "TowerBossBanner_R", new Vector3(4.4f, 0f, northZ - 0.8f), Quaternion.Euler(0f, 180f, 0f), 3.8f);
+        }
+
+        private static void BuildLinearSwordTombProps(Transform parent, RemakeLinearStageController.StageNodeDef[] defs, RemakeStylizedVfxBankSO bank, Material swordAccentMat)
+        {
+            string[] rocks = { NaturePrefabs + "Rock_01.prefab", NaturePrefabs + "Rock_03.prefab", NaturePrefabs + "Rock_04.prefab", NaturePrefabs + "Rock_05.prefab" };
+            for (int s = 0; s < defs.Length; s++)
+            {
+                var st = defs[s];
+                float z = st.center.z;
+                float hx = st.halfExtents.x;
+                float hz = st.halfExtents.y;
+
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float fx = side * (hx + 1.15f);
+                    SpawnNormalizedProp(rocks[(s * 2 + (side > 0 ? 1 : 0)) % rocks.Length], parent, $"TombRock_{s}_{side}_0", new Vector3(fx, 0f, z - 4.0f), Quaternion.Euler(0f, s * 45f + side * 25f, 0f), 2.3f);
+                    SpawnNormalizedProp(rocks[(s * 2 + 2) % rocks.Length], parent, $"TombRock_{s}_{side}_1", new Vector3(fx, 0f, z + 3.8f), Quaternion.Euler(0f, s * 60f, 0f), 2.5f);
+                    SpawnNormalizedProp(IthappyPrefabs + "fir_001.prefab", parent, $"TombPine_{s}_{side}", new Vector3(side * (hx + 3.6f), 0f, z + (side > 0 ? 1.5f : -1.5f)), Quaternion.Euler(0f, s * 33f, 0f), 6.2f);
+                    SpawnKayKitProp(s >= 2 ? "pillar_decorated.fbx" : "column.fbx", parent, $"TombPillar_{s}_{side}", new Vector3(side * (hx + 0.55f), 0f, z), Quaternion.identity, 3.8f);
+
+                    if (bank != null && bank.sword3DMesh != null)
+                    {
+                        CreateEmbedded3DSword(parent, $"TombBlade_{s}_{side}_0", new Vector3(side * (hx - 0.1f), 0f, z - 2.4f), side * 35f + s * 22f, 12f, 3.8f + s * 0.25f, bank.sword3DMesh, swordAccentMat);
+                        CreateEmbedded3DSword(parent, $"TombBlade_{s}_{side}_1", new Vector3(side * (hx - 0.1f), 0f, z + 2.4f), -side * 28f + s * 19f, 14f, 4.1f + s * 0.25f, bank.sword3DMesh, swordAccentMat);
+                    }
+                }
+
+                if (s < defs.Length - 1)
+                {
+                    float corMidZ = z + hz + 5.0f;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        SpawnKayKitProp("torch_lit.fbx", parent, $"TombCorTorch_{s}_{side}", new Vector3(side * 3.45f, 0f, corMidZ), Quaternion.identity, 2.2f);
+                        if (bank != null && bank.sword3DMesh != null)
+                            CreateEmbedded3DSword(parent, $"TombCorSword_{s}_{side}", new Vector3(side * 4.2f, 0f, corMidZ + 1.8f), side * 90f, 16f, 3.4f, bank.sword3DMesh, swordAccentMat);
                     }
                 }
             }
 
-            // Mining equipment props clearly visible on North & flank edges (clean clearance from outer boulders!)
-            SpawnNormalizedProp(DungeonTiles + "Dungeon_Passage_Wood.prefab", parent, "MineTunnelEntrance", new Vector3(0f, 0f, 11.4f), Quaternion.Euler(0f, 180f, 0f), 4.8f);
-            SpawnNormalizedProp(IthappyPrefabs + "crane_001.prefab", parent, "MineHoistCrane", new Vector3(-4.6f, 0f, 8.2f), Quaternion.Euler(0f, 135f, 0f), 4.4f);
-            SpawnNormalizedProp(IthappyPrefabs + "cart_001.prefab", parent, "MineOreCart", new Vector3(4.8f, 0f, 7.6f), Quaternion.Euler(0f, -135f, 0f), 1.95f);
-            SpawnNormalizedProp(IthappyPrefabs + "box_002.prefab", parent, "MineCrate_0", new Vector3(6.6f, 0f, 6.4f), Quaternion.Euler(0f, 22f, 0f), 1.25f);
-            SpawnNormalizedProp(IthappyPrefabs + "barrel_001.prefab", parent, "MineBarrel_0", new Vector3(-6.4f, 0f, 6.6f), Quaternion.Euler(0f, -18f, 0f), 1.25f);
+            // Stage D (BOSS — Kiếm Tôn Điện): Grand Arched Shrine + Colossal 7.2m Ancient Sword + Gold Chest!
+            var bossSt = defs[defs.Length - 1];
+            float northZ = bossSt.center.z + bossSt.halfExtents.y + 1.4f;
+            SpawnNormalizedProp(DungeonTiles + "Dungeon_Custom_Border_Arched.prefab", parent, "SwordEmperorArch", new Vector3(0f, 0f, northZ), Quaternion.Euler(0f, 180f, 0f), 6.4f);
+            SpawnKayKitProp("banner_yellow.fbx", parent, "SwordEmperorBanner_L", new Vector3(-4.8f, 0f, northZ - 0.6f), Quaternion.Euler(0f, 180f, 0f), 3.9f);
+            SpawnKayKitProp("banner_yellow.fbx", parent, "SwordEmperorBanner_R", new Vector3(4.8f, 0f, northZ - 0.6f), Quaternion.Euler(0f, 180f, 0f), 3.9f);
+            SpawnKayKitProp("chest_gold.fbx", parent, "SwordEmperorChest", new Vector3(3.2f, 0f, northZ - 2.2f), Quaternion.Euler(0f, 200f, 0f), 1.45f);
+            if (bank != null && bank.sword3DMesh != null)
+                CreateEmbedded3DSword(parent, "SwordTombColossalBlade", new Vector3(0f, 0f, northZ - 1.5f), 0f, 7f, 7.2f, bank.sword3DMesh, swordAccentMat);
+        }
+
+        private static void BuildLinearHerbGardenProps(Transform parent, RemakeLinearStageController.StageNodeDef[] defs)
+        {
+            string[] trees = { IthappyPrefabs + "fabulous_tree_001.prefab", NaturePrefabs + "Tree_01.prefab", NaturePrefabs + "Tree_04.prefab" };
+            string[] herbs = { NaturePrefabs + "Flowers_01.prefab", NaturePrefabs + "Flowers_02.prefab", IthappyPrefabs + "fabulous_mushroom_001.prefab", IthappyPrefabs + "fabulous_mushroom_002.prefab", IthappyPrefabs + "fabulous_mushroom_004.prefab" };
+
+            // Entrance Apothecary Stall at Stage A
+            SpawnNormalizedProp(IthappyPrefabs + "stall_001.prefab", parent, "HerbEntranceStall", new Vector3(-6.2f, 0f, -5.2f), Quaternion.Euler(0f, 45f, 0f), 2.8f);
+            SpawnNormalizedProp(IthappyPrefabs + "jug_002.prefab", parent, "HerbElixirVat_A", new Vector3(6.0f, 0f, -5.0f), Quaternion.identity, 1.45f);
+
+            for (int s = 0; s < defs.Length; s++)
+            {
+                var st = defs[s];
+                float z = st.center.z;
+                float hx = st.halfExtents.x;
+                float hz = st.halfExtents.y;
+
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    SpawnNormalizedProp(trees[(s + (side > 0 ? 1 : 0)) % trees.Length], parent, $"HerbTree_{s}_{side}_0", new Vector3(side * (hx + 2.4f), 0f, z - 3.8f), Quaternion.Euler(0f, s * 40f, 0f), 5.6f);
+                    SpawnNormalizedProp(trees[(s + 2) % trees.Length], parent, $"HerbTree_{s}_{side}_1", new Vector3(side * (hx + 2.8f), 0f, z + 3.6f), Quaternion.Euler(0f, s * 55f, 0f), 5.8f);
+                    SpawnNormalizedProp(herbs[(s * 2 + (side > 0 ? 1 : 0)) % herbs.Length], parent, $"SpiritHerbBed_{s}_{side}_0", new Vector3(side * (hx + 0.25f), 0f, z - 1.8f), Quaternion.Euler(0f, s * 30f, 0f), 1.55f);
+                    SpawnNormalizedProp(herbs[(s * 2 + 3) % herbs.Length], parent, $"SpiritHerbBed_{s}_{side}_1", new Vector3(side * (hx + 0.25f), 0f, z + 1.9f), Quaternion.Euler(0f, s * 65f, 0f), 1.65f);
+                }
+
+                if (s < defs.Length - 1)
+                {
+                    float corMidZ = z + hz + 5.0f;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        SpawnKayKitProp("column.fbx", parent, $"HerbCorLantern_{s}_{side}", new Vector3(side * 3.55f, 0f, corMidZ), Quaternion.identity, 2.8f);
+                        SpawnNormalizedProp(herbs[(s + (side > 0 ? 1 : 0)) % herbs.Length], parent, $"HerbCorFlower_{s}_{side}", new Vector3(side * 4.2f, 0f, corMidZ - 2.2f), Quaternion.identity, 1.5f);
+                    }
+                    SpawnKayKitProp("stairs_wood.fbx", parent, $"HerbBridgeDeck_{s}", new Vector3(0f, 0f, corMidZ), Quaternion.identity, 0.9f);
+                }
+            }
+
+            // Stage D (BOSS — Dược Vương Đình): Grand Apothecary Pavilion + Twin Sacred Trees + Elixir Vats!
+            var bossSt = defs[defs.Length - 1];
+            float northZ = bossSt.center.z + bossSt.halfExtents.y + 1.8f;
+            SpawnNormalizedProp(IthappyPrefabs + "house_001.prefab", parent, "ApothecaryPavilion", new Vector3(0f, 0f, northZ), Quaternion.Euler(0f, 180f, 0f), 6.2f);
+            SpawnNormalizedProp(IthappyPrefabs + "big_fabulous_tree_001.prefab", parent, "SacredHerbTree_L", new Vector3(-7.6f, 0f, northZ - 1.0f), Quaternion.Euler(0f, 20f, 0f), 7.8f);
+            SpawnNormalizedProp(IthappyPrefabs + "big_fabulous_tree_001.prefab", parent, "SacredHerbTree_R", new Vector3(7.6f, 0f, northZ - 1.0f), Quaternion.Euler(0f, -35f, 0f), 7.6f);
+            SpawnNormalizedProp(IthappyPrefabs + "jug_002.prefab", parent, "BossElixirVat_L", new Vector3(-4.2f, 0f, northZ - 2.6f), Quaternion.identity, 1.6f);
+            SpawnKayKitProp("chest_gold.fbx", parent, "HerbKingChest", new Vector3(4.2f, 0f, northZ - 2.6f), Quaternion.Euler(0f, 200f, 0f), 1.45f);
+        }
+
+        private static void BuildLinearOreCavernProps(Transform parent, RemakeLinearStageController.StageNodeDef[] defs, Material oreAccentMat)
+        {
+            string[] cavernRocks = { NaturePrefabs + "Rock_02.prefab", NaturePrefabs + "Rock_04.prefab", NaturePrefabs + "Rock_05.prefab", DesertPrefabs + "Rocks/Flat_Rock_01.prefab" };
+
+            void SpawnOreVeinCluster(string name, Vector3 pos, float scaleMult)
+            {
+                var oreCluster = new GameObject(name);
+                oreCluster.transform.SetParent(parent, false);
+                oreCluster.transform.position = pos;
+                for (int c = 0; c < 3; c++)
+                {
+                    var shard = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    shard.name = $"OreShard_{c}";
+                    UnityEngine.Object.DestroyImmediate(shard.GetComponent<Collider>());
+                    shard.transform.SetParent(oreCluster.transform, false);
+                    shard.transform.localPosition = new Vector3((c - 1) * 0.42f * scaleMult, (0.68f + (c == 1 ? 0.44f : 0f)) * scaleMult, (c % 2) * 0.28f * scaleMult);
+                    shard.transform.localRotation = Quaternion.Euler(14f + c * 9f, c * 42f, -18f + c * 18f);
+                    shard.transform.localScale = new Vector3(0.46f, 1.65f + (c == 1 ? 0.85f : 0f), 0.46f) * scaleMult;
+                    shard.GetComponent<MeshRenderer>().sharedMaterial = oreAccentMat;
+                    StripShadowsRecursive(shard);
+                }
+            }
+
+            // Stage A Mine Mouth Props
+            SpawnNormalizedProp(IthappyPrefabs + "cart_001.prefab", parent, "MineCart_A", new Vector3(6.2f, 0f, -4.6f), Quaternion.Euler(0f, -130f, 0f), 1.95f);
+            SpawnNormalizedProp(IthappyPrefabs + "box_002.prefab", parent, "MineCrate_A", new Vector3(-6.2f, 0f, -4.8f), Quaternion.Euler(0f, 22f, 0f), 1.35f);
+
+            for (int s = 0; s < defs.Length; s++)
+            {
+                var st = defs[s];
+                float z = st.center.z;
+                float hx = st.halfExtents.x;
+                float hz = st.halfExtents.y;
+
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Quaternion faceIn = Quaternion.Euler(0f, side < 0 ? 90f : -90f, 0f);
+                    SpawnNormalizedProp(cavernRocks[(s + (side > 0 ? 1 : 0)) % cavernRocks.Length], parent, $"CavernRock_{s}_{side}_0", new Vector3(side * (hx + 1.8f), 0f, z - 3.8f), Quaternion.Euler(0f, s * 43f, 0f), 3.3f);
+                    SpawnNormalizedProp(DungeonTiles + "Dungeon_Wall_Var3.prefab", parent, $"CavernWall_{s}_{side}", new Vector3(side * (hx + 1.9f), 0f, z + 3.4f), faceIn, 4.4f);
+                    SpawnKayKitProp("torch_lit.fbx", parent, $"CavernTorch_{s}_{side}", new Vector3(side * (hx + 0.1f), 0f, z), faceIn, 2.2f);
+                    SpawnOreVeinCluster($"SpiritOreVein_{s}_{side}", new Vector3(side * (hx + 0.35f), 0f, z + (side > 0 ? -1.8f : 2.0f)), 1.0f + s * 0.16f);
+                }
+
+                if (s == 2) // Stage C: Core Vein Chamber (Hoist Crane + Ore Cart)
+                {
+                    SpawnNormalizedProp(IthappyPrefabs + "crane_001.prefab", parent, "MineHoistCrane_C", new Vector3(-6.2f, 0f, z + 4.4f), Quaternion.Euler(0f, 135f, 0f), 4.6f);
+                    SpawnNormalizedProp(IthappyPrefabs + "cart_001.prefab", parent, "MineOreCart_C", new Vector3(6.2f, 0f, z + 4.2f), Quaternion.Euler(0f, -135f, 0f), 1.95f);
+                }
+
+                if (s < defs.Length - 1)
+                {
+                    float corMidZ = z + hz + 5.0f;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        SpawnKayKitProp("pillar_decorated.fbx", parent, $"CavernCorPillar_{s}_{side}", new Vector3(side * 3.65f, 0f, corMidZ), Quaternion.identity, 3.8f);
+                        SpawnKayKitProp("torch_lit.fbx", parent, $"CavernCorTorch_{s}_{side}", new Vector3(side * 3.3f, 0f, corMidZ + 2.2f), Quaternion.identity, 2.1f);
+                    }
+                }
+            }
+
+            // Stage D (BOSS — Huyết Tinh Huyệt): Deep Crystal Boss Vault + Giant Ore Spires + Gold Chest!
+            var bossSt = defs[defs.Length - 1];
+            float northZ = bossSt.center.z + bossSt.halfExtents.y + 1.4f;
+            SpawnNormalizedProp(DungeonTiles + "Dungeon_Passage_Wood.prefab", parent, "DeepMineBossTunnel", new Vector3(0f, 0f, northZ), Quaternion.Euler(0f, 180f, 0f), 5.6f);
+            SpawnOreVeinCluster("BossGiantCrystal_L", new Vector3(-4.8f, 0f, northZ - 1.8f), 1.85f);
+            SpawnOreVeinCluster("BossGiantCrystal_R", new Vector3(4.8f, 0f, northZ - 1.8f), 1.85f);
+            SpawnKayKitProp("chest_gold.fbx", parent, "OreBossChest", new Vector3(0f, 0f, northZ - 2.4f), Quaternion.Euler(0f, 180f, 0f), 1.55f);
         }
 
         // =========================================================================

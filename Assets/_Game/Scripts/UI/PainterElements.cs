@@ -140,4 +140,166 @@ namespace KhiVanChiTu.Remake
             return null;
         }
     }
+
+    /// <summary>
+    /// Animated Painter2D Shimmer & Corner Sparkle Border Overlay for High-Tier UI items
+    /// (Dia/Thien Equipment, Lv.7-10 Swords, Thuong Pham / Cuc Pham Pills).
+    /// Zero shader compatibility risk on WebGL2 & Mobile Safari, auto-pauses when detached or ReduceFlash enabled.
+    /// </summary>
+    public sealed class ShimmerBorderOverlay : VisualElement
+    {
+        private Color _primaryGlow;
+        private Color _secondaryGlow;
+        private bool _isMythic;
+        private float _phase;
+        private float _phaseOffset;
+        private IVisualElementScheduledItem _ticker;
+
+        public ShimmerBorderOverlay(Color primaryGlow, Color secondaryGlow, bool isMythic = false)
+        {
+            pickingMode = PickingMode.Ignore;
+            style.position = Position.Absolute;
+            style.left = -1;
+            style.right = -1;
+            style.top = -1;
+            style.bottom = -1;
+            _primaryGlow = primaryGlow;
+            _secondaryGlow = secondaryGlow;
+            _isMythic = isMythic;
+            _phaseOffset = (GetHashCode() & 0xFF) / 255f;
+
+            generateVisualContent += OnGenerateVisualContent;
+            RegisterCallback<AttachToPanelEvent>(_ => StartTicker());
+            RegisterCallback<DetachFromPanelEvent>(_ => StopTicker());
+        }
+
+        private void StartTicker()
+        {
+            if (_ticker != null) return;
+            _ticker = schedule.Execute(() =>
+            {
+                if (panel == null || resolvedStyle.display == DisplayStyle.None) return;
+                bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+                _phase = Mathf.Repeat(Time.unscaledTime * (reduceFlash ? 0.18f : (_isMythic ? 0.56f : 0.40f)) + _phaseOffset, 1f);
+                MarkDirtyRepaint();
+            }).Every(40); // Smooth ~25 FPS shimmer, negligible WebGL CPU cost
+        }
+
+        private void StopTicker()
+        {
+            _ticker?.Pause();
+            _ticker = null;
+        }
+
+        private void OnGenerateVisualContent(MeshGenerationContext ctx)
+        {
+            float w = contentRect.width;
+            float h = contentRect.height;
+            if (w <= 10f || h <= 10f) return;
+
+            var painter = ctx.painter2D;
+            painter.lineCap = LineCap.Round;
+            painter.lineJoin = LineJoin.Round;
+
+            float pad = 1.5f;
+            float rw = w - pad * 2f;
+            float rh = h - pad * 2f;
+            float perim = 2f * (rw + rh);
+            if (perim <= 8f) return;
+
+            // 1. Animated luminous trail sweeping smoothly around the item border!
+            int sweepCount = _isMythic ? 2 : 1;
+            for (int s = 0; s < sweepCount; s++)
+            {
+                float headU = Mathf.Repeat(_phase + s * 0.5f, 1f);
+                Color col = (s == 0) ? _primaryGlow : _secondaryGlow;
+                DrawPerimeterArc(painter, pad, pad, rw, rh, headU, _isMythic ? 0.24f : 0.19f, _isMythic ? 2.8f : 2.2f, col);
+            }
+
+            // 2. Subtle diagonal crystalline gloss streak crossing the upper-left corner periodically
+            float sheenWindow = Mathf.Repeat(_phase * 1.15f, 1f);
+            if (sheenWindow < 0.35f)
+            {
+                float u = sheenWindow / 0.35f;
+                float diag = Mathf.Lerp(-0.15f, 1.15f, u);
+                Vector2 pA = new Vector2(Mathf.Clamp(diag * w, 3f, w - 3f), Mathf.Clamp((diag - 0.35f) * h, 3f, h - 3f));
+                Vector2 pB = new Vector2(Mathf.Clamp((diag - 0.35f) * w, 3f, w - 3f), Mathf.Clamp(diag * h, 3f, h - 3f));
+                Color sheenCol = new Color(1f, 0.99f, 0.90f, Mathf.Sin(u * Mathf.PI) * (_isMythic ? 0.42f : 0.28f));
+                painter.lineWidth = _isMythic ? 3.2f : 2.2f;
+                painter.strokeColor = sheenCol;
+                painter.BeginPath();
+                painter.MoveTo(pA);
+                painter.LineTo(pB);
+                painter.Stroke();
+            }
+
+            // 3. Pulsing 4-point Xianxia corner stars (2 corners for High, 4 corners for Mythic!)
+            DrawCornerSparkle(painter, new Vector2(w - 5f, 5f), _phase, _isMythic ? 5.6f : 4.4f, _primaryGlow);
+            DrawCornerSparkle(painter, new Vector2(5f, h - 5f), Mathf.Repeat(_phase + 0.5f, 1f), _isMythic ? 5.0f : 3.8f, _secondaryGlow);
+            if (_isMythic)
+            {
+                DrawCornerSparkle(painter, new Vector2(5f, 5f), Mathf.Repeat(_phase + 0.25f, 1f), 4.6f, Color.white);
+                DrawCornerSparkle(painter, new Vector2(w - 5f, h - 5f), Mathf.Repeat(_phase + 0.75f, 1f), 4.6f, _primaryGlow);
+            }
+        }
+
+        private static void DrawPerimeterArc(Painter2D painter, float x, float y, float w, float h, float headU, float tailLenU, float width, Color color)
+        {
+            const int segs = 10;
+            for (int i = 0; i < segs; i++)
+            {
+                float t0 = i / (float)segs;
+                float t1 = (i + 1) / (float)segs;
+                float u0 = Mathf.Repeat(headU - tailLenU * t0, 1f);
+                float u1 = Mathf.Repeat(headU - tailLenU * t1, 1f);
+                Vector2 a = SampleRectPerimeter(x, y, w, h, u0);
+                Vector2 b = SampleRectPerimeter(x, y, w, h, u1);
+                if ((a - b).sqrMagnitude > (w + h) * (w + h) * 0.25f) continue;
+
+                float fade = Mathf.Pow(1f - t0, 1.6f);
+                painter.lineWidth = Mathf.Lerp(width, 0.9f, t0);
+                painter.strokeColor = new Color(
+                    Mathf.Lerp(color.r, 1f, (1f - t0) * 0.65f),
+                    Mathf.Lerp(color.g, 1f, (1f - t0) * 0.65f),
+                    Mathf.Lerp(color.b, 1f, (1f - t0) * 0.65f),
+                    color.a * fade);
+                painter.BeginPath();
+                painter.MoveTo(a);
+                painter.LineTo(b);
+                painter.Stroke();
+            }
+        }
+
+        private static Vector2 SampleRectPerimeter(float x, float y, float w, float h, float u)
+        {
+            float perim = 2f * (w + h);
+            float d = Mathf.Repeat(u, 1f) * perim;
+            if (d <= w) return new Vector2(x + d, y);
+            d -= w;
+            if (d <= h) return new Vector2(x + w, y + d);
+            d -= h;
+            if (d <= w) return new Vector2(x + w - d, y + h);
+            d -= w;
+            return new Vector2(x, y + h - d);
+        }
+
+        private static void DrawCornerSparkle(Painter2D painter, Vector2 center, float phase, float maxArm, Color glowColor)
+        {
+            float pulse = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(phase * Mathf.PI * 2f)), 2f);
+            if (pulse < 0.08f) return;
+            float arm = maxArm * (0.45f + 0.55f * pulse);
+            painter.lineWidth = 1.45f;
+            painter.strokeColor = new Color(
+                Mathf.Lerp(glowColor.r, 1f, 0.72f),
+                Mathf.Lerp(glowColor.g, 1f, 0.72f),
+                Mathf.Lerp(glowColor.b, 1f, 0.72f),
+                0.95f * pulse);
+            painter.BeginPath();
+            painter.MoveTo(center + new Vector2(-arm, 0f));
+            painter.LineTo(center + new Vector2(arm, 0f));
+            painter.MoveTo(center + new Vector2(0f, -arm));
+            painter.LineTo(center + new Vector2(0f, arm));
+            painter.Stroke();
+        }
+    }
 }

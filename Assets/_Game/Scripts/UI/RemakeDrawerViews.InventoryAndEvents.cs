@@ -750,11 +750,19 @@ namespace KhiVanChiTu.Remake
                 if (!isUnlocked)
                 {
                     double lockCost = CultivationTable.GetNextInventoryRowUnlockCost(Mathf.Max(8, slotIdx - (slotIdx < 20 ? (slotIdx - 8) % 4 : slotIdx % 20)));
-                    cell.Add(new Label("KHÓA") { style = { fontSize = 9.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.68f, 0.62f, 0.54f) } });
-                    cell.Add(new Label(lockCost > 0 ? $"{CultivationTable.FormatNumber(lockCost)} LT" : "Tối đa") { style = { fontSize = 9f, color = new Color(0.90f, 0.68f, 0.26f), marginTop = 2 } });
+                    var lockIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 24, height = 24, marginBottom = 2 } };
+                    lockIco.AddToClassList("art-slot");
+                    CodexArtLoader.ApplyIconOrPlaceholder(lockIco, "HUD/icon_lock_xianxia", "");
+                    cell.Add(lockIco);
+                    cell.Add(new Label(lockCost > 0 ? $"{CultivationTable.FormatNumber(lockCost)} LT" : "Tối đa") { style = { fontSize = 9f, color = new Color(0.90f, 0.68f, 0.26f), marginTop = 1 } });
                 }
                 else if (entry != null)
                 {
+                    // Apply animated Shimmer border on High/Mythic Gear, Swords (Lv.7-10), and Pills (Thuong/Cuc Pham) in unified Inventory!
+                    if (entry.title != null && (entry.title.Contains("Thiên") || entry.title.Contains("Cực Phẩm") || entry.title.Contains("Cấp 9") || entry.title.Contains("Cấp 10")))
+                        cell.Add(new ShimmerBorderOverlay(new Color(1f, 0.86f, 0.34f, 0.95f), new Color(1f, 0.48f, 0.24f, 0.90f), true));
+                    else if (entry.title != null && (entry.title.Contains("Địa") || entry.title.Contains("Thượng Phẩm") || entry.title.Contains("Cấp 7") || entry.title.Contains("Cấp 8")))
+                        cell.Add(new ShimmerBorderOverlay(new Color(0.86f, 0.62f, 1.00f, 0.92f), new Color(1f, 0.86f, 0.42f, 0.85f), false));
                     if (isSelectedDis || entry.isLocked)
                     {
                         cell.Add(new Label(entry.isLocked ? "KHÓA" : "CHỌN")
