@@ -17,6 +17,19 @@ namespace KhiVanChiTu.Remake
     /// </summary>
     public sealed class RemakeCharacterAppearanceController : MonoBehaviour
     {
+        /// <summary>
+        /// Phase 10: Temporarily disable experimental modular 3D hair, face overlays, and closed-eye meditation mask
+        /// so the spotless Chibi character face/hair mesh stays crisp with zero projection artifacts.
+        /// </summary>
+        public static bool EnableExperimentalHairAndFace = false;
+
+        /// <summary>World-meter Z offset behind character root so floating halo rings never clip the torso or hair.</summary>
+        public const float AuraBackOffsetZ = -0.64f;
+        /// <summary>World-meter height of back-floating halo center relative to character root.</summary>
+        public const float AuraBackHeightY = 1.08f;
+        /// <summary>Minimum horizontal orbit radius for spirit motes around character root (clears shoulders/robe).</summary>
+        public const float AuraMoteBaseRadius = 0.86f;
+
         private static readonly int PropRegionMask = Shader.PropertyToID("_RegionMaskMap");
         private static readonly int PropRobePrimary = Shader.PropertyToID("_RobePrimaryColor");
         private static readonly int PropRobePrimaryStr = Shader.PropertyToID("_RobePrimaryStrength");
@@ -55,6 +68,7 @@ namespace KhiVanChiTu.Remake
         private Transform _crownAttachmentRoot;
         private Transform _shoulderAttachmentRoot;
         private Transform _auraRoot;
+        private Transform _auraMoteOrbitRoot;
         private Transform _auraOuterRing;
         private Transform _auraInnerRing;
         private Transform _celestialRibbon;
@@ -134,16 +148,16 @@ namespace KhiVanChiTu.Remake
             if (_auraInnerRing != null && _auraInnerRing.gameObject.activeInHierarchy)
                 _auraInnerRing.Rotate(0f, 0f, -44f * Time.unscaledDeltaTime, Space.Self);
 
-            if (_auraMotes.Count > 0 && _auraRoot != null && _auraRoot.gameObject.activeInHierarchy)
+            if (_auraMotes.Count > 0 && _auraMoteOrbitRoot != null && _auraMoteOrbitRoot.gameObject.activeInHierarchy)
             {
                 int n = _auraMotes.Count;
-                float radius = _builtAuraTier >= 3 ? 0.62f : (_builtAuraTier == 2 ? 0.54f : 0.46f);
+                float radius = _builtAuraTier >= 3 ? AuraMoteBaseRadius + 0.10f : (_builtAuraTier == 2 ? AuraMoteBaseRadius + 0.04f : AuraMoteBaseRadius);
                 for (int i = 0; i < n; i++)
                 {
                     Transform m = _auraMotes[i];
                     if (m == null) continue;
-                    float ang = t * (1.25f + (i % 2) * 0.35f) + i * (Mathf.PI * 2f / n);
-                    float yBob = Mathf.Sin(t * 2.4f + i * 1.1f) * 0.16f + (i % 2 == 0 ? 0.08f : -0.14f);
+                    float ang = t * (1.20f + (i % 2) * 0.30f) + i * (Mathf.PI * 2f / n);
+                    float yBob = Mathf.Sin(t * 2.2f + i * 1.1f) * 0.16f + (i % 2 == 0 ? 0.10f : -0.12f);
                     m.localPosition = new Vector3(Mathf.Cos(ang) * radius, yBob, Mathf.Sin(ang) * radius);
                     m.Rotate(0f, 90f * Time.unscaledDeltaTime, 35f * Time.unscaledDeltaTime, Space.Self);
                 }
@@ -217,9 +231,10 @@ namespace KhiVanChiTu.Remake
 
         public void SetMeditatingExpression(bool seriousClosedEyes)
         {
-            if (_isSeriousMeditating == seriousClosedEyes && _initialized) return;
+            bool effective = EnableExperimentalHairAndFace && seriousClosedEyes;
+            if (_isSeriousMeditating == effective && _initialized) return;
             EnsureInitialized();
-            _isSeriousMeditating = seriousClosedEyes;
+            _isSeriousMeditating = effective;
             ApplyShaderAndTintProperties();
         }
 
@@ -288,19 +303,23 @@ namespace KhiVanChiTu.Remake
 
             Texture2D faceTex = null;
             float faceBlend = 0f;
-            if (_isSeriousMeditating)
+            HairColorMeta hairMeta = CharacterAppearanceCatalog.GetHairColor(EnableExperimentalHairAndFace ? _hairColorId : 0);
+            float hairTintStr = EnableExperimentalHairAndFace ? hairMeta.tintStrength : 0f;
+            if (EnableExperimentalHairAndFace)
             {
-                faceTex = LoadMaskTexture(genderFolder, "face_meditate");
-                faceBlend = faceTex != null ? 1.0f : 0f;
-            }
-            else if (_faceStyleId > 0)
-            {
-                var fm = CharacterAppearanceCatalog.GetFaceStyle(_faceStyleId);
-                faceTex = LoadMaskTexture(genderFolder, fm.textureSuffix);
-                faceBlend = faceTex != null ? 1.0f : 0f;
+                if (_isSeriousMeditating)
+                {
+                    faceTex = LoadMaskTexture(genderFolder, "face_meditate");
+                    faceBlend = faceTex != null ? 1.0f : 0f;
+                }
+                else if (_faceStyleId > 0)
+                {
+                    var fm = CharacterAppearanceCatalog.GetFaceStyle(_faceStyleId);
+                    faceTex = LoadMaskTexture(genderFolder, fm.textureSuffix);
+                    faceBlend = faceTex != null ? 1.0f : 0f;
+                }
             }
 
-            HairColorMeta hairMeta = CharacterAppearanceCatalog.GetHairColor(_hairColorId);
             bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
             float rimScale = reduceFlash ? 0.45f : 1.0f;
 
@@ -317,7 +336,7 @@ namespace KhiVanChiTu.Remake
                     _mpb.SetColor(PropRobeAccent, _lastPalette.robeAccent);
                     _mpb.SetFloat(PropRobeAccentStr, _lastPalette.accentStrength);
                     _mpb.SetColor(PropHairColor, hairMeta.tint);
-                    _mpb.SetFloat(PropHairTintStr, hairMeta.tintStrength);
+                    _mpb.SetFloat(PropHairTintStr, hairTintStr);
                     if (faceTex != null) _mpb.SetTexture(PropFaceOverlay, faceTex);
                     _mpb.SetFloat(PropFaceBlend, faceBlend);
                     _mpb.SetColor(PropRimColor, _lastPalette.rimAuraColor);
@@ -344,7 +363,8 @@ namespace KhiVanChiTu.Remake
 
         private void RebuildModularHairIfNeeded(int styleId)
         {
-            if (_builtHairStyle == styleId) return;
+            if (!EnableExperimentalHairAndFace) styleId = 0;
+            if (_builtHairStyle == styleId && (styleId != 0 || _hairAttachmentRoot == null)) return;
             _builtHairStyle = styleId;
             _hairRenderers.Clear();
 
@@ -406,7 +426,8 @@ namespace KhiVanChiTu.Remake
 
         private void RebuildCrownIfNeeded(int crownTier)
         {
-            if (_builtCrownTier == crownTier) return;
+            if (!EnableExperimentalHairAndFace) crownTier = 0;
+            if (_builtCrownTier == crownTier && (crownTier >= 2 || _crownAttachmentRoot == null)) return;
             _builtCrownTier = crownTier;
             if (_crownAttachmentRoot != null)
             {
@@ -441,25 +462,16 @@ namespace KhiVanChiTu.Remake
                 Destroy(_shoulderAttachmentRoot.gameObject);
                 _shoulderAttachmentRoot = null;
             }
-            if (robeAccTier <= 0 || _spine2Bone == null) return;
+            if (robeAccTier < 2) return;
 
             EnsurePrimitives();
-            _shoulderAttachmentRoot = CreateNormalizedSocket("EquipRobeDetails_Root", _spine2Bone, new Vector3(0f, 0.06f, 0f));
-            Material metalMat = GetMetalMaterial();
-
-            // Stylized ornamental Xianxia shoulder crests (Huyen+)
-            AddPart(_shoulderAttachmentRoot, "PauldronL", _cachedDiamondMesh, metalMat, new Vector3(-0.20f, 0.04f, 0.01f), Quaternion.Euler(0f, 0f, 52f), new Vector3(0.09f, 0.12f, 0.08f), _metalRenderers);
-            AddPart(_shoulderAttachmentRoot, "PauldronR", _cachedDiamondMesh, metalMat, new Vector3(0.20f, 0.04f, 0.01f), Quaternion.Euler(0f, 0f, -52f), new Vector3(0.09f, 0.12f, 0.08f), _metalRenderers);
-
-            // Flowing Celestial Ribbon (Tiên Đái) arcing behind shoulders for Dia & Thien robes!
-            if (robeAccTier >= 2)
-            {
-                var ribHost = new GameObject("CelestialRibbon_TienDai").transform;
-                ribHost.SetParent(_shoulderAttachmentRoot, false);
-                ribHost.localPosition = new Vector3(0f, 0.14f, -0.14f);
-                _celestialRibbon = ribHost;
-                AddPart(ribHost, "RibbonArc", _cachedRibbonArcMesh, GetAuraMaterial(), Vector3.zero, Quaternion.identity, Vector3.one * (robeAccTier >= 3 ? 1.15f : 0.96f), _ribbonRenderers);
-            }
+            // Phase 10: Parent Celestial Ribbon directly to upright character root behind the shoulders (zero bone-axis clipping!)
+            _shoulderAttachmentRoot = CreateNormalizedSocket("EquipRobeDetails_Root", transform, new Vector3(0f, 1.18f, -0.44f));
+            var ribHost = new GameObject("CelestialRibbon_TienDai").transform;
+            ribHost.SetParent(_shoulderAttachmentRoot, false);
+            ribHost.localPosition = Vector3.zero;
+            _celestialRibbon = ribHost;
+            AddPart(ribHost, "RibbonArc", _cachedRibbonArcMesh, GetAuraMaterial(), Vector3.zero, Quaternion.identity, Vector3.one * (robeAccTier >= 3 ? 1.12f : 0.96f), _ribbonRenderers);
         }
 
         private void RebuildAuraIfNeeded(int auraTier)
@@ -476,32 +488,39 @@ namespace KhiVanChiTu.Remake
                 Destroy(_auraRoot.gameObject);
                 _auraRoot = null;
             }
+            if (_auraMoteOrbitRoot != null)
+            {
+                Destroy(_auraMoteOrbitRoot.gameObject);
+                _auraMoteOrbitRoot = null;
+            }
             if (auraTier <= 0) return;
 
             EnsurePrimitives();
-            Transform parent = _spine2Bone != null ? _spine2Bone : transform;
-            _auraRoot = CreateNormalizedSocket("EquipTierAura_Root", parent, new Vector3(0f, 0.06f, -0.22f));
+            // Phase 10: Attach halo strictly to character root behind the back (-0.64m Z) so it NEVER clips body/hair/arms!
+            _auraRoot = CreateNormalizedSocket("EquipTierAura_Root", transform, new Vector3(0f, AuraBackHeightY, AuraBackOffsetZ));
+            // Attach orbiting spirit motes centered on character root at wide radius (0.86m+) so motes glide cleanly around the body!
+            _auraMoteOrbitRoot = CreateNormalizedSocket("EquipTierAuraMotes_Root", transform, new Vector3(0f, 0.96f, 0f));
             Material auraMat = GetAuraMaterial();
 
             // Orbiting Spirit Motes: Huyen=4, Dia=6, Thien=8
             int moteCount = auraTier >= 3 ? 8 : (auraTier == 2 ? 6 : 4);
             for (int i = 0; i < moteCount; i++)
             {
-                var m = AddPart(_auraRoot, $"AuraMote_{i}", _cachedDiamondMesh, auraMat, Vector3.zero, Quaternion.identity, Vector3.one * (auraTier >= 3 ? 0.052f : 0.040f), _auraRenderers);
+                var m = AddPart(_auraMoteOrbitRoot, $"AuraMote_{i}", _cachedDiamondMesh, auraMat, Vector3.zero, Quaternion.identity, Vector3.one * (auraTier >= 3 ? 0.044f : 0.036f), _auraRenderers);
                 _auraMotes.Add(m.transform);
             }
 
-            // Dia (2): Radiant Golden Halo Ring behind back
+            // Dia (2): Radiant Golden Halo Ring cleanly floating behind back
             if (auraTier >= 2)
             {
-                var outer = AddPart(_auraRoot, "CelestialHaloOuter", _cachedHaloRingMesh, auraMat, new Vector3(0f, 0.14f, -0.04f), Quaternion.identity, Vector3.one * (auraTier >= 3 ? 0.68f : 0.54f), _auraRenderers);
+                var outer = AddPart(_auraRoot, "CelestialHaloOuter", _cachedHaloRingMesh, auraMat, new Vector3(0f, 0.08f, -0.04f), Quaternion.identity, Vector3.one * (auraTier >= 3 ? 0.72f : 0.58f), _auraRenderers);
                 _auraOuterRing = outer.transform;
             }
 
-            // Thien (3): Counter-rotating inner celestial halo ring!
+            // Thien (3): Counter-rotating inner celestial halo ring cleanly behind back!
             if (auraTier >= 3)
             {
-                var inner = AddPart(_auraRoot, "CelestialHaloInner", _cachedHaloRingMesh, auraMat, new Vector3(0f, 0.14f, -0.02f), Quaternion.identity, Vector3.one * 0.44f, _auraRenderers);
+                var inner = AddPart(_auraRoot, "CelestialHaloInner", _cachedHaloRingMesh, auraMat, new Vector3(0f, 0.08f, 0.01f), Quaternion.identity, Vector3.one * 0.48f, _auraRenderers);
                 _auraInnerRing = inner.transform;
             }
         }
@@ -572,7 +591,7 @@ namespace KhiVanChiTu.Remake
             if (_cachedSphereMesh == null) _cachedSphereMesh = CreatePrimitiveMesh(PrimitiveType.Sphere);
             if (_cachedCylinderMesh == null) _cachedCylinderMesh = CreatePrimitiveMesh(PrimitiveType.Cylinder);
             if (_cachedDiamondMesh == null) _cachedDiamondMesh = BuildDiamondMesh();
-            if (_cachedHaloRingMesh == null) _cachedHaloRingMesh = BuildTorusHaloMesh(1.0f, 0.055f, 36, 8);
+            if (_cachedHaloRingMesh == null) _cachedHaloRingMesh = BuildTorusHaloMesh(1.0f, 0.022f, 40, 8);
             if (_cachedRibbonArcMesh == null) _cachedRibbonArcMesh = BuildCelestialRibbonMesh();
         }
 
@@ -580,7 +599,8 @@ namespace KhiVanChiTu.Remake
         {
             var tmp = GameObject.CreatePrimitive(type);
             Mesh m = tmp.GetComponent<MeshFilter>().sharedMesh;
-            Destroy(tmp);
+            if (Application.isPlaying) Destroy(tmp);
+            else DestroyImmediate(tmp);
             return m;
         }
 
@@ -700,6 +720,12 @@ namespace KhiVanChiTu.Remake
                 Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
                 _sharedAuraMatTemplate = new Material(sh) { name = "Mat_XianxiaEquipAura" };
                 _sharedAuraMatTemplate.SetFloat("_Surface", 1f); // Transparent
+                _sharedAuraMatTemplate.SetFloat("_Blend", 0f);   // Alpha
+                _sharedAuraMatTemplate.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                _sharedAuraMatTemplate.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                _sharedAuraMatTemplate.SetFloat("_ZWrite", 0f);
+                _sharedAuraMatTemplate.SetFloat("_Cull", (float)CullMode.Off);
+                _sharedAuraMatTemplate.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 _sharedAuraMatTemplate.renderQueue = (int)RenderQueue.Transparent;
             }
             return _sharedAuraMatTemplate;

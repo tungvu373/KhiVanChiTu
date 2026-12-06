@@ -101,6 +101,25 @@ namespace KhiVanChiTu.Remake
             OnAutoBattleChanged?.Invoke(enabled);
         }
 
+        /// <summary>
+        /// Phase 10: Cleanly cancels in-progress dashes, melee combos, skill cast animations, and blade trails
+        /// whenever transitioning to another Stage, Demon Tower floor, Secret Realm, or PvP Arena.
+        /// </summary>
+        public void CancelTransientActionsForTransition()
+        {
+            _attackTimer = 0f;
+            _attackCooldown = 0f;
+            _attackHitApplied = false;
+            _dashTimer = 0f;
+            _dashInvulnTimer = 0f;
+            _skillAnimTimer = 0f;
+            _velocity = Vector3.zero;
+            _smoothedAutoDir = Vector3.zero;
+            SetHandSwordTrailEmitting(false);
+            if (_activeRig != null && _activeRig.useAnimatorClips)
+                PlayAnimatorState(_activeRig, "Idle", 0.05f, forceRestart: false);
+        }
+
         public bool ToggleAutoBattle()
         {
             bool next = !IsAutoBattleEnabled;
@@ -727,7 +746,10 @@ namespace KhiVanChiTu.Remake
             _sheatheTimer = 0f;
             _skillAnimTimer = 0f;
 
-            RemakeVfxPool.Instance?.SpawnDashAfterimage(transform.position, Quaternion.LookRotation(_dashDir, Vector3.up));
+            Vector3 originPos = transform.position;
+            Vector3 projectedDest = RemakeArenaBounds.SlideMove(originPos, _dashDir * DashDistance, 0.45f);
+            RemakeVfxPool.Instance?.SpawnDashAfterimage(originPos, projectedDest, Quaternion.LookRotation(_dashDir, Vector3.up));
+            RemakeCombatFeelController.Instance?.RequestImpactCallout(originPos + Vector3.up * 1.45f, "VÚT!", new Color(0.45f, 1.00f, 0.88f), 0.96f);
             RemakeAudioService.Instance?.PlaySwordHit();
             SetHandSwordTrailEmitting(true);
             if (_activeRig != null && _activeRig.useAnimatorClips)
@@ -804,14 +826,29 @@ namespace KhiVanChiTu.Remake
             {
                 Vector3 impactCenter = transform.position + _attackForward * 1.45f;
                 RemakeVfxPool.Instance?.SpawnComboFinisherExplosion(impactCenter, swordLv);
-                arena.ApplyPlayerMeleeAoE(impactCenter, 3.35f, dmg, isCrit, 2.35f);
+                int hitCount = arena.ApplyPlayerMeleeAoE(impactCenter, 3.35f, dmg, isCrit, 2.85f);
+                if (hitCount > 0)
+                {
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(
+                        impactCenter + Vector3.up * 1.35f,
+                        isCrit ? "RẮC!" : "BỐP!",
+                        isCrit ? new Color(1.00f, 0.78f, 0.24f) : new Color(0.95f, 0.96f, 1.00f),
+                        isCrit ? 1.24f : 1.04f);
+                }
                 if (isCrit) RemakeAudioService.Instance?.PlayCritPing();
             }
             else
             {
-                int hitCount = arena.ApplyPlayerMeleeCone(transform.position, _attackForward, 2.90f, 145f, dmg, isCrit, 0.55f);
+                int hitCount = arena.ApplyPlayerMeleeCone(transform.position, _attackForward, 2.90f, 145f, dmg, isCrit, 0.85f);
                 if (hitCount > 0 && isCrit)
+                {
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(
+                        transform.position + _attackForward * 1.55f + Vector3.up * 1.25f,
+                        "XOẸT!",
+                        new Color(1.00f, 0.86f, 0.34f),
+                        1.08f);
                     RemakeAudioService.Instance?.PlayCritPing();
+                }
             }
         }
 

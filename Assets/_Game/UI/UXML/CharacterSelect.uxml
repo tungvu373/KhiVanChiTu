@@ -2,8 +2,8 @@
     <Style src="../USS/LightXianxiaTheme.uss" />
 
     <ui:VisualElement name="charselect-root" picking-mode="Ignore" class="full-screen" style="justify-content: space-between; padding: 14px;">
-        <!-- Backdrop now rendered in 3D behind the cultivator so 3D model stays 100% crisp -->
-        <ui:VisualElement name="charselect-bg-slot" picking-mode="Ignore" class="full-screen art-slot art-slot-cover" style="display: none;" />
+        <!-- Crisp 2D Sunlit Xianxia Backdrop for 2D Character Showcase -->
+        <ui:VisualElement name="charselect-bg-slot" picking-mode="Ignore" class="full-screen art-slot art-slot-cover" />
 
         <!-- TOP BAR: Switch Account + Title + FPS -->
         <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; justify-content: space-between; align-items: center;">
@@ -19,10 +19,10 @@
         <!-- MIDDLE STAGE: Crisp 2D Character Showcase floating above the 3 vertical slots -->
         <ui:VisualElement name="cs-stage-layout" picking-mode="Ignore" style="flex-grow: 1; justify-content: flex-end; margin-top: 6px;">
 
-            <!-- 3D TURNTABLE DRAG AREA (Drag horizontally to rotate 3D cultivator 360 degrees!) -->
-            <ui:VisualElement name="cs-2d-showcase-wrap" picking-mode="Position" style="flex-grow: 1; align-items: center; justify-content: center; margin-bottom: 4px;">
+            <!-- 2D CHARACTER SHOWCASE RING (Portrait + Golden Frame) -->
+            <ui:VisualElement name="cs-2d-showcase-wrap" picking-mode="Ignore" style="flex-grow: 1; align-items: center; justify-content: center; margin-bottom: 4px;">
                 <ui:VisualElement name="cs-2d-showcase-ring" picking-mode="Ignore" class="cs-2d-showcase-ring">
-                    <ui:VisualElement name="cs-2d-showcase-art" picking-mode="Ignore" class="art-slot cs-2d-showcase-art" />
+                    <ui:VisualElement name="cs-2d-showcase-art" picking-mode="Ignore" class="art-slot art-slot-cover cs-2d-showcase-art" />
                     <ui:VisualElement name="cs-2d-showcase-frame" picking-mode="Ignore" class="full-screen art-slot" />
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -59,8 +59,8 @@
                             </ui:Button>
                         </ui:VisualElement>
 
-                        <!-- Appearance Customization (Hair Style, Hair Color, Face Style) -->
-                        <ui:VisualElement name="cs-appearance-picker" style="margin-bottom: 8px; padding-top: 4px; border-top-width: 1px; border-top-color: rgba(200, 155, 60, 0.25);">
+                        <!-- Appearance Customization (Temporarily hidden in Phase 10) -->
+                        <ui:VisualElement name="cs-appearance-picker" style="display: none; margin-bottom: 8px; padding-top: 4px; border-top-width: 1px; border-top-color: rgba(200, 155, 60, 0.25);">
                             <ui:Label text="Kiểu Tóc (6 Kiểu):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
                             <ui:VisualElement name="cs-hair-style-row" style="flex-direction: row; flex-wrap: wrap; margin-bottom: 5px;" />
 

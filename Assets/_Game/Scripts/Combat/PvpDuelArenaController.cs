@@ -113,8 +113,46 @@ namespace KhiVanChiTu.Remake
             var eng = GameplayEngine.Instance;
             if (eng != null && eng.PendingPvpBattleReport != null)
             {
-                BeginDuelPlayback(eng.PendingPvpBattleReport);
+                StartCoroutine(WaitForTransitionAndBeginDuel(eng.PendingPvpBattleReport));
             }
+        }
+
+        private IEnumerator WaitForTransitionAndBeginDuel(PvpBattleReport report)
+        {
+            while (SceneFlowController.Instance != null && SceneFlowController.Instance.IsTransitioning)
+                yield return null;
+            if (report != null && !IsDuelRunning)
+                BeginDuelPlayback(report);
+        }
+
+        /// <summary>
+        /// Phase 10: Immediately stops any active duel coroutine, trails, flying duel swords, and combat VFX
+        /// before leaving PvP Arena so zero PvP skills/swords leak into Campaign/Tower/Secret Realm maps.
+        /// </summary>
+        public void AbortAndFlushForTransition()
+        {
+            _skipRequested = true;
+            if (_duelRoutine != null)
+            {
+                StopCoroutine(_duelRoutine);
+                _duelRoutine = null;
+            }
+            StopAllCoroutines();
+            IsDuelRunning = false;
+            if (_leftHandTrail != null) { _leftHandTrail.emitting = false; _leftHandTrail.Clear(); }
+            if (_rightHandTrail != null) { _rightHandTrail.emitting = false; _rightHandTrail.Clear(); }
+            for (int i = 0; i < _leftSwords.Count; i++)
+            {
+                if (_leftSwords[i]?.trail != null) _leftSwords[i].trail.emitting = false;
+                if (_leftSwords[i]?.tr != null) _leftSwords[i].tr.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < _rightSwords.Count; i++)
+            {
+                if (_rightSwords[i]?.trail != null) _rightSwords[i].trail.emitting = false;
+                if (_rightSwords[i]?.tr != null) _rightSwords[i].tr.gameObject.SetActive(false);
+            }
+            RemakeWanJianGateVfx.Instance?.StopAllImmediately();
+            RemakeCombatFeelController.Instance?.ClearAllForTransition();
         }
 
         private void OnDestroy()
@@ -470,8 +508,17 @@ namespace KhiVanChiTu.Remake
                 _dynamicFocusPos = strikePos;
                 _dynamicZoomOffset = act.actionKind == PvpActionKind.SkillSwordRain ? 2.4f : (isRangedSkill ? 0.6f : -0.6f);
 
+                // @vibeggvn Blink-Afterimage + 2-Frame Flickering Lightning Tether on swift melee / palm approach!
+                if (!isRangedSkill && atkRoot != null)
+                {
+                    Color dashTint = act.attackerIsPlayer ? new Color(0.32f, 0.98f, 0.86f, 0.92f) : new Color(1.00f, 0.46f, 0.28f, 0.92f);
+                    RemakeCombatFeelController.EnsureCreated().SpawnBlinkAfterimageAndTether(
+                        atkHome, strikePos, Quaternion.LookRotation((strikePos - atkHome).normalized, Vector3.up), dashTint);
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(atkHome + Vector3.up * 1.55f, "VÚT!", dashTint, 0.96f, bypassThrottle: true);
+                }
+
                 CrossFadeSafe(atkAnim, "Walk", 0.08f);
-                yield return MoveSmoothRoutine(atkRoot, atkHome, strikePos, 0.36f);
+                yield return MoveSmoothRoutine(atkRoot, atkHome, strikePos, isRangedSkill ? 0.36f : 0.24f);
                 if (_skipRequested) break;
 
                 // PHASE 3: FULL UNCUT ANIMATION + 100% SYNCED SKILL / BASIC SWORD IMPACT!
@@ -488,22 +535,32 @@ namespace KhiVanChiTu.Remake
                     yield return WaitScaled(0.36f);
                     if (_skipRequested) break;
 
-                    // Slash 1 visual + SFX
+                    // Slash 1 visual + SFX + @vibeggvn 3-frame white flash!
                     Quaternion look = Quaternion.LookRotation((defHome - strikePos).normalized, Vector3.up);
                     vfx?.SpawnMeleeSlashArc(strikePos + Vector3.up * 0.65f, look, 1, swordLv);
-                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, false);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, false, (defHome - strikePos).normalized);
+                    RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.048f);
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 1.55f, "XOẸT!", new Color(0.95f, 0.98f, 1f), 1.05f, bypassThrottle: true);
                     RemakeAudioService.Instance?.PlaySwordHit();
 
                     yield return WaitScaled(0.30f);
                     if (_skipRequested) break;
 
-                    // Slash 2 / Finisher Strike with full impact damage popup & knockback!
+                    // Slash 2 / Finisher Strike with full impact damage popup, 3-frame white flash, hit-stop & knockback!
                     CrossFadeSafe(atkAnim, "Attack3", 0.06f, forceRestart: true);
                     yield return WaitScaled(0.46f);
                     if (_skipRequested) break;
 
                     vfx?.SpawnMeleeSlashArc(strikePos + Vector3.up * 0.65f, look, act.isCrit ? 3 : 2, swordLv);
-                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.95f, act.isCrit);
+                    vfx?.SpawnSwordHit(defHome + Vector3.up * 0.95f, act.isCrit, (defHome - strikePos).normalized);
+                    RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.056f);
+                    vfx?.TriggerHitStop(act.isCrit ? 0.062f : 0.042f);
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(
+                        defHome + Vector3.up * 1.85f,
+                        act.isCrit ? "RẮC!" : "BỐP!",
+                        act.isCrit ? new Color(1.00f, 0.78f, 0.24f) : new Color(1.00f, 0.92f, 0.62f),
+                        act.isCrit ? 1.32f : 1.12f,
+                        bypassThrottle: true);
                     if (act.isCrit) vfx?.SpawnComboFinisherExplosion(defHome, swordLv);
                     if (atkHandTrail != null) atkHandTrail.emitting = false;
 
@@ -522,6 +579,9 @@ namespace KhiVanChiTu.Remake
                     vfx?.SpawnWanJianVolley(defHome, atkRoot, defRoot, isPvpCompact: true, onMegaImpact: () =>
                     {
                         megaHitFired = true;
+                        RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.068f);
+                        RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 2.1f, "VẠN KIẾM!", new Color(1.00f, 0.84f, 0.24f), 1.38f, bypassThrottle: true);
+                        vfx?.TriggerHitStop(0.075f);
                         TriggerShake(0.28f, 0.30f);
                     });
 
@@ -559,8 +619,11 @@ namespace KhiVanChiTu.Remake
                     yield return WaitScaled(0.28f); // Exact 0.28s palm descent!
                     if (_skipRequested) break;
 
+                    RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.068f);
+                    vfx?.TriggerHitStop(0.075f);
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 2.0f, "ẦM!", new Color(1.00f, 0.72f, 0.18f), 1.44f, bypassThrottle: true);
                     EmitTurnImpactFeedback(report, act, hitWorldPos);
-                    TriggerShake(0.24f, 0.28f);
+                    TriggerShake(0.26f, 0.30f);
                     yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, true, defenderDead);
                     yield return WaitScaled(0.46f);
                 }
@@ -572,6 +635,8 @@ namespace KhiVanChiTu.Remake
 
                     vfx?.SpawnLoiPhatLightning(defHome, pvpCompact: true);
                     vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, act.isCrit);
+                    RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.062f);
+                    vfx?.TriggerHitStop(0.062f);
                     EmitTurnImpactFeedback(report, act, hitWorldPos);
                     yield return PlayDefenderRecoilRoutine(defRoot, defAnim, atkHome, defHome, act.isCrit, defenderDead);
                     yield return WaitScaled(0.62f);
@@ -584,6 +649,8 @@ namespace KhiVanChiTu.Remake
 
                     vfx?.SpawnYinYangDomain(defHome, pvpCompact: true);
                     vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, act.isCrit);
+                    RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.055f);
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 1.85f, "THÁI CỰC!", new Color(0.36f, 0.98f, 0.88f), 1.24f, bypassThrottle: true);
                     vfx?.SpawnDomeBurst(strikePos, 0.3f, 2.1f, 0.45f,
                         new Color(0.24f, 1.35f, 0.82f, 0.65f),
                         new Color(0.95f, 2.20f, 1.45f, 0.95f)); // Jade heal aura on caster!
@@ -673,7 +740,9 @@ namespace KhiVanChiTu.Remake
             // Clash Spark Impact + Shatter Destroyed Blades!
             var vfx = RemakeVfxPool.Instance;
             RemakeAudioService.Instance?.PlaySwordHit();
-            TriggerShake(0.10f, 0.12f);
+            vfx?.TriggerHitStop(0.042f);
+            RemakeCombatFeelController.Instance?.RequestImpactCallout(clashPts[0] + Vector3.up * 0.65f, "KENG!", new Color(0.95f, 0.92f, 0.45f), 1.18f, bypassThrottle: true);
+            TriggerShake(0.12f, 0.14f);
             for (int k = 0; k < actualPairs; k++)
             {
                 vfx?.SpawnSwordHit(clashPts[k], true);
@@ -742,6 +811,9 @@ namespace KhiVanChiTu.Remake
             }
 
             RemakeVfxPool.Instance?.SpawnSwordHit(targetPt, true);
+            Transform defTargetRoot = attackerSwords == _leftSwords ? rightFighterRoot : leftFighterRoot;
+            RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defTargetRoot, 0.046f);
+            RemakeCombatFeelController.Instance?.RequestImpactCallout(targetPt + Vector3.up * 0.7f, "XOẸT!", new Color(0.62f, 0.96f, 1f), 1.05f, bypassThrottle: true);
             RemakeAudioService.Instance?.PlayCritPing();
             TriggerShake(0.11f, 0.14f);
             yield return WaitScaled(0.16f);
@@ -781,12 +853,52 @@ namespace KhiVanChiTu.Remake
         {
             if (defRoot == null) yield break;
             Vector3 pushDir = (defHome - atkHome).normalized;
-            Vector3 recoilPos = defHome + pushDir * (heavyHit ? 0.62f : 0.34f);
-            yield return MoveSmoothRoutine(defRoot, defHome, recoilPos, 0.11f);
+            float pushDist = heavyHit ? 0.92f : 0.48f;
+            Vector3 recoilPos = defHome + pushDir * pushDist;
+            Quaternion baseRot = defRoot.rotation;
+            Vector3 baseScale = defRoot.localScale;
+            Quaternion leanBackRot = baseRot * Quaternion.Euler(heavyHit ? -22f : -12f, 0f, 0f);
+
+            // @vibeggvn Exponential ease-out knockback + squash-stretch + skid dust trail!
+            float outDur = (heavyHit ? 0.16f : 0.12f) / Mathf.Max(0.5f, PlaybackSpeed);
+            float el = 0f;
+            int dustTick = 0;
+            while (el < outDur && !_skipRequested)
+            {
+                el += Time.deltaTime;
+                float u = Mathf.Clamp01(el / outDur);
+                float easeOut = 1f - Mathf.Pow(1f - u, 3f);
+                defRoot.position = Vector3.Lerp(defHome, recoilPos, easeOut);
+                defRoot.rotation = Quaternion.Slerp(baseRot, leanBackRot, Mathf.Sin(u * Mathf.PI * 0.5f));
+                float sq = Mathf.Sin(u * Mathf.PI);
+                defRoot.localScale = new Vector3(baseScale.x * (1f + 0.16f * sq), baseScale.y * (1f - 0.12f * sq), baseScale.z * (1f + 0.14f * sq));
+                if ((dustTick++ % 3) == 0)
+                    RemakeVfxPool.Instance?.SpawnFootstepMote(defRoot.position);
+                yield return null;
+            }
+            defRoot.localScale = baseScale;
+
             if (defenderDead)
+            {
+                defRoot.rotation = baseRot;
                 CrossFadeSafe(defAnim, "Die", 0.06f, forceRestart: true);
+            }
             else
-                yield return MoveSmoothRoutine(defRoot, recoilPos, defHome, 0.16f);
+            {
+                float backDur = 0.20f / Mathf.Max(0.5f, PlaybackSpeed);
+                el = 0f;
+                while (el < backDur && !_skipRequested)
+                {
+                    el += Time.deltaTime;
+                    float u = Mathf.Clamp01(el / backDur);
+                    float smooth = u * u * (3f - 2f * u);
+                    defRoot.position = Vector3.Lerp(recoilPos, defHome, smooth);
+                    defRoot.rotation = Quaternion.Slerp(leanBackRot, baseRot, smooth);
+                    yield return null;
+                }
+                defRoot.position = defHome;
+                defRoot.rotation = baseRot;
+            }
         }
 
         private void TriggerShake(float duration, float amp)

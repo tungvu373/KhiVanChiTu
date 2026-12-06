@@ -38,7 +38,32 @@ namespace KhiVanChiTu.Remake.Editor
             Texture2D taijiTex = SaveOrUpdatePngTexture(GenerateTaijiTexture(256), $"{TexDir}/Tex_VFX_Taiji256.png");
             Texture2D runeTex = SaveOrUpdatePngTexture(GenerateRuneCircleTexture(256), $"{TexDir}/Tex_VFX_RuneCircle256.png");
             Texture2D noiseTex = SaveOrUpdatePngTexture(GenerateFlowNoiseTexture(256), $"{TexDir}/Tex_VFX_FlowNoise256.png");
+            string palmSealPath = $"{TexDir}/Tex_VFX_CelestialPalmSeal256.png";
+            if (!File.Exists(Path.GetFullPath(palmSealPath)))
+                SaveOrUpdatePngTexture(GenerateCelestialPalmSealFallback(256), palmSealPath);
+            else
+            {
+                AssetDatabase.ImportAsset(palmSealPath, ImportAssetOptions.ForceSynchronousImport);
+                if (AssetImporter.GetAtPath(palmSealPath) is TextureImporter pti)
+                {
+                    pti.textureType = TextureImporterType.Default;
+                    pti.alphaIsTransparency = true;
+                    pti.mipmapEnabled = false;
+                    pti.wrapMode = TextureWrapMode.Clamp;
+                    pti.maxTextureSize = 256;
+                    pti.textureCompression = TextureImporterCompression.Compressed;
+                    var web = pti.GetPlatformTextureSettings("WebGL");
+                    web.overridden = true;
+                    web.maxTextureSize = 256;
+                    web.format = TextureImporterFormat.DXT5Crunched;
+                    web.compressionQuality = 70;
+                    pti.SetPlatformTextureSettings(web);
+                    pti.SaveAndReimport();
+                }
+            }
+            Texture2D palmSealTex = AssetDatabase.LoadAssetAtPath<Texture2D>(palmSealPath);
 
+            Shader shUrpUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             Shader shSlash = Shader.Find("KhiVanChiTu/VFX/XianxiaSlashArc");
             Shader shEnergy = Shader.Find("KhiVanChiTu/VFX/XianxiaEnergyStream");
             Shader shSoft = Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle");
@@ -87,14 +112,36 @@ namespace KhiVanChiTu.Remake.Editor
                 m.SetFloat("_VerticalFade", 0f);
             });
 
-            Material matPalm = CreateOrUpdateMat($"{MatDir}/Mat_VFX_CelestialPalm.mat", shEnergy, m =>
+            Material matPalm = CreateOrUpdateMat($"{MatDir}/Mat_VFX_CelestialPalm.mat", shUrpUnlit, m =>
             {
-                m.SetTexture("_MainTex", noiseTex);
-                m.SetColor("_MainColor", new Color(1.75f, 1.25f, 0.28f, 0.92f));
-                m.SetColor("_RimColor", new Color(2.4f, 2.15f, 1.20f, 1.0f));
-                m.SetFloat("_FresnelPower", 1.85f);
-                m.SetFloat("_ScrollY", -1.2f);
-                m.SetFloat("_VerticalFade", 0.25f);
+                m.SetFloat("_Surface", 1f);
+                m.SetFloat("_Blend", 0f);
+                m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_ZWrite", 1f);
+                m.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Back);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                Color burnishedGold = new Color(1.00f, 0.62f, 0.08f, 0.90f);
+                m.color = burnishedGold;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", burnishedGold);
+                m.renderQueue = 3015;
+            });
+
+            Material matPalmSeal = CreateOrUpdateMat($"{MatDir}/Mat_VFX_CelestialPalmSeal.mat", shUrpUnlit, m =>
+            {
+                m.SetFloat("_Surface", 1f);
+                m.SetFloat("_Blend", 0f);
+                m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_ZWrite", 0f);
+                m.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", palmSealTex);
+                if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", palmSealTex);
+                Color richGold = new Color(1.00f, 0.66f, 0.06f, 1.0f);
+                m.color = richGold;
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", richGold);
+                m.renderQueue = 3025;
             });
 
             Material matPhantomSword = CreateOrUpdateMat($"{MatDir}/Mat_VFX_GoldenSwordPhantom.mat", shEnergy, m =>
@@ -160,7 +207,6 @@ namespace KhiVanChiTu.Remake.Editor
                 m.SetFloat("_FlowSpeed", 0.85f);
             });
 
-            Shader shUrpUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             Material matGoldenBolt = CreateOrUpdateMat($"{MatDir}/Mat_VFX_GoldenBolt.mat", shUrpUnlit, m =>
             {
                 Color gold = new Color(1.0f, 0.84f, 0.12f, 1f);
@@ -185,12 +231,14 @@ namespace KhiVanChiTu.Remake.Editor
             bank.taijiDiscTex = taijiTex;
             bank.runeCircleTex = runeTex;
             bank.noiseStreakTex = noiseTex;
+            bank.celestialPalmSealTex = palmSealTex;
 
             bank.matSlashArc = matSlash;
             bank.matEnergyStream = matEnergy;
             bank.matTaijiDomain = matTaiji;
             bank.matRuneCircle = matRune;
             bank.matCelestialPalm = matPalm;
+            bank.matCelestialPalmSeal = matPalmSeal;
             bank.matGoldenSwordPhantom = matPhantomSword;
             bank.matSoftOrb = matOrb;
             bank.matSoftStreak = matStreak;
@@ -221,6 +269,9 @@ namespace KhiVanChiTu.Remake.Editor
             bank.prefabCartoonBoom             = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Texts/CFXR _BOOM_.prefab");
             bank.prefabCartoonCloudExplosion   = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Explosions/CFXR Explosion 1.prefab");
             bank.prefabCartoonStars            = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Magic Misc/CFXR4 Falling Stars.prefab");
+            bank.prefabPalmImpactYellow        = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Impacts/CFXR Hit D 3D (Yellow).prefab");
+            bank.prefabPalmLightBurst          = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Light/CFXR3 Hit Light B (Air).prefab");
+            bank.prefabSwordCrossHit           = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Sword Trails/Plain/CFXR4 Sword Hit PLAIN (Cross).prefab");
 
             UpgradeCommercialVfxMaterialsToUrp(bank, matOrb, matRing);
 
@@ -264,7 +315,8 @@ namespace KhiVanChiTu.Remake.Editor
                 bank.prefabHitImpact, bank.prefabCritImpact, bank.prefabBloodSplash,
                 bank.prefabGroundExplosion, bank.prefabLightningStrike, bank.prefabMagicCircle,
                 bank.prefabSwordRainImpact, bank.prefabDeathPoof, bank.prefabBossExplosion, bank.prefabLevelUpAura,
-                bank.prefabCartoonBoom, bank.prefabCartoonCloudExplosion, bank.prefabCartoonStars
+                bank.prefabCartoonBoom, bank.prefabCartoonCloudExplosion, bank.prefabCartoonStars,
+                bank.prefabPalmImpactYellow, bank.prefabPalmLightBurst, bank.prefabSwordCrossHit
             };
 
             int upgraded = 0;
@@ -488,50 +540,192 @@ namespace KhiVanChiTu.Remake.Editor
         }
 
         /// <summary>
-        /// Sculpted 3D Celestial Buddha/Immortal Open Palm (Palm Cushion + 4 Fingers + Angled Thumb) facing downward (-Y) / forward (+Z)
-        /// so An Chuong looks like an unmistakable giant translucent golden hand descending from the heavens!
+        /// Phase 10: Anatomically sculpted slender Xianxia Immortal Open Human Right Hand (Như Lai Thần Chưởng)
+        /// facing palm-down (-Y) with fingers extending gracefully toward +Z:
+        ///   - Continuous sculpted metacarpal palm with tapered wrist, hollow palm arch & contoured thumb heel (ZERO bear-paw spheres!)
+        ///   - 4 slender articulated 3-phalange human fingers (Index, Middle, Ring, Pinky) with realistic lengths, knuckle taper & natural gaps
+        ///   - Low-attached opposable slender human thumb with 2 articulated phalanges & natural thumb web!
         /// </summary>
         public static Mesh BuildCelestialPalm3DMesh()
         {
-            var combines = new List<CombineInstance>();
+            var verts = new List<Vector3>(1024);
+            var uvs = new List<Vector2>(1024);
+            var tris = new List<int>(2048);
 
-            void AddPart(PrimitiveType pt, Vector3 pos, Quaternion rot, Vector3 scale)
+            // Helper: append a smooth closed multi-ring lofted tube (tapered ellipse cross-sections + rounded end caps)
+            void AddLoftedTube(Vector3[] spine, Vector2[] radiiXY, int ringSegs, float uvOffsetX)
             {
-                var tmp = GameObject.CreatePrimitive(pt);
-                Mesh src = Object.Instantiate(tmp.GetComponent<MeshFilter>().sharedMesh);
-                Object.DestroyImmediate(tmp);
-                combines.Add(new CombineInstance
+                int rings = spine.Length;
+                int baseIdx = verts.Count;
+                for (int r = 0; r < rings; r++)
                 {
-                    mesh = src,
-                    transform = Matrix4x4.TRS(pos, rot, scale)
-                });
+                    Vector3 center = spine[r];
+                    Vector3 tangent = r == 0
+                        ? (spine[1] - spine[0]).normalized
+                        : (r == rings - 1 ? (spine[r] - spine[r - 1]).normalized : (spine[r + 1] - spine[r - 1]).normalized);
+                    if (tangent.sqrMagnitude < 0.0001f) tangent = Vector3.forward;
+                    Vector3 upRef = Mathf.Abs(Vector3.Dot(tangent, Vector3.up)) > 0.92f ? Vector3.right : Vector3.up;
+                    Vector3 side = Vector3.Cross(upRef, tangent).normalized;
+                    Vector3 normalUp = Vector3.Cross(tangent, side).normalized;
+
+                    float rx = radiiXY[r].x;
+                    float ry = radiiXY[r].y;
+                    float vCoord = r / (float)(rings - 1);
+
+                    for (int s = 0; s <= ringSegs; s++)
+                    {
+                        float uCoord = s / (float)ringSegs;
+                        float ang = uCoord * Mathf.PI * 2f;
+                        Vector3 p = center + side * (Mathf.Cos(ang) * rx) + normalUp * (Mathf.Sin(ang) * ry);
+                        verts.Add(p);
+                        uvs.Add(new Vector2(uvOffsetX + uCoord * 0.2f, vCoord));
+                    }
+                }
+
+                int stride = ringSegs + 1;
+                for (int r = 0; r < rings - 1; r++)
+                {
+                    for (int s = 0; s < ringSegs; s++)
+                    {
+                        int a = baseIdx + r * stride + s;
+                        int b = a + 1;
+                        int c = a + stride;
+                        int d = c + 1;
+                        tris.Add(a); tris.Add(c); tris.Add(b);
+                        tris.Add(b); tris.Add(c); tris.Add(d);
+                    }
+                }
             }
 
-            // Palm center cushion (broad sculpted slab)
-            AddPart(PrimitiveType.Sphere, new Vector3(0f, 0f, -0.15f), Quaternion.identity, new Vector3(1.55f, 0.42f, 1.55f));
-            // Wrist cuff
-            AddPart(PrimitiveType.Cylinder, new Vector3(0f, 0.04f, -0.95f), Quaternion.Euler(90f, 0f, 0f), new Vector3(0.95f, 0.32f, 0.38f));
-
-            // 4 Fingers extending along +Z
-            float[] fingerX = { -0.52f, -0.18f, 0.18f, 0.52f };
-            float[] fingerLen = { 0.82f, 1.02f, 1.06f, 0.90f };
-            float[] fingerYaw = { -6f, -2f, 2f, 6f };
-            for (int i = 0; i < 4; i++)
+            // 1. SLENDER SCULPTED WRIST + ARCHED HUMAN METACARPAL PALM (tapered flat oval-trapezoid, NOT a round sphere!)
+            var palmSpine = new[]
             {
-                Vector3 fPos = new Vector3(fingerX[i], -0.02f, 0.52f + fingerLen[i] * 0.42f);
-                AddPart(PrimitiveType.Capsule, fPos, Quaternion.Euler(86f, fingerYaw[i], 0f), new Vector3(0.28f, fingerLen[i] * 0.52f, 0.26f));
+                new Vector3(0.00f,  0.07f, -1.10f), // Forearm-wrist cuff fade-in
+                new Vector3(0.00f,  0.04f, -0.82f), // Slender human wrist
+                new Vector3(-0.02f, 0.02f, -0.52f), // Palm heel (carpal base)
+                new Vector3(-0.03f, 0.03f, -0.18f), // Mid-palm (slight hollow arch on underside)
+                new Vector3(-0.01f, 0.02f,  0.14f), // Upper metacarpal span
+                new Vector3(0.00f,  0.00f,  0.34f), // Knuckle ridge
+                new Vector3(0.00f, -0.01f,  0.41f)  // Soft rounded knuckle front cap
+            };
+            var palmRadii = new[]
+            {
+                new Vector2(0.16f, 0.06f),
+                new Vector2(0.28f, 0.11f),
+                new Vector2(0.39f, 0.13f),
+                new Vector2(0.45f, 0.12f),
+                new Vector2(0.47f, 0.11f),
+                new Vector2(0.42f, 0.09f),
+                new Vector2(0.02f, 0.02f)
+            };
+            AddLoftedTube(palmSpine, palmRadii, 16, 0.0f);
+
+            // Subtle sculpted thenar eminence (thumb-side palm mound) for true human hand silhouette
+            var thenarSpine = new[]
+            {
+                new Vector3(-0.24f,  0.01f, -0.54f),
+                new Vector3(-0.36f, -0.01f, -0.34f),
+                new Vector3(-0.46f, -0.02f, -0.14f),
+                new Vector3(-0.50f, -0.02f, -0.04f)
+            };
+            var thenarRadii = new[]
+            {
+                new Vector2(0.08f, 0.05f),
+                new Vector2(0.15f, 0.09f),
+                new Vector2(0.13f, 0.08f),
+                new Vector2(0.04f, 0.04f)
+            };
+            AddLoftedTube(thenarSpine, thenarRadii, 10, 0.1f);
+
+            // 2. FOUR SLENDER ARTICULATED HUMAN FINGERS (Index, Middle, Ring, Pinky)
+            // Realistic human proportions: slender width (~0.075), graceful length graduation, slight natural splay & gentle mudra curve
+            float[] fBaseX   = { -0.33f, -0.11f,  0.12f,  0.33f };
+            float[] fBaseZ   = {  0.28f,  0.33f,  0.30f,  0.21f };
+            float[] fLen     = {  0.88f,  1.04f,  0.93f,  0.70f };
+            float[] fSplayX  = { -0.14f, -0.02f,  0.09f,  0.22f };
+            float[] fRadBase = {  0.082f, 0.085f, 0.080f, 0.068f };
+
+            for (int f = 0; f < 4; f++)
+            {
+                float bx = fBaseX[f];
+                float bz = fBaseZ[f];
+                float len = fLen[f];
+                float sx = fSplayX[f];
+                float rb = fRadBase[f];
+
+                var fSpine = new[]
+                {
+                    new Vector3(bx,               0.01f,  bz - 0.06f), // Metacarpal root blend
+                    new Vector3(bx + sx * 0.25f,  0.01f,  bz + len * 0.28f), // Proximal phalanx
+                    new Vector3(bx + sx * 0.52f,  0.00f,  bz + len * 0.56f), // PIP joint
+                    new Vector3(bx + sx * 0.78f, -0.03f,  bz + len * 0.80f), // DIP joint (graceful mudra dip)
+                    new Vector3(bx + sx * 0.96f, -0.07f,  bz + len * 0.96f), // Distal taper
+                    new Vector3(bx + sx * 1.00f, -0.09f,  bz + len * 1.02f)  // Rounded human fingertip
+                };
+                var fRadii = new[]
+                {
+                    new Vector2(rb * 1.06f, rb * 0.90f),
+                    new Vector2(rb * 0.96f, rb * 0.84f),
+                    new Vector2(rb * 0.84f, rb * 0.75f),
+                    new Vector2(rb * 0.72f, rb * 0.64f),
+                    new Vector2(rb * 0.52f, rb * 0.44f),
+                    new Vector2(0.014f,     0.012f)
+                };
+                AddLoftedTube(fSpine, fRadii, 10, 0.2f + f * 0.15f);
             }
 
-            // Opposing Thumb on -X side
-            AddPart(PrimitiveType.Capsule, new Vector3(-0.88f, -0.03f, 0.12f), Quaternion.Euler(84f, -36f, 0f), new Vector3(0.32f, 0.48f, 0.28f));
+            // 3. LOW-ATTACHED OPPOSABLE SLENDER HUMAN THUMB (emerges cleanly from lower-left wrist side, never like a bear claw!)
+            var thumbSpine = new[]
+            {
+                new Vector3(-0.34f, -0.01f, -0.32f), // Carpometacarpal root
+                new Vector3(-0.52f, -0.02f, -0.14f), // Thumb metacarpal
+                new Vector3(-0.70f, -0.03f,  0.08f), // Thumb MCP knuckle
+                new Vector3(-0.83f, -0.05f,  0.30f), // Thumb IP joint
+                new Vector3(-0.90f, -0.07f,  0.46f), // Distal tip
+                new Vector3(-0.92f, -0.08f,  0.51f)  // Rounded thumb tip
+            };
+            var thumbRadii = new[]
+            {
+                new Vector2(0.115f, 0.095f),
+                new Vector2(0.105f, 0.088f),
+                new Vector2(0.092f, 0.078f),
+                new Vector2(0.078f, 0.068f),
+                new Vector2(0.056f, 0.048f),
+                new Vector2(0.016f, 0.014f)
+            };
+            AddLoftedTube(thumbSpine, thumbRadii, 10, 0.82f);
 
             var finalMesh = new Mesh { name = "VFXMesh_CelestialPalm3D" };
-            finalMesh.CombineMeshes(combines.ToArray(), true, true);
-            for (int i = 0; i < combines.Count; i++)
-                Object.DestroyImmediate(combines[i].mesh);
+            finalMesh.SetVertices(verts);
+            finalMesh.SetUVs(0, uvs);
+            finalMesh.SetTriangles(tris, 0);
             finalMesh.RecalculateNormals();
             finalMesh.RecalculateBounds();
             return finalMesh;
+        }
+
+        private static Texture2D GenerateCelestialPalmSealFallback(int size)
+        {
+            // Clean procedural glowing golden human palm-print fallback (overridden by generated Tex_VFX_CelestialPalmSeal256.png!)
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float px = (x - half) / half;
+                    float py = (y - half) / half;
+                    float r = Mathf.Sqrt(px * px + py * py);
+                    float outerRing = Mathf.Exp(-Mathf.Pow((r - 0.88f) / 0.025f, 2f)) * 0.72f;
+                    float palmCenter = Mathf.Exp(-((px * px) / 0.14f + Mathf.Pow(py + 0.16f, 2f) / 0.16f)) * 0.85f;
+                    float lotusCore = Mathf.Exp(-Mathf.Pow((Mathf.Sqrt(px * px + Mathf.Pow(py + 0.14f, 2f)) - 0.16f) / 0.025f, 2f));
+                    float v = Mathf.Clamp01(Mathf.Max(outerRing, Mathf.Max(palmCenter * 0.65f, lotusCore)));
+                    float a = v * Mathf.Clamp01((0.96f - r) / 0.06f);
+                    tex.SetPixel(x, y, new Color(1f, 0.90f, 0.45f, a));
+                }
+            }
+            tex.Apply(false, false);
+            return tex;
         }
 
         private static Texture2D GenerateTaijiTexture(int size)

@@ -255,9 +255,9 @@ namespace KhiVanChiTu.Remake
             if (RemakeArenaController.Instance != null)
             {
                 if (advancedToNext)
-                    RemakeArenaController.Instance.BeginStageOutroTransition(() => RemakeArenaController.Instance?.ResetForStageChange());
+                    RemakeArenaController.Instance.BeginStageOutroTransition(SyncArenaOrReturnToCampaignScene);
                 else
-                    RemakeArenaController.Instance.ResetForStageChange();
+                    SyncArenaOrReturnToCampaignScene();
             }
         } // (label, secondsRemaining; empty/0 when cleared)
         public event Action<double> OnFormationShieldReflected;
@@ -520,14 +520,31 @@ namespace KhiVanChiTu.Remake
                 SceneFlowController.Instance != null &&
                 SceneFlowController.Instance.IsInGame)
             {
-                string expected = SceneFlowController.GetWorldSceneForAct(SaveService.Current.activeAct);
+                var save = SaveService.Current;
+                string expected = SceneFlowController.GetWorldSceneForAct(save.activeAct);
                 if (SceneFlowController.Instance.ActiveWorldSceneName != expected)
                 {
                     SceneFlowController.Instance.ReturnToCampaignWorld();
                     return;
                 }
+                string stageTitle = $"{ActStageDatabaseSO.GetDifficultyLabel((RemakeDifficulty)save.activeDifficulty)} · Ải {save.activeAct + 1}-{save.activeStage}";
+                SceneFlowController.Instance.TransitionWithinActiveArena(stageTitle, () => RemakeArenaController.Instance?.ResetForStageChange());
+                return;
             }
+            SceneFlowController.FlushAllCombatAndVfxForTransition();
             RemakeArenaController.Instance?.ResetForStageChange();
+        }
+
+        /// <summary>
+        /// Phase 10: Clears transient combat locks/boss flags during scene or stage transition without altering player save/progression.
+        /// </summary>
+        public void CancelActiveCombatSkillsForTransition()
+        {
+            _aoeBatchDepth = 0;
+            _batchStatsDirty = false;
+            _batchStageDirty = false;
+            _batchQuestDirty = false;
+            SetActiveBoss(false, "", 0, 0);
         }
 
         // V2 Active Engagement: Ky Ngo Linh Co (25s floating orb every ~160s)
@@ -4432,7 +4449,7 @@ namespace KhiVanChiTu.Remake
 
         public bool TryCastSkill(int slot)
         {
-            if (IsRespawning || IsInTribulation) return false;
+            if (IsRespawning || IsInTribulation || (SceneFlowController.Instance != null && SceneFlowController.Instance.IsTransitioning)) return false;
             slot = Mathf.Clamp(slot, 0, 3);
             if (!IsSkillUnlocked(slot)) return false;
             if (_skillCooldowns[slot] > 0f || PlayerCurrentMp < SkillMpCosts[slot]) return false;

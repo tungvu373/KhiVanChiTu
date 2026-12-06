@@ -77,17 +77,22 @@ namespace KhiVanChiTu.Remake.Editor
             int maxSize = isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 512 : isAvatarOrFrame ? 256 : isChatEmote ? 128 : 256;
             importer.maxTextureSize = maxSize;
             importer.textureCompression = TextureImporterCompression.Compressed;
-            ApplyWebGlMobileCompression(importer, isSkyOrBg ? 1024 : isMapGround ? 512 : (is9SliceOrBigDecal || isAvatarOrFrame) ? 256 : 128);
+            // Phase 10 WebGL Fast-Load: crisp ASTC 6x6 for 9-slices/sky, compact ASTC 8x8 & 128-512px caps for fast browser startup!
+            int webMax = isSkyOrBg ? 512 : isMapGround ? 512 : is9SliceOrBigDecal ? 256 : isAvatarOrFrame ? 128 : 128;
+            TextureImporterFormat webFmt = (is9SliceOrBigDecal || rel.StartsWith("HUD/portrait_", StringComparison.OrdinalIgnoreCase))
+                ? TextureImporterFormat.ASTC_6x6
+                : TextureImporterFormat.ASTC_8x8;
+            ApplyWebGlMobileCompression(importer, webMax, webFmt);
         }
 
-        public static void ApplyWebGlMobileCompression(TextureImporter importer, int webGlMaxSize)
+        public static void ApplyWebGlMobileCompression(TextureImporter importer, int webGlMaxSize, TextureImporterFormat format = TextureImporterFormat.ASTC_6x6)
         {
             if (importer == null) return;
             var webGl = importer.GetPlatformTextureSettings("WebGL");
             webGl.overridden = true;
             webGl.maxTextureSize = webGlMaxSize;
-            // ASTC 6x6 is natively GPU-decoded on iOS Safari WebGL2 & Android Chrome WebGL2 (avoids 4-8x RGBA32 RAM blowup!)
-            webGl.format = TextureImporterFormat.ASTC_6x6;
+            // ASTC 6x6 / 8x8 is natively GPU-decoded on iOS Safari WebGL2 & Android Chrome WebGL2 (avoids RGBA32 RAM blowup!)
+            webGl.format = format;
             webGl.compressionQuality = 50;
             importer.SetPlatformTextureSettings(webGl);
         }

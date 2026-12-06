@@ -12,8 +12,19 @@ namespace KhiVanChiTu.Remake.Editor
         private const string HordeAnimResourceDir = "Assets/_Game/Resources/HordeAnims";
         private const string AvatarDir = "Assets/_Game/Prefabs/Optimized/Avatars";
         private const string ModelDir = "Assets/_Game/Prefabs/Optimized/Models";
-        private const int WalkFrameCount = 6;
-        private const int AttackFrameCount = 4;
+        private const int WalkFrameCount = 4;
+        private const int AttackFrameCount = 2;
+
+        /// <summary>
+        /// Phase 10 WebGL Fast-Load: Palette variants that share identical skeletal geometry reuse one canonical baked asset,
+        /// eliminating ~13 MB of duplicate Turtle & Bird meshes from Resources/HordeAnims/.
+        /// </summary>
+        private static readonly string[] DuplicateHordeAnimAssetsToRemove =
+        {
+            "Assets/_Game/Resources/HordeAnims/HordeAnim_Monster_Act2_SandTurtle.asset",
+            "Assets/_Game/Resources/HordeAnims/HordeAnim_Monster_Act3_JadeTurtle.asset",
+            "Assets/_Game/Resources/HordeAnims/HordeAnim_Monster_Act3_JadeCrane.asset"
+        };
 
         [MenuItem("KhiVan/Remake/Fix Monster Avatars & Bake Horde Animations")]
         public static void FixAllMonsterAnimationsAndBakeHorde()
@@ -61,7 +72,7 @@ namespace KhiVanChiTu.Remake.Editor
             // 2. Fix Boss_Act1_Guardian_Ctrl.controller (Walk->Idle HasExitTime=false + AnyState->Attack)
             FixBossControllerTransitions("Assets/_Game/Prefabs/Optimized/Anims/Boss_Act1_Guardian_Ctrl.controller");
 
-            // 3. Assign non-null Avatars to all 9 monster prefabs & bake Walk+Attack frames for GPU-instanced Horde
+            // 3. Assign non-null Avatars to all 9 monster prefabs & bake Walk+Attack frames for canonical unique rigs
             string[] monsterPrefabPaths =
             {
                 "Assets/_Game/Prefabs/Monsters/Monster_Act1_Wolf.prefab",
@@ -74,6 +85,12 @@ namespace KhiVanChiTu.Remake.Editor
                 "Assets/_Game/Prefabs/Monsters/Monster_Act3_JadeTurtle.prefab",
                 "Assets/_Game/Prefabs/Monsters/Monster_Act3_ThunderSpirit.prefab"
             };
+
+            foreach (string dupPath in DuplicateHordeAnimAssetsToRemove)
+            {
+                if (File.Exists(Path.GetFullPath(dupPath)))
+                    AssetDatabase.DeleteAsset(dupPath);
+            }
 
             int fixedAvatars = 0;
             int bakedSpecies = 0;
@@ -104,10 +121,14 @@ namespace KhiVanChiTu.Remake.Editor
                     PrefabUtility.UnloadPrefabContents(contents);
                 }
 
-                // Bake Walk & Attack frame meshes from the prefab's actual clips
-                GameObject prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
-                if (prefabAsset != null && BakeHordeFramesForPrefab(prefabAsset, prefabName))
-                    bakedSpecies++;
+                // Bake Walk & Attack frame meshes ONLY for canonical unique rigs (color variants share via RemakeHordeManager!)
+                string canonicalName = RemakeHordeManager.ResolveCanonicalHordeAnimName(prefabName);
+                if (string.Equals(canonicalName, prefabName, StringComparison.Ordinal))
+                {
+                    GameObject prefabAsset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                    if (prefabAsset != null && BakeHordeFramesForPrefab(prefabAsset, prefabName))
+                        bakedSpecies++;
+                }
             }
 
             AssetDatabase.SaveAssets();
@@ -245,12 +266,12 @@ namespace KhiVanChiTu.Remake.Editor
                     AssetDatabase.AddObjectToAsset(walkMeshes[f], bakedAsset);
                 }
 
-                // Bake Attack frames (4 key strike frames)
+                // Bake Attack frames (2 crisp key strike frames for compact WebGL download)
                 var atkMeshes = new Mesh[AttackFrameCount];
-                float[] atkFracs = { 0.12f, 0.36f, 0.62f, 0.86f };
+                float[] atkFracs = { 0.28f, 0.72f };
                 for (int f = 0; f < AttackFrameCount; f++)
                 {
-                    float t = attackClip.length * atkFracs[f];
+                    float t = attackClip.length * atkFracs[Mathf.Clamp(f, 0, atkFracs.Length - 1)];
                     atkMeshes[f] = SampleAndBakeMesh(animRoot, smr, attackClip, t, $"{prefabName}_Atk_{f}");
                     AssetDatabase.AddObjectToAsset(atkMeshes[f], bakedAsset);
                 }
@@ -273,7 +294,7 @@ namespace KhiVanChiTu.Remake.Editor
             var raw = new Mesh();
             smr.BakeMesh(raw, true);
 
-            // Strip heavy boneWeights/tangents/colors; keep only vertices, normals, uv0, triangles for minimal WebGL footprint!
+            // Strip heavy boneWeights/tangents/colors + apply Unity High Mesh Compression for ultra-fast WebGL download!
             var compact = new Mesh { name = meshName };
             compact.vertices = raw.vertices;
             if (raw.normals != null && raw.normals.Length == raw.vertexCount) compact.normals = raw.normals;
@@ -281,6 +302,8 @@ namespace KhiVanChiTu.Remake.Editor
             if (raw.uv != null && raw.uv.Length == raw.vertexCount) compact.uv = raw.uv;
             compact.triangles = raw.triangles;
             compact.RecalculateBounds();
+            compact.Optimize();
+            MeshUtility.SetMeshCompression(compact, ModelImporterMeshCompression.High);
             compact.UploadMeshData(true);
             UnityEngine.Object.DestroyImmediate(raw);
             return compact;

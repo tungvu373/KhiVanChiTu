@@ -1550,6 +1550,9 @@ namespace KhiVanChiTu.Remake
                 GraphicsSettingsService.Instance.OnGraphicsChanged += HandleGraphicsChanged;
             if (RemakeVfxPool.Instance != null)
                 RemakeVfxPool.Instance.OnDamagePopupRequested += SpawnDamagePopup;
+            RemakeCombatFeelController.EnsureCreated().OnImpactCalloutRequested += SpawnImpactCallout;
+            if (SceneFlowController.Instance != null)
+                SceneFlowController.Instance.OnLoadingOverlayChanged += HandleSceneTransitionOverlayForHud;
             if (RemakeOnlineService.Instance != null)
             {
                 RemakeOnlineService.Instance.OnOnlineStateUpdated += HandleOnlineUpdated;
@@ -1667,6 +1670,10 @@ namespace KhiVanChiTu.Remake
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= HandleGraphicsChanged;
             if (RemakeVfxPool.Instance != null)
                 RemakeVfxPool.Instance.OnDamagePopupRequested -= SpawnDamagePopup;
+            if (RemakeCombatFeelController.Instance != null)
+                RemakeCombatFeelController.Instance.OnImpactCalloutRequested -= SpawnImpactCallout;
+            if (SceneFlowController.Instance != null)
+                SceneFlowController.Instance.OnLoadingOverlayChanged -= HandleSceneTransitionOverlayForHud;
             if (RemakeOnlineService.Instance != null)
             {
                 RemakeOnlineService.Instance.OnOnlineStateUpdated -= HandleOnlineUpdated;
@@ -3870,11 +3877,49 @@ namespace KhiVanChiTu.Remake
             chosen.isCrit = isCrit;
             if (wasInactive) _activePopupCount++;
             chosen.label.text = isCrit ? $"-{CultivationTable.FormatNumber(amount)}!" : $"-{CultivationTable.FormatNumber(amount)}";
+            chosen.label.style.color = StyleKeyword.Null;
             chosen.label.EnableInClassList("damage-popup-crit", isCrit);
             chosen.label.EnableInClassList("damage-popup-dodge", false);
             chosen.label.EnableInClassList("damage-popup-heal", false);
             chosen.label.EnableInClassList("damage-popup-shield", false);
             chosen.label.style.display = DisplayStyle.Flex;
+        }
+
+        private void SpawnImpactCallout(Vector3 worldPos, string text, Color color, float scale)
+        {
+            if (_popupsLayer == null || _popupPool.Count == 0 || string.IsNullOrEmpty(text)) return;
+            PopupSlot chosen = null;
+            for (int i = 0; i < _popupPool.Count; i++)
+            {
+                if (_popupPool[i].timer <= 0f) { chosen = _popupPool[i]; break; }
+            }
+            if (chosen == null) chosen = _popupPool[_popupPool.Count - 1];
+
+            bool wasInactive = chosen.timer <= 0f;
+            chosen.worldPos = worldPos + new Vector3(Random.Range(-0.22f, 0.22f), 0.15f, 0f);
+            chosen.driftPx = new Vector2(Random.Range(-18f, 18f), 54f * Mathf.Clamp(scale, 0.85f, 1.45f));
+            chosen.duration = 0.72f;
+            chosen.timer = chosen.duration;
+            chosen.isCrit = scale >= 1.12f;
+            if (wasInactive) _activePopupCount++;
+            chosen.label.text = text;
+            chosen.label.style.color = color;
+            chosen.label.EnableInClassList("damage-popup-crit", true);
+            chosen.label.EnableInClassList("damage-popup-dodge", false);
+            chosen.label.EnableInClassList("damage-popup-heal", false);
+            chosen.label.EnableInClassList("damage-popup-shield", false);
+            chosen.label.style.display = DisplayStyle.Flex;
+        }
+
+        private void HandleSceneTransitionOverlayForHud(bool visible, float _, string __)
+        {
+            if (!visible) return;
+            for (int i = 0; i < _popupPool.Count; i++)
+            {
+                _popupPool[i].timer = 0f;
+                if (_popupPool[i].label != null) _popupPool[i].label.style.display = DisplayStyle.None;
+            }
+            _activePopupCount = 0;
         }
 
         private static float EaseOutBack(float t)

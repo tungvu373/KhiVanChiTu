@@ -21,11 +21,13 @@ MonoBehaviour:
   taijiDiscTex: {fileID: 2800000, guid: 17dc19ff23ac6324da13126de103782a, type: 3}
   runeCircleTex: {fileID: 2800000, guid: 0b0987d1d12fdf64b9b6d257a2678302, type: 3}
   noiseStreakTex: {fileID: 2800000, guid: 0b5811011879a0a4ea936879c9b5ba11, type: 3}
+  celestialPalmSealTex: {fileID: 2800000, guid: bf5f586775c2fb84786a4339a2bcd24a, type: 3}
   matSlashArc: {fileID: 2100000, guid: 417d44130d9098145b40d78f07a397e3, type: 2}
   matEnergyStream: {fileID: 2100000, guid: 88032f37c7e33a3499d683d403fba318, type: 2}
   matTaijiDomain: {fileID: 2100000, guid: 63e0a98989d73af4280eda9e66d3ebec, type: 2}
   matRuneCircle: {fileID: 2100000, guid: f4af849d245a33543b89186b82566cdd, type: 2}
   matCelestialPalm: {fileID: 2100000, guid: e86ca2f26cfcd594ab6cf5002cacdab6, type: 2}
+  matCelestialPalmSeal: {fileID: 2100000, guid: c67a0410947d5c040878825f9a94749c, type: 2}
   matGoldenSwordPhantom: {fileID: 2100000, guid: 694faf1a0e0eaca4da020aa908dc0e2a, type: 2}
   matSoftOrb: {fileID: 2100000, guid: 6531c88e03f3943408d2219cf416fb46, type: 2}
   matSoftStreak: {fileID: 2100000, guid: 99db92fdd8ff2b942894caee64e643a9, type: 2}
@@ -51,3 +53,6 @@ MonoBehaviour:
   prefabCartoonBoom: {fileID: 5339739117810204693, guid: 26e1cb216e3635e4a820f58a1118d6b9, type: 3}
   prefabCartoonCloudExplosion: {fileID: 2433282508537954060, guid: 3ef3ae421f71c5c4e97fe12dc2fc6312, type: 3}
   prefabCartoonStars: {fileID: 7305185502956871417, guid: 85b062a5517cf8345bb6784ffbed4877, type: 3}
+  prefabPalmImpactYellow: {fileID: 5880797563127281583, guid: 265d3a5ba69981a4698ceabcedf368b0, type: 3}
+  prefabPalmLightBurst: {fileID: 8771972552311404799, guid: bbf9e36a48d6c5648a13889afab076fd, type: 3}
+  prefabSwordCrossHit: {fileID: 8525990746615576120, guid: b85d21f3b8fed714bacf0c4fd50fa512, type: 3}

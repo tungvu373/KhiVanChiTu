@@ -5,6 +5,9 @@ namespace KhiVanChiTu.Remake
 {
     public sealed class CharacterSelectController : MonoBehaviour
     {
+        /// <summary>Phase 10: Character Select displays crisp 2D Xianxia portrait artwork instead of 3D turntable.</summary>
+        public static bool Use2DCharacterShowcase = true;
+
         [SerializeField] private UIDocument uiDocument;
         [SerializeField] private GameObject femalePreviewModel;
         [SerializeField] private GameObject malePreviewModel;
@@ -99,10 +102,23 @@ namespace KhiVanChiTu.Remake
             var bg = root.Q("charselect-bg-slot");
             if (bg != null)
             {
+                bg.style.display = Use2DCharacterShowcase ? DisplayStyle.Flex : DisplayStyle.None;
                 Texture2D bgTex = CodexArtLoader.LoadCodexTexture("Backgrounds/bg_character_select_daylight")
                     ?? CodexArtLoader.LoadCodexTexture("Backgrounds/bg_main_menu_daylight");
                 if (bgTex != null) bg.style.backgroundImage = new StyleBackground(bgTex);
             }
+
+            if (Use2DCharacterShowcase)
+            {
+                if (femalePreviewModel != null) femalePreviewModel.SetActive(false);
+                if (malePreviewModel != null) malePreviewModel.SetActive(false);
+                if (previewTurntable != null) previewTurntable.gameObject.SetActive(false);
+                if (pedestalRing != null) pedestalRing.gameObject.SetActive(false);
+            }
+
+            var appPicker = root.Q("cs-appearance-picker");
+            if (appPicker != null)
+                appPicker.style.display = RemakeCharacterAppearanceController.EnableExperimentalHairAndFace ? DisplayStyle.Flex : DisplayStyle.None;
 
             _fpsLabel = root.Q<Label>("cs-fps-label");
             _accountHeaderLabel = root.Q<Label>("cs-account-header-label");
@@ -126,7 +142,7 @@ namespace KhiVanChiTu.Remake
             _faceStyleRow = root.Q("cs-face-style-row");
 
             var dragStage = root.Q("cs-2d-showcase-wrap");
-            if (dragStage != null)
+            if (!Use2DCharacterShowcase && dragStage != null)
             {
                 dragStage.RegisterCallback<PointerDownEvent>(evt =>
                 {
@@ -149,7 +165,8 @@ namespace KhiVanChiTu.Remake
                 });
                 dragStage.RegisterCallback<PointerCaptureOutEvent>(_ => _draggingPreview = false);
             }
-            RebuildAppearancePickers();
+            if (RemakeCharacterAppearanceController.EnableExperimentalHairAndFace)
+                RebuildAppearancePickers();
 
             _deleteModal = root.Q("cs-delete-modal");
             _deleteMessage = root.Q<Label>("cs-delete-message");
@@ -713,19 +730,57 @@ namespace KhiVanChiTu.Remake
         {
             _btnGenderFemale?.EnableInClassList("selected", _draftGender == RemakeCharacterGender.Female);
             _btnGenderMale?.EnableInClassList("selected", _draftGender == RemakeCharacterGender.Male);
-            string hName = CharacterAppearanceCatalog.GetHairStyle(_draftHairStyleId).name;
-            string cName = CharacterAppearanceCatalog.GetHairColor(_draftHairColorId).name;
-            string fName = CharacterAppearanceCatalog.GetFaceStyle(_draftFaceStyleId).name;
-            string label = _draftGender == RemakeCharacterGender.Male
-                ? $"Nam Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)"
-                : $"Nữ Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)";
+            string label;
+            if (Use2DCharacterShowcase || !RemakeCharacterAppearanceController.EnableExperimentalHairAndFace)
+            {
+                label = _draftGender == RemakeCharacterGender.Male
+                    ? "Nam Tu · Thanh Vân Kiếm Tu"
+                    : "Nữ Tu · Thanh Vân Tiên Tử";
+            }
+            else
+            {
+                string hName = CharacterAppearanceCatalog.GetHairStyle(_draftHairStyleId).name;
+                string cName = CharacterAppearanceCatalog.GetHairColor(_draftHairColorId).name;
+                string fName = CharacterAppearanceCatalog.GetFaceStyle(_draftFaceStyleId).name;
+                label = _draftGender == RemakeCharacterGender.Male
+                    ? $"Nam Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)"
+                    : $"Nữ Tu · {hName} · {cName} · {fName} (Kéo xoay 360°)";
+            }
             Set2DPreview(_draftGender, 0, label, null);
         }
 
         private void Set2DPreview(RemakeCharacterGender gender, int equippedFrameId, string caption, RemakeSaveData occupiedData)
         {
-            // Display live 3D Chibi Male/Female model on the lotus pedestal with full Hair/Color/Face/Outfit customization!
             bool isMale = gender == RemakeCharacterGender.Male;
+            if (Use2DCharacterShowcase)
+            {
+                if (femalePreviewModel != null) femalePreviewModel.SetActive(false);
+                if (malePreviewModel != null) malePreviewModel.SetActive(false);
+                if (previewTurntable != null) previewTurntable.gameObject.SetActive(false);
+                if (pedestalRing != null) pedestalRing.gameObject.SetActive(false);
+
+                if (_showcaseRing != null) _showcaseRing.style.display = DisplayStyle.Flex;
+                if (_showcaseArt != null)
+                {
+                    string portraitKey = occupiedData != null && occupiedData.hasCreatedCharacter
+                        ? CultivationTable.GetAvatarCodexKey(occupiedData.equippedAvatarId, gender)
+                        : CultivationTable.GetPortraitCodexKey(gender);
+                    CodexArtLoader.ApplyIconOrPlaceholder(_showcaseArt, portraitKey, "", "CharacterPortrait");
+                }
+                if (_showcaseFrame != null)
+                {
+                    int frameId = occupiedData != null && occupiedData.hasCreatedCharacter ? occupiedData.equippedAvatarFrame : equippedFrameId;
+                    string frameKey = CultivationTable.GetAvatarFrameCodexKey(frameId);
+                    CodexArtLoader.ApplyIconOrPlaceholder(_showcaseFrame, frameKey, "");
+                }
+
+                if (_previewStageLabel != null) _previewStageLabel.text = caption;
+                if (_previewGenderIcon != null)
+                    CodexArtLoader.ApplyIconOrPlaceholder(_previewGenderIcon, CultivationTable.GetGenderIconCodexKey(gender), "", isMale ? "RouteMerge" : "CharacterPortrait");
+                return;
+            }
+
+            // Legacy 3D fallback when Use2DCharacterShowcase == false
             GameObject activeModel = isMale ? malePreviewModel : femalePreviewModel;
             if (femalePreviewModel != null) femalePreviewModel.SetActive(!isMale);
             if (malePreviewModel != null) malePreviewModel.SetActive(isMale);

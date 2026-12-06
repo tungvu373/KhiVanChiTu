@@ -113,12 +113,12 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.AreEqual(8, CharacterAppearanceCatalog.HairColors.Length);
             Assert.AreEqual(6, CharacterAppearanceCatalog.FaceStyles.Length);
 
-            // Verify baked region masks and serious closed-eye meditation face overlays exist for both genders!
+            // Verify baked robe region masks exist for both genders (experimental face overlays disabled in Phase 10)
             foreach (string g in new[] { "Female", "Male" })
             {
                 Assert.IsNotNull(Resources.Load<Texture2D>($"CodexDrop/CharacterMasks/{g}/region_mask"), $"Missing {g} region_mask");
-                Assert.IsNotNull(Resources.Load<Texture2D>($"CodexDrop/CharacterMasks/{g}/face_meditate"), $"Missing {g} face_meditate");
             }
+            Assert.IsFalse(RemakeCharacterAppearanceController.EnableExperimentalHairAndFace, "Experimental hair/face overlays must be temporarily disabled in Phase 10.");
             Assert.IsNotNull(Resources.Load<Texture2D>("CodexDrop/HUD/icon_lock_xianxia"), "Missing custom Xianxia lock icon.");
 
             // Verify appearance fields persist through SaveService

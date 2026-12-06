@@ -178,6 +178,19 @@
       border-color: rgba(245, 200, 82, 0.85);
     }
 
+    .mg-stat-pill.sword-x2 {
+      background: rgba(40, 178, 140, 0.38);
+      color: #a6ffe4;
+      border-color: rgba(96, 240, 198, 0.88);
+    }
+
+    .mg-stat-pill.sword-x3 {
+      background: linear-gradient(135deg, rgba(226, 162, 34, 0.55), rgba(196, 114, 24, 0.52));
+      color: #fff2b2;
+      border-color: rgba(255, 222, 108, 0.96);
+      box-shadow: 0 0 12px rgba(245, 196, 68, 0.45);
+    }
+
     .loader-bottom-hud {
       width: min(560px, 94vw);
       background: rgba(17, 30, 34, 0.62);
@@ -348,6 +361,7 @@
           <div class="loader-sub" id="kv-loader-stage">Ngự Kiếm Hứng Linh Châu · Đang tụ linh khí Tiên Giới...</div>
         </div>
         <div class="mg-stats">
+          <span class="mg-stat-pill" id="kv-mg-sword-pill">Kiếm x1</span>
           <span class="mg-stat-pill">Điểm: <span id="kv-mg-score">0</span></span>
           <span class="mg-stat-pill" id="kv-mg-combo-pill">x1</span>
           <span class="mg-stat-pill">Kỷ lục: <span id="kv-mg-best">0</span></span>
@@ -356,7 +370,7 @@
       </div>
 
       <div class="loader-bottom-hud">
-        <div class="mg-hint">Di chuột / kéo ngón tay mọi nơi điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Né Thiên Lôi!</div>
+        <div class="mg-hint">Di chuột / kéo ngón tay điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Chơi lâu tự tách Song Kiếm x2 &amp; Tam Kiếm x3!</div>
         <div class="tip-box">
           <div id="kv-tip-text">Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.</div>
         </div>
@@ -448,6 +462,7 @@
       }, 4000);
 
       var mgCanvas = document.getElementById("kv-minigame-canvas");
+      var swordPill = document.getElementById("kv-mg-sword-pill");
       var scoreEl = document.getElementById("kv-mg-score");
       var comboPill = document.getElementById("kv-mg-combo-pill");
       var bestEl = document.getElementById("kv-mg-best");
@@ -476,6 +491,12 @@
       var stunTimer = 0;
       var spawnTimer = 0.20;
       var keyDir = 0;
+      var elapsedPlaySec = 0;
+      var swordCount = 1;
+      var swordSpreadAnim = 0;
+      var upgradeFlashTimer = 0;
+      var upgradeBannerText = "";
+      var rings = [];
       var items = [];
       var floats = [];
       var sparks = [];
@@ -519,6 +540,11 @@
       }
 
       function updateHud() {
+        if (swordPill) {
+          swordPill.textContent = "Kiếm x" + swordCount;
+          swordPill.classList.toggle("sword-x2", swordCount === 2);
+          swordPill.classList.toggle("sword-x3", swordCount >= 3);
+        }
         if (scoreEl) scoreEl.textContent = String(score);
         if (comboPill) {
           comboPill.textContent = "x" + combo;
@@ -535,6 +561,42 @@
           var ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
           var spd = 34 + Math.random() * 68;
           sparks.push({ x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 14, life: 0.38, maxLife: 0.38, color: color });
+        }
+      }
+
+      function getSwordFormationPositions(centerX) {
+        var spread = swordSpreadAnim;
+        var gap = Math.max(46, Math.min(82, swordHalfW * 1.48));
+        if (swordCount === 1) {
+          return [{ x: centerX, y: swordY, isLead: true, tilt: 0 }];
+        }
+        if (swordCount === 2) {
+          var d2 = gap * 0.68 * spread;
+          return [
+            { x: Math.max(swordHalfW + 6, centerX - d2), y: swordY, isLead: true, tilt: -0.05 },
+            { x: Math.min(W - swordHalfW - 6, centerX + d2), y: swordY, isLead: false, tilt: 0.05 }
+          ];
+        }
+        var d3 = gap * 1.18 * spread;
+        return [
+          { x: Math.max(swordHalfW + 6, centerX - d3), y: swordY + 11, isLead: false, tilt: -0.08 },
+          { x: centerX, y: swordY - 12, isLead: true, tilt: 0 },
+          { x: Math.min(W - swordHalfW - 6, centerX + d3), y: swordY + 11, isLead: false, tilt: 0.08 }
+        ];
+      }
+
+      function checkSwordMultiplication() {
+        var desired = (score >= 35 || elapsedPlaySec >= 13.0) ? 3 : ((score >= 12 || elapsedPlaySec >= 6.0) ? 2 : 1);
+        if (desired > swordCount) {
+          swordCount = desired;
+          swordSpreadAnim = 0.15;
+          upgradeFlashTimer = 2.0;
+          upgradeBannerText = swordCount >= 3 ? "TAM KIẾM TRẬN PHÁP · KIẾM x3!" : "SONG KIẾM HỢP BÍCH · KIẾM x2!";
+          var ringCol = swordCount >= 3 ? "#ffe070" : "#62ffd2";
+          rings.push({ x: swordX, y: swordY, r: 16, maxR: Math.min(W, H) * 0.28, life: 0.58, maxLife: 0.58, color: ringCol });
+          spawnBurst(swordX, swordY, ringCol, swordCount >= 3 ? 30 : 20);
+          floats.push({ x: swordX, y: swordY - 34, text: swordCount >= 3 ? "KIẾM x3!" : "KIẾM x2!", color: ringCol, life: 1.35, big: true });
+          updateHud();
         }
       }
 
@@ -594,6 +656,11 @@
           targetX = Math.max(swordHalfW + 8, Math.min(W - swordHalfW - 8, targetX + keyDir * kbSpeed * dt));
         }
 
+        elapsedPlaySec += dt;
+        swordSpreadAnim = Math.min(1, swordSpreadAnim + dt * 3.6);
+        if (upgradeFlashTimer > 0) upgradeFlashTimer = Math.max(0, upgradeFlashTimer - dt);
+        checkSwordMultiplication();
+
         if (stunTimer > 0) {
           stunTimer = Math.max(0, stunTimer - dt);
         } else {
@@ -603,8 +670,10 @@
         spawnTimer -= dt;
         if (spawnTimer <= 0) {
           spawnItem();
-          var widthFactor = Math.max(0.55, Math.min(1.0, 560 / Math.max(360, W)));
-          spawnTimer = Math.max(0.22, (0.58 - Math.min(0.26, score * 0.002)) * widthFactor);
+          if (swordCount >= 2 && Math.random() < (swordCount >= 3 ? 0.52 : 0.26)) spawnItem();
+          var widthFactor = Math.max(0.50, Math.min(1.0, 560 / Math.max(360, W)));
+          var tierRate = swordCount >= 3 ? 0.72 : (swordCount === 2 ? 0.84 : 1.0);
+          spawnTimer = Math.max(0.16, (0.56 - Math.min(0.24, score * 0.002)) * widthFactor * tierRate);
         }
 
         // Full-Screen Xianxia Daylight-to-Twilight Gradient Sky + Parallax Misty Mountains
@@ -662,6 +731,9 @@
           ctx.fill();
         }
 
+        var sxBase = swordX + (stunTimer > 0 ? Math.sin(ts * 0.06) * 4 : 0);
+        var activeSwords = getSwordFormationPositions(sxBase);
+
         // Update & draw falling items
         for (var j = items.length - 1; j >= 0; j--) {
           var it = items[j];
@@ -670,10 +742,16 @@
             it.x += Math.sin(ts * 0.006 + it.phase) * 26 * dt;
           }
 
-          // Hit test against flying sword paddle
-          var hitY = it.y + it.r >= swordY - 8 && it.y - it.r <= swordY + 8;
-          var hitX = Math.abs(it.x - swordX) <= swordHalfW + it.r * 0.7;
-          if (hitY && hitX) {
+          // Multi-sword hit test across all active Phi Kiếm (x1 / x2 / x3)!
+          var hitSword = null;
+          for (var swi = 0; swi < activeSwords.length; swi++) {
+            var sw = activeSwords[swi];
+            if (it.y + it.r >= sw.y - 9 && it.y - it.r <= sw.y + 9 && Math.abs(it.x - sw.x) <= swordHalfW * 0.92 + it.r * 0.7) {
+              hitSword = sw;
+              break;
+            }
+          }
+          if (hitSword) {
             if (it.kind === "bolt") {
               stunTimer = 0.55;
               streak = 0;
@@ -754,33 +832,85 @@
           }
         }
 
-        // Draw Phi Kiếm (Flying Sword paddle)
-        var sx = swordX + (stunTimer > 0 ? Math.sin(ts * 0.06) * 4 : 0);
-        ctx.save();
-        ctx.translate(sx, swordY);
-        // Aura
-        ctx.fillStyle = stunTimer > 0 ? "rgba(255, 92, 82, 0.34)" : "rgba(92, 240, 194, 0.22)";
-        ctx.beginPath();
-        ctx.ellipse(0, 0, swordHalfW + 8, 9, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Blade
-        ctx.fillStyle = stunTimer > 0 ? "#ffb4a8" : "#e8f8f3";
-        ctx.beginPath();
-        ctx.moveTo(-swordHalfW + 8, -4.5);
-        ctx.lineTo(swordHalfW - 8, -4.5);
-        ctx.lineTo(swordHalfW + 4, 0);
-        ctx.lineTo(swordHalfW - 8, 4.5);
-        ctx.lineTo(-swordHalfW + 8, 4.5);
-        ctx.closePath();
-        ctx.fill();
-        // Center ridge & golden hilt
-        ctx.fillStyle = "#d9a438";
-        ctx.fillRect(-swordHalfW + 2, -6.5, 6, 13);
-        ctx.fillStyle = "#8a5a18";
-        ctx.fillRect(-swordHalfW - 6, -3, 8, 6);
-        ctx.fillStyle = stunTimer > 0 ? "#ff6454" : "#35c99c";
-        ctx.fillRect(-swordHalfW + 10, -1.2, swordHalfW * 2 - 20, 2.4);
-        ctx.restore();
+        // Draw shockwave rings on x2/x3 sword evolution
+        for (var ri = rings.length - 1; ri >= 0; ri--) {
+          var rg = rings[ri];
+          rg.life -= dt;
+          if (rg.life <= 0) { rings.splice(ri, 1); continue; }
+          var ru = 1 - rg.life / rg.maxLife;
+          var rr = rg.r + (rg.maxR - rg.r) * (1 - Math.pow(1 - ru, 3));
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, (1 - ru) * 0.85);
+          ctx.strokeStyle = rg.color;
+          ctx.lineWidth = 3.5 * (1 - ru) + 1;
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Subtle golden-jade formation link line when Song Kiếm x2 or Tam Kiếm x3 is active!
+        if (activeSwords.length >= 2) {
+          ctx.save();
+          ctx.strokeStyle = swordCount >= 3 ? "rgba(255, 218, 96, 0.42)" : "rgba(92, 245, 202, 0.36)";
+          ctx.lineWidth = swordCount >= 3 ? 2.4 : 1.8;
+          ctx.beginPath();
+          ctx.moveTo(activeSwords[0].x, activeSwords[0].y);
+          for (var li = 1; li < activeSwords.length; li++) {
+            ctx.lineTo(activeSwords[li].x, activeSwords[li].y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Draw ALL active Phi Kiếm (x1, Song Kiếm x2, Tam Kiếm x3)
+        for (var dr = 0; dr < activeSwords.length; dr++) {
+          var sw = activeSwords[dr];
+          var isGoldTier = swordCount >= 3 && sw.isLead;
+          var bladeW = sw.isLead ? swordHalfW : swordHalfW * 0.86;
+          ctx.save();
+          ctx.translate(sw.x, sw.y);
+          ctx.rotate(sw.tilt);
+          // Aura glow
+          ctx.fillStyle = stunTimer > 0
+            ? "rgba(255, 92, 82, 0.34)"
+            : (isGoldTier ? "rgba(255, 212, 82, 0.36)" : (swordCount >= 2 ? "rgba(86, 246, 204, 0.30)" : "rgba(92, 240, 194, 0.22)"));
+          ctx.beginPath();
+          ctx.ellipse(0, 0, bladeW + 10, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Blade body
+          ctx.fillStyle = stunTimer > 0 ? "#ffb4a8" : (isGoldTier ? "#fff6cf" : "#e8f8f3");
+          ctx.beginPath();
+          ctx.moveTo(-bladeW + 8, -4.5);
+          ctx.lineTo(bladeW - 8, -4.5);
+          ctx.lineTo(bladeW + 5, 0);
+          ctx.lineTo(bladeW - 8, 4.5);
+          ctx.lineTo(-bladeW + 8, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          // Golden crossguard & hilt
+          ctx.fillStyle = isGoldTier ? "#ffd24a" : "#d9a438";
+          ctx.fillRect(-bladeW + 2, -6.5, 6, 13);
+          ctx.fillStyle = "#8a5a18";
+          ctx.fillRect(-bladeW - 6, -3, 8, 6);
+          ctx.fillStyle = stunTimer > 0 ? "#ff6454" : (isGoldTier ? "#f2b82c" : "#35c99c");
+          ctx.fillRect(-bladeW + 10, -1.3, bladeW * 2 - 20, 2.6);
+          ctx.restore();
+        }
+
+        // Big celebratory evolution banner ("SONG KIẾM HỢP BÍCH · KIẾM x2!" / "TAM KIẾM TRẬN PHÁP · KIẾM x3!")
+        if (upgradeFlashTimer > 0 && upgradeBannerText) {
+          ctx.save();
+          var ba = Math.min(1, upgradeFlashTimer * 1.4);
+          ctx.globalAlpha = ba;
+          ctx.font = "800 " + (W < 460 ? 15 : 19) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = swordCount >= 3 ? "#ffe57f" : "#80ffe0";
+          ctx.shadowColor = "rgba(0,0,0,0.65)";
+          ctx.shadowBlur = 10;
+          ctx.fillText(upgradeBannerText, W * 0.5, swordY - 56 - (2.0 - upgradeFlashTimer) * 14);
+          ctx.restore();
+        }
 
         // Sparks
         for (var k = sparks.length - 1; k >= 0; k--) {
@@ -796,13 +926,13 @@
         ctx.globalAlpha = 1;
 
         // Floating score texts
-        ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         for (var f = floats.length - 1; f >= 0; f--) {
           var fl = floats[f];
-          fl.y -= 32 * dt;
+          fl.y -= 34 * dt;
           fl.life -= dt;
           if (fl.life <= 0) { floats.splice(f, 1); continue; }
+          ctx.font = fl.big ? "800 16px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" : "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
           ctx.globalAlpha = Math.min(1, fl.life * 2.2);
           ctx.fillStyle = fl.color;
           ctx.fillText(fl.text, fl.x, fl.y);

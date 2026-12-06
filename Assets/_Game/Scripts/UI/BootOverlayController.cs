@@ -61,6 +61,8 @@ namespace KhiVanChiTu.Remake
         private VisualElement _loadingOverlay;
         private VisualElement _loadingSpinnerRing;
         private VisualElement _loadingProgressFill;
+        private Label _loadingDestBadge;
+        private Label _loadingPctLabel;
         private Label _loadingStatusLabel;
         private Label _loadingTipLabel;
         private float _loadingSpinnerAngle;
@@ -841,6 +843,8 @@ namespace KhiVanChiTu.Remake
             _loadingOverlay = root.Q("loading-overlay");
             _loadingSpinnerRing = root.Q("loading-spinner-ring");
             _loadingProgressFill = root.Q("loading-progress-fill");
+            _loadingDestBadge = root.Q<Label>("loading-dest-badge");
+            _loadingPctLabel = root.Q<Label>("loading-pct-label");
             _loadingStatusLabel = root.Q<Label>("loading-status-label");
             _loadingTipLabel = root.Q<Label>("loading-tip-label");
             _afkDimVeil = root.Q("afk-dim-veil");
@@ -960,6 +964,8 @@ namespace KhiVanChiTu.Remake
             if (_loadingOverlay == null) return;
             bool wasVisible = _loadingOverlay.style.display == DisplayStyle.Flex;
             _loadingOverlay.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (visible)
+                _loadingOverlay.BringToFront();
             if (visible && !wasVisible)
             {
                 _loadingTipTimer = 0f;
@@ -967,10 +973,22 @@ namespace KhiVanChiTu.Remake
                 if (_loadingTipLabel != null)
                     _loadingTipLabel.text = XianxiaLoadingTips[_loadingTipIndex];
             }
+            float clamped = Mathf.Clamp01(progress);
             if (_loadingProgressFill != null)
-                _loadingProgressFill.style.width = Length.Percent(Mathf.Clamp01(progress) * 100f);
+                _loadingProgressFill.style.width = Length.Percent(clamped * 100f);
+            if (_loadingPctLabel != null)
+                _loadingPctLabel.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
             if (_loadingStatusLabel != null && !string.IsNullOrEmpty(status))
                 _loadingStatusLabel.text = status;
+            if (_loadingDestBadge != null && !string.IsNullOrEmpty(status))
+            {
+                if (status.Contains("Luận Kiếm")) _loadingDestBadge.text = "LUẬN KIẾM ĐÀI · PVP";
+                else if (status.Contains("Tháp")) _loadingDestBadge.text = "VẠN YÊU THÁP";
+                else if (status.Contains("Cổ Kiếm") || status.Contains("Dược Viên") || status.Contains("Khoáng Mạch") || status.Contains("Bí Cảnh"))
+                    _loadingDestBadge.text = "VẠN TRẢM YÊU MA · BÍ CẢNH";
+                else if (status.Contains("Ải")) _loadingDestBadge.text = "CHUYỂN ẢI TU LUYỆN";
+                else _loadingDestBadge.text = "CHUYỂN CẢNH GIỚI";
+            }
         }
 
         public void ShowGpuAccelerationGuide()

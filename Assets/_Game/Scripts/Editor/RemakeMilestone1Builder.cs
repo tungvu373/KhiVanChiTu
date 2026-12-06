@@ -107,7 +107,7 @@ namespace KhiVanChiTu.Remake.Editor
             int texUpdated = 0;
             int audUpdated = 0;
 
-            void OptimizeTexFolder(string folder, int webGlMaxSize)
+            void OptimizeTexFolder(string folder, int webGlMaxSize, TextureImporterFormat webFmt = TextureImporterFormat.ASTC_8x8)
             {
                 if (!AssetDatabase.IsValidFolder(folder)) return;
                 string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { folder });
@@ -116,12 +116,18 @@ namespace KhiVanChiTu.Remake.Editor
                     string p = AssetDatabase.GUIDToAssetPath(g);
                     var imp = AssetImporter.GetAtPath(p) as TextureImporter;
                     if (imp == null) continue;
+                    // Keep player Chibi 3D character textures at 512px ASTC_6x6 for crystal clarity!
+                    bool isPlayerModelTex = p.IndexOf("Female_Chibi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            p.IndexOf("Male_Chibi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            p.IndexOf("9slice", StringComparison.OrdinalIgnoreCase) >= 0;
+                    int targetSz = isPlayerModelTex ? Mathf.Max(webGlMaxSize, 512) : webGlMaxSize;
+                    TextureImporterFormat targetFmt = isPlayerModelTex ? TextureImporterFormat.ASTC_6x6 : webFmt;
                     var w = imp.GetPlatformTextureSettings("WebGL");
-                    if (w.overridden && w.maxTextureSize == webGlMaxSize && w.format == TextureImporterFormat.ASTC_6x6 && w.compressionQuality == 50)
+                    if (w.overridden && w.maxTextureSize == targetSz && w.format == targetFmt && w.compressionQuality == 50)
                         continue;
                     w.overridden = true;
-                    w.maxTextureSize = webGlMaxSize;
-                    w.format = TextureImporterFormat.ASTC_6x6;
+                    w.maxTextureSize = targetSz;
+                    w.format = targetFmt;
                     w.compressionQuality = 50;
                     imp.SetPlatformTextureSettings(w);
                     imp.SaveAndReimport();
@@ -167,20 +173,33 @@ namespace KhiVanChiTu.Remake.Editor
             AssetDatabase.StartAssetEditing();
             try
             {
-                OptimizeTexFolder("Assets/UI/GameIcons", 256);
-                OptimizeTexFolder("Assets/Holotna/Mountain/Textures", 512);
-                OptimizeTexFolder("Assets/_Game/Resources/BakedMaps", 512);
-                OptimizeTexFolder("Assets/_Game/Prefabs/Optimized", 512);
-                OptimizeTexFolder("Assets/_Game/Data/MeadowDefaultArt", 512);
-                OptimizeTexFolder("Assets/Free Slash VFX", 512);
-                OptimizeTexFolder("Assets/Eric VFX Studio", 512);
-                OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 512);
-                OptimizeTexFolder("Assets/ithappy", 512);
-                OptimizeTexFolder("Assets/SimpleNaturePack", 512);
-                OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 512);
-                OptimizeTexFolder("Assets/BrokenVector", 512);
-                OptimizeAudioFolder("Assets/Sounds", 0.35f, 22050, false);
-                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.35f, 22050, true);
+                OptimizeTexFolder("Assets/UI/GameIcons", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/GuiParts", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Backgrounds", 512, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Map", 512, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Stages", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Avatars", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Frames", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/ChatEmotes", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/HUD", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Pills", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Equipment", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Monsters", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Formations", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/DaoVan", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Holotna/Mountain/Textures", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/BakedMaps", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Prefabs/Optimized", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Data/MeadowDefaultArt", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Free Slash VFX", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Eric VFX Studio", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/ithappy", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/SimpleNaturePack", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/BrokenVector", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeAudioFolder("Assets/Sounds", 0.30f, 22050, false);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.30f, 22050, true);
             }
             finally
             {
@@ -284,7 +303,7 @@ namespace KhiVanChiTu.Remake.Editor
                     AssetDatabase.SaveAssets();
                 }
                 PlayerSettings.WebGL.template = "PROJECT:KhiVanDaylight";
-                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
                 PlayerSettings.WebGL.decompressionFallback = true;
                 PlayerSettings.WebGL.dataCaching = true;
                 PlayerSettings.WebGL.initialMemorySize = 32;

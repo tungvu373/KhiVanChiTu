@@ -74,6 +74,8 @@ namespace KhiVanChiTu.Remake
         public float ActiveHazardRadius => _hazardRadius;
 
         private static readonly int ColorPropId = Shader.PropertyToID("_BaseColor");
+        private static readonly int LegacyColorPropId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionPropId = Shader.PropertyToID("_EmissionColor");
         private static readonly int TeleBorderPropId = Shader.PropertyToID("_BorderColor");
         private static readonly int TeleFillPropId = Shader.PropertyToID("_FillColor");
         private static readonly int TeleProgPropId = Shader.PropertyToID("_FillProgress");
@@ -127,8 +129,13 @@ namespace KhiVanChiTu.Remake
             if (_scalePunchTimer > 0f)
             {
                 _scalePunchTimer -= dt;
-                float k = Mathf.Clamp01(_scalePunchTimer / 0.10f);
-                transform.localScale = _baseScale * (1f + 0.14f * k);
+                float k = Mathf.Clamp01(_scalePunchTimer / 0.13f);
+                // @vibeggvn volume-conserving impact squash-and-stretch (horizontal expand + vertical compress -> snappy settle)
+                float ease = k * k;
+                transform.localScale = new Vector3(
+                    _baseScale.x * (1f + 0.22f * ease),
+                    _baseScale.y * (1f - 0.16f * ease),
+                    _baseScale.z * (1f + 0.18f * ease));
             }
             else if (transform.localScale != _baseScale)
             {
@@ -189,11 +196,13 @@ namespace KhiVanChiTu.Remake
                 return;
             }
 
-            // Decay knockback impulse smoothly & respect hard terrain obstacles (river, mountains, pillars)
+            // Decay knockback impulse smoothly (exponential ease-out + ground skid dust trail!) & respect hard terrain bounds
             if (_knockbackVel.sqrMagnitude > 0.01f)
             {
                 Vector3 kbStep = _knockbackVel * dt;
-                _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-10f * dt));
+                if (_knockbackVel.sqrMagnitude > 4.0f && UnityEngine.Random.value < 0.45f)
+                    RemakeVfxPool.Instance?.SpawnFootstepMote(transform.position);
+                _knockbackVel = Vector3.Lerp(_knockbackVel, Vector3.zero, 1f - Mathf.Exp(-11.5f * dt));
                 Vector3 pushed = RemakeArenaBounds.ClampAndSlide(transform.position + kbStep, 0.58f);
                 transform.position = new Vector3(pushed.x, _definitionHover, pushed.z);
             }
@@ -700,14 +709,16 @@ namespace KhiVanChiTu.Remake
                     engine.ApplyBossShieldDamage(mitigated, fromActiveSkill);
             }
             CurrentHp = Math.Max(0, CurrentHp - Math.Max(1, mitigated));
-            _flashTimer = 0.09f;
-            _scalePunchTimer = 0.10f;
+            // @vibeggvn 2-3 frame pure white HDR hit-flash (55ms) + directional squash/stretch + exponential knockback burst
+            _flashTimer = RemakeCombatFeelController.StandardWhiteFlashSec;
+            _scalePunchTimer = 0.13f;
             ApplyHitFlashTint(true);
 
             if (!isBoss && knockDir.sqrMagnitude > 0.001f)
             {
-                Vector3 pushed = transform.position + knockDir * (isCrit ? 0.25f : 0.12f);
-                transform.position = new Vector3(pushed.x, transform.position.y, pushed.z);
+                Vector3 flatKnock = new Vector3(knockDir.x, 0f, knockDir.z).normalized;
+                _knockbackVel += flatKnock * (isCrit ? 6.8f : 3.8f);
+                RemakeVfxPool.Instance?.SpawnFootstepMote(transform.position);
             }
 
             if (isBoss)
@@ -772,14 +783,24 @@ namespace KhiVanChiTu.Remake
         private void ApplyHitFlashTint(bool flashing)
         {
             if (_renderers == null) return;
+            Color pureWhiteHdr = new Color(2.65f, 2.65f, 2.65f, 1f);
+            Color emissiveHdr = new Color(1.85f, 1.85f, 1.85f, 1f);
             for (int i = 0; i < _renderers.Length; i++)
             {
                 var r = _renderers[i];
                 if (r == null || r.transform == _hpBarFill || (r.transform.parent != null && r.transform.parent == _hpBarRoot))
                     continue;
                 r.GetPropertyBlock(_mpb);
-                if (flashing) _mpb.SetColor(ColorPropId, new Color(1.65f, 0.85f, 0.85f, 1f));
-                else _mpb.Clear();
+                if (flashing)
+                {
+                    _mpb.SetColor(ColorPropId, pureWhiteHdr);
+                    _mpb.SetColor(LegacyColorPropId, pureWhiteHdr);
+                    _mpb.SetColor(EmissionPropId, emissiveHdr);
+                }
+                else
+                {
+                    _mpb.Clear();
+                }
                 r.SetPropertyBlock(_mpb);
             }
         }

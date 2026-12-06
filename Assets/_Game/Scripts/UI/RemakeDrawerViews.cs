@@ -6186,10 +6186,13 @@ namespace KhiVanChiTu.Remake
             {
                 style = { fontSize = 11f, color = new Color(0.76f, 0.54f, 0.14f), marginTop = 2, whiteSpace = WhiteSpace.Normal }
             });
-            metaCol.Add(new Label($"Ngoại hình: {CharacterAppearanceCatalog.GetHairStyle(save.hairStyleId).name} · {CharacterAppearanceCatalog.GetHairColor(save.hairColorId).name} · {CharacterAppearanceCatalog.GetFaceStyle(save.faceStyleId).name}")
+            if (RemakeCharacterAppearanceController.EnableExperimentalHairAndFace)
             {
-                style = { fontSize = 10.5f, color = new Color(0.56f, 0.50f, 0.44f), marginTop = 2, whiteSpace = WhiteSpace.Normal }
-            });
+                metaCol.Add(new Label($"Ngoại hình: {CharacterAppearanceCatalog.GetHairStyle(save.hairStyleId).name} · {CharacterAppearanceCatalog.GetHairColor(save.hairColorId).name} · {CharacterAppearanceCatalog.GetFaceStyle(save.faceStyleId).name}")
+                {
+                    style = { fontSize = 10.5f, color = new Color(0.56f, 0.50f, 0.44f), marginTop = 2, whiteSpace = WhiteSpace.Normal }
+                });
+            }
 
             var tvTrack = new VisualElement { style = { height = 7, marginTop = 6, width = Length.Percent(100) } };
             tvTrack.AddToClassList("bar-track");
@@ -6204,7 +6207,10 @@ namespace KhiVanChiTu.Remake
             hero.Add(topRow);
             body.Add(hero);
 
-            // 2. THREE CLEAN PROFILE SUB-TABS: Chỉ Số Toàn Diện | Dịch Dung (Miễn Phí) | Avatar & Khung (+Chỉ Số)
+            if (!RemakeCharacterAppearanceController.EnableExperimentalHairAndFace && _uiCharProfileSectionTab == 1)
+                _uiCharProfileSectionTab = 0;
+
+            // 2. CLEAN PROFILE SUB-TABS: Chỉ Số Toàn Diện | Avatar & Khung (+Chỉ Số)
             var tabStrip = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginBottom = 8 } };
             void AddProfileTab(int idx, string btnName, string text)
             {
@@ -6223,7 +6229,8 @@ namespace KhiVanChiTu.Remake
                 tabStrip.Add(b);
             }
             AddProfileTab(0, "btn-char-tab-stats", "Chỉ Số Toàn Diện");
-            AddProfileTab(1, "btn-char-tab-appearance", "Dịch Dung 3D (Miễn Phí)");
+            if (RemakeCharacterAppearanceController.EnableExperimentalHairAndFace)
+                AddProfileTab(1, "btn-char-tab-appearance", "Dịch Dung 3D (Miễn Phí)");
             AddProfileTab(2, "btn-char-tab-avatarframe", "Avatar & Khung (+Chỉ Số)");
             body.Add(tabStrip);
 

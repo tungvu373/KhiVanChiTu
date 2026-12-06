@@ -361,6 +361,10 @@ namespace KhiVanChiTu.Remake
             public readonly Matrix4x4[][] frameMatrices = CreateFrameMatrixBuckets();
             public readonly int[] frameCounts = new int[MaxBakedFrames];
 
+            // @vibeggvn 2-3 frame pure-white HDR hit-flash instanced bucket (zero GC, 1 draw call per flashing species!)
+            public readonly Matrix4x4[] flashMatrices = new Matrix4x4[MaxPoolCapacity];
+            public int flashCount;
+
             public bool HasBakedFrames => walkFrames != null && walkFrames.Length > 0 && walkFrames[0] != null;
 
             private static Matrix4x4[][] CreateFrameMatrixBuckets()
@@ -379,6 +383,7 @@ namespace KhiVanChiTu.Remake
         private Mesh _shadowMesh;
         private Material _shadowMat;
         private Material _eliteRingMat;
+        private Material _whiteFlashMat;
         private readonly Matrix4x4[] _shadowMatrices = new Matrix4x4[MaxPoolCapacity];
         private readonly Matrix4x4[] _eliteRingMatrices = new Matrix4x4[16];
 
@@ -444,6 +449,19 @@ namespace KhiVanChiTu.Remake
             return Math.Max(1.0, Math.Round(rawDamage * (1.0 - effectiveMit)));
         }
 
+        /// <summary>
+        /// Phase 10 WebGL Fast-Load: Palette variants sharing identical rigged geometry reuse one canonical baked HordeAnim asset.
+        /// </summary>
+        public static string ResolveCanonicalHordeAnimName(string prefabName)
+        {
+            if (string.IsNullOrEmpty(prefabName)) return prefabName;
+            if (prefabName == "Monster_Act2_SandTurtle" || prefabName == "Monster_Act3_JadeTurtle")
+                return "Monster_Act1_Turtle";
+            if (prefabName == "Monster_Act3_JadeCrane")
+                return "Monster_Act1_Bird";
+            return prefabName;
+        }
+
         private void Awake()
         {
             _mpb = new MaterialPropertyBlock();
@@ -462,6 +480,7 @@ namespace KhiVanChiTu.Remake
             }
             if (_shadowMat != null) Destroy(_shadowMat);
             if (_eliteRingMat != null) Destroy(_eliteRingMat);
+            if (_whiteFlashMat != null) Destroy(_whiteFlashMat);
         }
 
         private void CreateShadowResources()
@@ -505,6 +524,16 @@ namespace KhiVanChiTu.Remake
                 _eliteRingMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 _eliteRingMat.renderQueue = 2560;
             }
+
+            // @vibeggvn crisp 2-3 frame pure-white HDR hit-flash material for GPU-instanced horde units!
+            _whiteFlashMat = new Material(unlit)
+            {
+                name = "Mat_HordePureWhiteFlash",
+                enableInstancing = true,
+                color = new Color(2.4f, 2.4f, 2.4f, 1f)
+            };
+            if (_whiteFlashMat.HasProperty(BaseColorPropId))
+                _whiteFlashMat.SetColor(BaseColorPropId, new Color(2.4f, 2.4f, 2.4f, 1f));
         }
 
         public void EnsureSpeciesRegistered(MonsterDefinitionSO[] pool)
@@ -584,9 +613,10 @@ namespace KhiVanChiTu.Remake
                 };
             }
 
-            // Load pre-baked skeletal Walk & Attack frames if available (real limb/wing animation at 60 FPS GPU-instanced!)
-            HordeBakedAnimationAsset baked = def != null && def.prefab != null
-                ? Resources.Load<HordeBakedAnimationAsset>("HordeAnims/HordeAnim_" + def.prefab.name)
+            // Load pre-baked skeletal Walk & Attack frames (deduplicated canonical rig name cuts WebGL data size!)
+            string canonicalAnimName = def != null && def.prefab != null ? ResolveCanonicalHordeAnimName(def.prefab.name) : null;
+            HordeBakedAnimationAsset baked = !string.IsNullOrEmpty(canonicalAnimName)
+                ? Resources.Load<HordeBakedAnimationAsset>("HordeAnims/HordeAnim_" + canonicalAnimName)
                 : null;
             if (baked != null && baked.HasValidFrames)
             {
@@ -842,11 +872,13 @@ namespace KhiVanChiTu.Remake
                 if (u.freezeTimer > 0f) u.freezeTimer -= dt;
                 if (u.slowTimer > 0f) u.slowTimer -= dt;
 
-                // Apply knockback decay
+                // Apply knockback decay (exponential ease-out + ground skid dust puff!)
                 if (u.knockVel.sqrMagnitude > 0.01f)
                 {
                     u.pos += u.knockVel * dt;
-                    u.knockVel = Vector3.Lerp(u.knockVel, Vector3.zero, 1f - Mathf.Exp(-10f * dt));
+                    if (u.knockVel.sqrMagnitude > 14f && (i & 3) == 0)
+                        RemakeVfxPool.Instance?.SpawnFootstepMote(u.pos);
+                    u.knockVel = Vector3.Lerp(u.knockVel, Vector3.zero, 1f - Mathf.Exp(-11.5f * dt));
                 }
 
                 if (!combatPaused && u.freezeTimer <= 0f)
@@ -935,6 +967,7 @@ namespace KhiVanChiTu.Remake
             {
                 if (_batches[b] == null) continue;
                 _batches[b].drawCount = 0;
+                _batches[b].flashCount = 0;
                 for (int f = 0; f < SpeciesRenderBatch.MaxBakedFrames; f++)
                     _batches[b].frameCounts[f] = 0;
             }
@@ -952,23 +985,39 @@ namespace KhiVanChiTu.Remake
                 if (batch == null || batch.mesh == null || batch.drawCount >= MaxPoolCapacity) continue;
 
                 float scale = batch.normalizedScale * u.baseScale;
+                Vector3 scaleVec = Vector3.one * scale;
                 float yOffset = batch.yGroundOffset * u.baseScale;
+                float knockLeanPitch = 0f;
+                bool isFlashing = !u.dying && u.flashTimer > 0f;
                 if (u.dying)
                 {
                     float p = 1f - Mathf.Clamp01(u.deathTimer / 0.35f);
-                    scale *= Mathf.Lerp(1f, 0.15f, p * p);
+                    scaleVec *= Mathf.Lerp(1f, 0.15f, p * p);
                     yOffset -= p * 0.25f;
                 }
-                else if (u.flashTimer > 0f)
+                else
                 {
-                    scale *= 1.12f;
+                    if (isFlashing)
+                    {
+                        // @vibeggvn volume-conserving impact squash-and-stretch on hit!
+                        scaleVec = new Vector3(scale * 1.22f, scale * 0.80f, scale * 1.18f);
+                    }
+                    if (u.knockVel.sqrMagnitude > 0.36f)
+                    {
+                        knockLeanPitch = -Mathf.Clamp(u.knockVel.magnitude * 3.8f, 0f, 24f);
+                    }
                 }
 
-                Quaternion rot = Quaternion.Euler(0f, u.yawDeg, 0f) * batch.meshRotFix;
+                Quaternion rot = Quaternion.Euler(0f, u.yawDeg, 0f) * Quaternion.Euler(knockLeanPitch, 0f, 0f) * batch.meshRotFix;
                 Vector3 drawPos = new Vector3(u.pos.x, u.pos.y + yOffset, u.pos.z);
-                Matrix4x4 trs = Matrix4x4.TRS(drawPos, rot, Vector3.one * scale);
+                Matrix4x4 trs = Matrix4x4.TRS(drawPos, rot, scaleVec);
 
-                if (batch.HasBakedFrames)
+                if (isFlashing && _whiteFlashMat != null && batch.flashCount < MaxPoolCapacity)
+                {
+                    batch.flashMatrices[batch.flashCount++] = trs;
+                    batch.drawCount++;
+                }
+                else if (batch.HasBakedFrames)
                 {
                     int wLen = Mathf.Min(6, batch.walkFrames.Length);
                     int aLen = batch.attackFrames != null ? Mathf.Min(4, batch.attackFrames.Length) : 0;
@@ -1043,6 +1092,14 @@ namespace KhiVanChiTu.Remake
                     Graphics.DrawMeshInstanced(
                         batch.mesh, 0, batch.material, batch.matrices, batch.drawCount,
                         null, ShadowCastingMode.Off, false);
+                }
+
+                // Draw pure-white 3-frame hit-flash units with 1 instanced draw call!
+                if (batch.flashCount > 0 && _whiteFlashMat != null)
+                {
+                    Mesh flashMesh = batch.HasBakedFrames && batch.walkFrames[0] != null ? batch.walkFrames[0] : batch.mesh;
+                    if (flashMesh != null)
+                        Graphics.DrawMeshInstanced(flashMesh, 0, _whiteFlashMat, batch.flashMatrices, batch.flashCount, null, ShadowCastingMode.Off, false);
                 }
             }
 
@@ -1165,13 +1222,14 @@ namespace KhiVanChiTu.Remake
                 ? ApplyEliteAffixMitigation(armorAdjusted, u.affix, armorPen)
                 : Math.Max(1.0, Math.Round(armorAdjusted));
             u.curHp -= actual;
-            u.flashTimer = 0.11f;
+            u.flashTimer = RemakeCombatFeelController.StandardWhiteFlashSec;
             if (freezeSec > 0f) u.freezeTimer = Mathf.Max(u.freezeTimer, freezeSec);
             if (knockForce > 0.01f && knockDir.sqrMagnitude > 0.001f)
             {
                 Vector3 flat = new Vector3(knockDir.x, 0f, knockDir.z).normalized;
                 float eliteResist = u.isElite ? 0.35f : 1.0f;
-                u.knockVel += flat * Mathf.Clamp(knockForce * 3.4f * eliteResist, 0f, 8.5f);
+                float critBoost = isCrit ? 1.35f : 1.0f;
+                u.knockVel += flat * Mathf.Clamp(knockForce * 4.4f * eliteResist * critBoost, 0f, 10.5f);
             }
 
             if (_popupsThisWindow < 8)

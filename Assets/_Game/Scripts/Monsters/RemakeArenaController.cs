@@ -239,6 +239,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDisable()
         {
+            FlushAllPendingCombatForTransition();
             if (GameplayEngine.Instance != null)
             {
                 GameplayEngine.Instance.OnLoiPhatCast -= HandleLoiPhatCast;
@@ -259,6 +260,26 @@ namespace KhiVanChiTu.Remake
             Array.Clear(_pendingSkillVfx, 0, _pendingSkillVfx.Length);
             _sustainedLoiPhatRemaining = 0f;
             _vanKiemPhaseRemaining = 0f;
+            _vanKiemLaunched = false;
+        }
+
+        /// <summary>
+        /// Phase 10: Complete combat & skill state flush for map/stage transitions so no pending skill VFX,
+        /// sustained thunder/sword-rain ticks, outro callbacks, or old-map monsters can bleed into the next arena.
+        /// </summary>
+        public void FlushAllPendingCombatForTransition()
+        {
+            ClearPendingSkillEffects();
+            _outroWaitTimer = 0f;
+            _pendingOutroCallback = null;
+            _manualPriorityTarget = null;
+            _hordeManager?.ClearAll();
+            for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+            {
+                if (_activeMonsters[i] != null) Destroy(_activeMonsters[i].gameObject);
+            }
+            _activeMonsters.Clear();
+            RemakePlayerActionController.Instance?.CancelTransientActionsForTransition();
         }
 
         private void HandleBossShieldTransition(RemakeBossShieldEventKind kind)
