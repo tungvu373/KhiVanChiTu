@@ -1247,11 +1247,11 @@
 .toast-container-host {
     align-items: center;
     justify-content: flex-start;
-    padding-top: 138px;
+    padding-top: 148px;
 }
 
 .desktop-wide .toast-container-host {
-    padding-top: 68px;
+    padding-top: 84px;
 }
 
 .toast-stack {
@@ -1745,6 +1745,144 @@
 
 .portrait-mobile .btn-compact {
     min-height: 34px;
+}
+
+.portrait-mobile .friends-split-shell {
+    flex-direction: column;
+    min-height: 0;
+}
+
+.portrait-mobile .friends-left-col {
+    width: 100%;
+    min-width: 0;
+    margin-right: 0;
+    margin-bottom: 8px;
+    max-height: 185px;
+}
+
+.portrait-mobile .friends-right-col {
+    width: 100%;
+    min-height: 220px;
+}
+
+.portrait-mobile .cp-rolling-host {
+    top: 136px;
+}
+
+.text-jade {
+    color: #5CE4A2;
+}
+
+.theme-light .text-jade {
+    color: #116D49;
+}
+
+.hud-atmosphere-label {
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: #F4E0B5;
+    margin-top: 2px;
+    padding: 1px 8px;
+    border-radius: 99px;
+    background-color: rgba(20, 14, 12, 0.78);
+    border-width: 1px;
+    border-color: rgba(200, 155, 60, 0.42);
+    -unity-text-align: middle-center;
+    white-space: nowrap;
+}
+
+.theme-light .hud-atmosphere-label {
+    color: #3D240B;
+    background-color: rgba(250, 244, 232, 0.96);
+    border-color: #B99258;
+}
+
+.hud-offline-label {
+    font-size: 10.5px;
+    color: #FFD99A;
+    margin: 0;
+    padding: 0;
+    white-space: normal;
+}
+
+.theme-light .hud-offline-label {
+    color: #7D1E15;
+}
+
+.hud-gpu-banner {
+    display: none;
+    align-self: center;
+    margin-top: 4px;
+    font-size: 10.5px;
+    padding: 3px 10px;
+    min-height: 26px;
+    background-color: rgba(77, 24, 19, 0.92);
+    border-color: #E29B44;
+    color: #FFE4AD;
+}
+
+.theme-light .hud-gpu-banner {
+    background-color: rgba(254, 242, 224, 0.97);
+    border-color: #C47A1E;
+    color: #7A3D06;
+}
+
+.hud-resource-help {
+    font-size: 10px;
+    color: #E2B862;
+    margin: 0 0 0 2px;
+    padding: 0;
+}
+
+.theme-light .hud-resource-help {
+    color: #9A5E0A;
+}
+
+.tribulation-target-label {
+    font-size: 11px;
+    color: #FFE3A8;
+    margin-top: 3px;
+}
+
+.theme-light .tribulation-target-label {
+    color: #7B4A08;
+}
+
+.summary-metric-value {
+    font-size: 13px;
+    color: #F7EAD0;
+    margin-top: 2px;
+}
+
+.theme-light .summary-metric-value {
+    color: #2B1F16;
+}
+
+.summary-tuvi-value {
+    font-size: 13px;
+    color: #6CE0A2;
+    margin-top: 2px;
+}
+
+.theme-light .summary-tuvi-value {
+    color: #0F6B48;
+}
+
+.stage-trans-tag {
+    font-size: 11px;
+    color: #F5E7CE;
+    margin-bottom: 4px;
+    letter-spacing: 1px;
+}
+
+.theme-light .stage-trans-tag {
+    color: #7A4E0B;
+}
+
+.theme-light .pc-hotkey-badge {
+    background-color: rgba(250, 243, 228, 0.96);
+    color: #5C3D12;
+    border-color: #C29642;
 }
 
 /* =========================================================
@@ -2399,10 +2537,14 @@
     color: #7D1E15;
 }
 
-.theme-light .toast-card,
+.theme-light .toast-banner,
+.theme-light .toast-gold,
+.theme-light .toast-jade,
+.theme-light .toast-azure,
+.theme-light .toast-violet,
 .theme-light .combat-ticker-pill,
 .theme-light .drawer-inline-toast {
-    background-color: rgba(251, 245, 234, 0.96);
+    background-color: rgba(251, 245, 234, 0.97);
     border-color: #C29F68;
 }
 
@@ -2454,6 +2596,11 @@
 .theme-light .grid-tile-selected {
     background-color: rgba(254, 244, 214, 0.98);
     border-color: #C48219;
+}
+
+.theme-light .wb-slot-box.result {
+    background-color: rgba(235, 219, 189, 0.96);
+    border-color: #B98324;
 }
 
 .theme-light .diary-hero-banner,
@@ -3019,7 +3166,7 @@
     -unity-text-align: middle-left;
 }
 
-.dm-bubble-me {
+.theme-light .dm-bubble-me {
     background-color: #FCE9C5;
     border-color: #C98B24;
 }
@@ -3262,54 +3409,6 @@
     color: #961E16;
 }
 
-/* Linear Multi-Stage Progress Strip (A -> B -> C -> Boss) */
-.linear-stage-progress-bar {
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    margin-top: 4px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    background-color: rgba(22, 14, 12, 0.86);
-    border-width: 1px;
-    border-color: rgba(216, 162, 62, 0.72);
-}
-
-.theme-light .linear-stage-progress-bar {
-    background-color: rgba(251, 245, 234, 0.94);
-    border-color: #C29642;
-}
-
-.linear-node-chip {
-    padding: 2px 7px;
-    border-radius: 999px;
-    font-size: 10px;
-    background-color: rgba(58, 42, 34, 0.88);
-    color: #D8C7AE;
-}
-
-.linear-node-chip.done {
-    background-color: #1F6F50;
-    color: #E7FFF2;
-}
-
-.linear-node-chip.active {
-    background-color: #C98B20;
-    color: #FFF9EB;
-}
-
-.linear-node-chip.boss {
-    background-color: #8E231D;
-    color: #FFF0EC;
-}
-
-.linear-node-arrow {
-    font-size: 10px;
-    color: #C9A46B;
-    margin-left: 3px;
-    margin-right: 3px;
-}
-
 .pvp-sword-count {
     font-size: 10px;
     margin-top: 2px;
@@ -3324,4 +3423,298 @@
 
 .wc-avatar-clickable:hover {
     scale: 1.07 1.07;
+}
+
+/* =========================================================
+   STARTUP STUDENT DISCLAIMER & STARTER GIFTCODE WELCOME MODAL
+   ========================================================= */
+.welcome-notice-overlay {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(10, 7, 6, 0.84);
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.welcome-notice-card {
+    width: 94%;
+    max-width: 560px;
+    max-height: 94%;
+    padding: 13px 16px 12px 16px;
+}
+
+.welcome-disclaimer-box {
+    background-color: rgba(112, 34, 24, 0.28);
+    border-width: 1.5px;
+    border-color: rgba(226, 152, 68, 0.68);
+    border-radius: 8px;
+    padding: 8px 11px;
+    margin-bottom: 7px;
+}
+
+.welcome-greeting-box {
+    background-color: rgba(26, 20, 17, 0.88);
+    border-width: 1px;
+    border-color: rgba(196, 154, 88, 0.45);
+    border-radius: 8px;
+    padding: 8px 11px;
+    margin-bottom: 7px;
+}
+
+.welcome-giftcode-box {
+    background-color: rgba(22, 34, 29, 0.78);
+    border-width: 1.5px;
+    border-color: rgba(84, 198, 146, 0.56);
+    border-radius: 8px;
+    padding: 8px 11px;
+    margin-bottom: 4px;
+}
+
+.welcome-badge-tag {
+    font-size: 10.5px;
+    color: #FFD98A;
+    -unity-font-style: bold;
+    letter-spacing: 0.6px;
+    margin-bottom: 2px;
+    white-space: normal;
+}
+
+.welcome-body-text {
+    font-size: 11.5px;
+    color: #EFE3CE;
+    white-space: normal;
+    line-height: 15.5px;
+}
+
+.welcome-giftcode-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    background-color: rgba(14, 20, 18, 0.72);
+    border-width: 1px;
+    border-color: rgba(212, 168, 86, 0.42);
+    border-radius: 6px;
+    padding: 6px 9px;
+    margin-top: 5px;
+}
+
+.welcome-code-chip {
+    font-size: 13px;
+    color: #FFE082;
+    -unity-font-style: bold;
+    letter-spacing: 0.8px;
+}
+
+.welcome-code-desc {
+    font-size: 10.5px;
+    color: #D6CEBE;
+    white-space: normal;
+    margin-top: 2px;
+}
+
+.theme-light .welcome-notice-overlay {
+    background-color: rgba(28, 20, 14, 0.66);
+}
+
+.theme-light .welcome-disclaimer-box {
+    background-color: rgba(254, 241, 224, 0.96);
+    border-color: #C9822D;
+}
+
+.theme-light .welcome-greeting-box {
+    background-color: rgba(251, 246, 236, 0.96);
+    border-color: #C5A472;
+}
+
+.theme-light .welcome-giftcode-box {
+    background-color: rgba(236, 249, 242, 0.96);
+    border-color: #2E8F67;
+}
+
+.theme-light .welcome-badge-tag {
+    color: #8E470A;
+}
+
+.theme-light .welcome-body-text {
+    color: #352519;
+}
+
+.theme-light .welcome-giftcode-row {
+    background-color: rgba(255, 252, 244, 0.96);
+    border-color: #C6A065;
+}
+
+.theme-light .welcome-code-chip {
+    color: #8C4E08;
+}
+
+.theme-light .welcome-code-desc {
+    color: #544131;
+}
+
+/* =========================================================
+   SWORD PATH (KIẾM LỘ) DRAG-AND-DROP VISUAL FEEDBACK
+   ========================================================= */
+.sword-draggable {
+    transition-property: scale, opacity;
+    transition-duration: 0.1s;
+}
+
+.sword-dragging-source {
+    opacity: 0.42;
+    scale: 0.94 0.94;
+}
+
+.sword-drop-valid {
+    border-width: 2px;
+    border-color: rgba(74, 212, 152, 0.85);
+}
+
+.sword-drop-hover {
+    border-width: 2.5px;
+    border-color: #FFD54F;
+    background-color: rgba(255, 213, 79, 0.16);
+    scale: 1.04 1.04;
+}
+
+.theme-light .sword-drop-valid {
+    border-color: #1B8A5A;
+}
+
+.theme-light .sword-drop-hover {
+    border-color: #C47A12;
+    background-color: rgba(235, 178, 56, 0.22);
+}
+
+.sword-drag-ghost {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 76px;
+    min-height: 76px;
+    padding: 4px;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(18, 13, 12, 0.92);
+    border-width: 2px;
+    border-color: #F4C753;
+    border-radius: 10px;
+}
+
+.sword-drag-ghost-lv {
+    font-size: 11px;
+    color: #FFE58F;
+    -unity-font-style: bold;
+    margin-top: -2px;
+}
+
+.sword-drag-ghost-hint {
+    margin-top: 3px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background-color: rgba(14, 46, 36, 0.94);
+    border-width: 1px;
+    border-color: rgba(92, 224, 166, 0.78);
+    font-size: 9.5px;
+    color: #D7FFF0;
+    -unity-font-style: bold;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   SWORD PATH COMPACT 3-ROW SQUARE CONTEXT MENU (BOTTOM-LEFT)
+   ========================================================= */
+.sword-ctx-selected {
+    border-width: 2.5px;
+    border-color: #FFD54F;
+    scale: 1.03 1.03;
+}
+
+.sword-context-backdrop {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.01);
+}
+
+.sword-context-menu {
+    position: absolute;
+    width: 118px;
+    padding: 5px;
+    border-radius: 8px;
+    background-color: rgba(20, 15, 13, 0.97);
+    border-width: 1.5px;
+    border-color: #D9A443;
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.sword-context-btn {
+    height: 31px;
+    margin: 0;
+    margin-bottom: 4px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    background-image: none;
+    background-color: rgba(44, 32, 26, 0.96);
+    border-width: 1px;
+    border-color: rgba(214, 168, 86, 0.45);
+    color: #F7EBCE;
+}
+
+.sword-context-btn:hover {
+    background-color: rgba(98, 42, 28, 0.98);
+    border-color: #F4C753;
+    color: #FFF8E6;
+}
+
+.sword-context-btn-last {
+    margin-bottom: 0;
+    background-color: rgba(78, 24, 22, 0.94);
+    border-color: rgba(226, 102, 92, 0.56);
+    color: #FFDCD6;
+}
+
+.sword-context-btn-last:hover {
+    background-color: rgba(124, 32, 28, 0.98);
+    border-color: #F08074;
+    color: #FFF2F0;
+}
+
+.theme-light .sword-context-menu {
+    background-color: rgba(251, 245, 234, 0.99);
+    border-color: #B9832B;
+}
+
+.theme-light .sword-context-btn {
+    background-color: #EFE4CE;
+    border-color: #C2A06E;
+    color: #342316;
+}
+
+.theme-light .sword-context-btn:hover {
+    background-color: #8E2A1E;
+    border-color: #C98D2B;
+    color: #FFF7E8;
+}
+
+.theme-light .sword-context-btn-last {
+    background-color: #FBE6E2;
+    border-color: #C96B60;
+    color: #8F1F18;
+}
+
+.theme-light .sword-context-btn-last:hover {
+    background-color: #B42E24;
+    border-color: #8F1F18;
+    color: #FFF5F3;
 }

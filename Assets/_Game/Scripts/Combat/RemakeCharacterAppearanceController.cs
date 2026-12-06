@@ -45,7 +45,16 @@ namespace KhiVanChiTu.Remake
         private static readonly int PropColor = Shader.PropertyToID("_Color");
         private static readonly int PropEmissionColor = Shader.PropertyToID("_EmissionColor");
 
-        private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+        private readonly struct MaskKey : IEquatable<MaskKey>
+        {
+            public readonly bool IsMale;
+            public readonly string Name;
+            public MaskKey(bool isMale, string name) { IsMale = isMale; Name = name ?? string.Empty; }
+            public bool Equals(MaskKey other) => IsMale == other.IsMale && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            public override bool Equals(object obj) => obj is MaskKey other && Equals(other);
+            public override int GetHashCode() => (IsMale ? 1 : 0) * 397 ^ Name.GetHashCode();
+        }
+        private static readonly Dictionary<MaskKey, Texture2D> TextureCache = new Dictionary<MaskKey, Texture2D>(16);
         private static Mesh _cachedSphereMesh;
         private static Mesh _cachedCylinderMesh;
         private static Mesh _cachedRibbonArcMesh;
@@ -89,6 +98,14 @@ namespace KhiVanChiTu.Remake
         private int _builtAuraTier = -1;
         private OutfitVisualPalette _lastPalette;
         private bool _initialized;
+        private bool _hasAppliedSignature;
+        private RemakeRarity _sigRobeRarity;
+        private RemakeEquipSet _sigRobeSet;
+        private RemakeRarity _sigHighestRarity;
+        private bool _sigHasRobe;
+        private int _sigCrownTier;
+        private bool _sigReduceFlash;
+        private bool _sigExperimental;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -122,21 +139,42 @@ namespace KhiVanChiTu.Remake
             _mpb = new MaterialPropertyBlock();
             _smrs = GetComponentsInChildren<SkinnedMeshRenderer>(true);
 
-            _headBone = FindBone("Head");
-            _spine2Bone = FindBone("Spine2") ?? FindBone("Spine1") ?? FindBone("Spine");
-            _hipsBone = FindBone("Hips");
-            _lArm = FindBone("LeftArm");
-            _lFore = FindBone("LeftForeArm");
-            _lHand = FindBone("LeftHand");
-            _lKnee = FindBone("LeftLeg");
-            _rArm = FindBone("RightArm");
-            _rFore = FindBone("RightForeArm");
-            _rHand = FindBone("RightHand");
-            _rKnee = FindBone("RightLeg");
+            // Single hierarchy walk resolves all 11 rig bones instead of 11x GetComponentsInChildren scans
+            Transform spine2 = null, spine1 = null, spine0 = null;
+            var all = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Transform t = all[i];
+                string n = t.name;
+                if (_headBone == null && MatchesBoneName(n, "Head")) _headBone = t;
+                else if (spine2 == null && MatchesBoneName(n, "Spine2")) spine2 = t;
+                else if (spine1 == null && MatchesBoneName(n, "Spine1")) spine1 = t;
+                else if (spine0 == null && MatchesBoneName(n, "Spine")) spine0 = t;
+                else if (_hipsBone == null && MatchesBoneName(n, "Hips")) _hipsBone = t;
+                else if (_lArm == null && MatchesBoneName(n, "LeftArm")) _lArm = t;
+                else if (_lFore == null && MatchesBoneName(n, "LeftForeArm")) _lFore = t;
+                else if (_lHand == null && MatchesBoneName(n, "LeftHand")) _lHand = t;
+                else if (_lKnee == null && MatchesBoneName(n, "LeftLeg")) _lKnee = t;
+                else if (_rArm == null && MatchesBoneName(n, "RightArm")) _rArm = t;
+                else if (_rFore == null && MatchesBoneName(n, "RightForeArm")) _rFore = t;
+                else if (_rHand == null && MatchesBoneName(n, "RightHand")) _rHand = t;
+                else if (_rKnee == null && MatchesBoneName(n, "RightLeg")) _rKnee = t;
+            }
+            _spine2Bone = spine2 ?? spine1 ?? spine0;
+        }
+
+        private static bool MatchesBoneName(string nodeName, string key)
+        {
+            if (nodeName.Equals(key, StringComparison.OrdinalIgnoreCase)) return true;
+            return nodeName.Length > key.Length + 1
+                && nodeName[nodeName.Length - key.Length - 1] == ':'
+                && nodeName.EndsWith(key, StringComparison.OrdinalIgnoreCase);
         }
 
         private void Update()
         {
+            if (_celestialRibbon == null && _auraOuterRing == null && _auraInnerRing == null && _auraMotes.Count == 0)
+                return;
             float t = Time.unscaledTime;
             if (_celestialRibbon != null && _celestialRibbon.gameObject.activeInHierarchy)
             {
@@ -166,6 +204,8 @@ namespace KhiVanChiTu.Remake
 
         public void ApplyFromEngine(RemakeCharacterGender gender, GameplayEngine engine)
         {
+            // Avoid rebuilding sockets mid-respawn dissolve while player root scale shrinks toward 0
+            if (engine != null && engine.IsRespawning && _initialized) return;
             var save = SaveService.Current;
             int hairStyle = save != null ? save.hairStyleId : 0;
             int hairColor = save != null ? save.hairColorId : 0;
@@ -212,10 +252,41 @@ namespace KhiVanChiTu.Remake
             int crownVisualTier)
         {
             EnsureInitialized();
+            int clampedHairStyle = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
+            int clampedHairColor = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
+            int clampedFaceStyle = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
+            bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+            bool experimental = EnableExperimentalHairAndFace;
+
+            // Dirty-check full visual signature so GameplayEngine.OnStatsChanged on every monster kill does 0 MPB uploads!
+            if (_hasAppliedSignature
+                && _gender == gender
+                && _hairStyleId == clampedHairStyle
+                && _hairColorId == clampedHairColor
+                && _faceStyleId == clampedFaceStyle
+                && _sigRobeRarity == robeRarity
+                && _sigRobeSet == robeSet
+                && _sigHighestRarity == highestEquippedRarity
+                && _sigHasRobe == hasEquippedRobe
+                && _sigCrownTier == crownVisualTier
+                && _sigReduceFlash == reduceFlash
+                && _sigExperimental == experimental)
+            {
+                return;
+            }
+
+            _hasAppliedSignature = true;
             _gender = gender;
-            _hairStyleId = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
-            _hairColorId = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
-            _faceStyleId = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
+            _hairStyleId = clampedHairStyle;
+            _hairColorId = clampedHairColor;
+            _faceStyleId = clampedFaceStyle;
+            _sigRobeRarity = robeRarity;
+            _sigRobeSet = robeSet;
+            _sigHighestRarity = highestEquippedRarity;
+            _sigHasRobe = hasEquippedRobe;
+            _sigCrownTier = crownVisualTier;
+            _sigReduceFlash = reduceFlash;
+            _sigExperimental = experimental;
 
             _lastPalette = CharacterAppearanceCatalog.ResolveOutfitPalette(
                 gender, robeRarity, robeSet, highestEquippedRarity, hasEquippedRobe);
@@ -298,8 +369,8 @@ namespace KhiVanChiTu.Remake
 
         private void ApplyShaderAndTintProperties()
         {
-            string genderFolder = _gender == RemakeCharacterGender.Male ? "Male" : "Female";
-            Texture2D maskTex = LoadMaskTexture(genderFolder, "region_mask");
+            bool isMale = _gender == RemakeCharacterGender.Male;
+            Texture2D maskTex = LoadMaskTexture(isMale, "region_mask");
 
             Texture2D faceTex = null;
             float faceBlend = 0f;
@@ -309,13 +380,13 @@ namespace KhiVanChiTu.Remake
             {
                 if (_isSeriousMeditating)
                 {
-                    faceTex = LoadMaskTexture(genderFolder, "face_meditate");
+                    faceTex = LoadMaskTexture(isMale, "face_meditate");
                     faceBlend = faceTex != null ? 1.0f : 0f;
                 }
                 else if (_faceStyleId > 0)
                 {
                     var fm = CharacterAppearanceCatalog.GetFaceStyle(_faceStyleId);
-                    faceTex = LoadMaskTexture(genderFolder, fm.textureSuffix);
+                    faceTex = LoadMaskTexture(isMale, fm.textureSuffix);
                     faceBlend = faceTex != null ? 1.0f : 0f;
                 }
             }
@@ -529,8 +600,7 @@ namespace KhiVanChiTu.Remake
         {
             var go = new GameObject(goName);
             go.transform.SetParent(bone, false);
-            // Compensate Blender FBX 100x bone scale cleanly so offsets & meshes are always in true Unity meters
-            float parentScale = Mathf.Max(0.0001f, bone.lossyScale.x);
+            float parentScale = CharacterRigSocketUtility.ComputeBoneScaleRelativeToRoot(bone, transform);
             float inv = 1f / parentScale;
             go.transform.localScale = Vector3.one * inv;
             go.transform.localPosition = meterOffset * inv;
@@ -557,10 +627,10 @@ namespace KhiVanChiTu.Remake
         private void TintRendererList(List<Renderer> list, Color baseCol, Color emission)
         {
             if (list == null || list.Count == 0) return;
-            for (int i = 0; i < list.Count; i++)
+            for (int i = list.Count - 1; i >= 0; i--)
             {
                 var r = list[i];
-                if (r == null) continue;
+                if (r == null) { list.RemoveAt(i); continue; }
                 r.GetPropertyBlock(_mpb);
                 _mpb.SetColor(PropBaseColor, baseCol);
                 _mpb.SetColor(PropColor, baseCol);
@@ -569,11 +639,12 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private static Texture2D LoadMaskTexture(string genderFolder, string name)
+        private static Texture2D LoadMaskTexture(bool isMale, string name)
         {
-            string key = $"CodexDrop/CharacterMasks/{genderFolder}/{name}";
+            var key = new MaskKey(isMale, name);
             if (TextureCache.TryGetValue(key, out Texture2D cached)) return cached;
-            Texture2D tex = Resources.Load<Texture2D>(key);
+            string path = (isMale ? "CodexDrop/CharacterMasks/Male/" : "CodexDrop/CharacterMasks/Female/") + name;
+            Texture2D tex = Resources.Load<Texture2D>(path);
             TextureCache[key] = tex;
             return tex;
         }

@@ -100,13 +100,18 @@ namespace KhiVanChiTu.Remake
             OnLifecycleSignal?.Invoke("idb-hydrated");
         }
 
+        private static bool? _cachedIsTouch;
+        private static float _lastDesktopFocusSaveTime = -10f;
+
         public static bool IsTouchPlatform()
         {
+            if (_cachedIsTouch.HasValue) return _cachedIsTouch.Value;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            try { return WebGLBridge_IsTouchBrowser() == 1; } catch { return Application.isMobilePlatform; }
+            try { _cachedIsTouch = WebGLBridge_IsTouchBrowser() == 1; } catch { _cachedIsTouch = Application.isMobilePlatform; }
 #else
-            return Application.isMobilePlatform;
+            _cachedIsTouch = Application.isMobilePlatform;
 #endif
+            return _cachedIsTouch.Value;
         }
 
         /// <summary>inputKind: 0=text, 1=password, 2=email, 3=numeric OTP</summary>
@@ -128,6 +133,28 @@ namespace KhiVanChiTu.Remake
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             try { WebGLBridge_SendKeepalivePost(url ?? "", bearerToken ?? "", bodyJson ?? ""); } catch { }
+#else
+            if (string.IsNullOrEmpty(url)) return;
+            UnityEngine.Networking.UnityWebRequest req = null;
+            try
+            {
+                req = new UnityEngine.Networking.UnityWebRequest(url, "POST");
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(bodyJson ?? "{}");
+                req.uploadHandler = new UnityEngine.Networking.UploadHandlerRaw(bytes);
+                req.downloadHandler = new UnityEngine.Networking.DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                if (!string.IsNullOrEmpty(bearerToken))
+                    req.SetRequestHeader("Authorization", "Bearer " + bearerToken);
+                req.timeout = 4;
+                var op = req.SendWebRequest();
+                var captured = req;
+                req = null;
+                op.completed += _ => captured.Dispose();
+            }
+            catch
+            {
+                req?.Dispose();
+            }
 #endif
         }
 
@@ -294,21 +321,26 @@ namespace KhiVanChiTu.Remake
             OnLifecycleSignal?.Invoke(reason);
         }
 
-        private static void SaveActiveCheckpoint()
+        private static void SaveActiveCheckpoint(bool useKeepalive = true)
         {
+            if (!IsIndexedDbHydrated) return;
+            if (!SaveService.Current.hasCreatedCharacter && !SaveService.HasPendingDeferredSave) return;
             BackgroundCatchupService.MarkActiveTimestamp();
             SaveService.Save();
-            RemakeOnlineService.Instance?.FlushKeepaliveCloudSave();
+            if (useKeepalive)
+                RemakeOnlineService.Instance?.FlushKeepaliveCloudSave();
+            else
+                RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
         }
 
 #if !UNITY_WEBGL || UNITY_EDITOR
-        private void OnApplicationQuit() => SaveActiveCheckpoint();
+        private void OnApplicationQuit() => SaveActiveCheckpoint(useKeepalive: true);
 
         private void OnApplicationPause(bool pauseStatus)
         {
             if (pauseStatus)
             {
-                SaveActiveCheckpoint();
+                SaveActiveCheckpoint(useKeepalive: false);
             }
             else
             {
@@ -320,7 +352,11 @@ namespace KhiVanChiTu.Remake
         {
             if (!hasFocus)
             {
-                SaveActiveCheckpoint();
+                if (Time.unscaledTime - _lastDesktopFocusSaveTime >= 1.5f)
+                {
+                    _lastDesktopFocusSaveTime = Time.unscaledTime;
+                    SaveActiveCheckpoint(useKeepalive: false);
+                }
             }
             else
             {

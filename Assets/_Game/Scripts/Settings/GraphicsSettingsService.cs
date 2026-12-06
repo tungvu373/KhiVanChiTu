@@ -27,6 +27,7 @@ namespace KhiVanChiTu.Remake
         private int _origCascadeCount = 2;
         private float _origShadowDist = 40f;
         private int _origMsaa = 1;
+        private bool _origSupportsHdr = true;
         private bool _hasCapturedUrp;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -145,7 +146,7 @@ namespace KhiVanChiTu.Remake
 
         public void SetShadowMode(RemakeShadowMode mode)
         {
-            bool nextOverride = IsSoftwareWebGlRenderer() ? (mode != RemakeShadowMode.Off) : _userOverrodeSoftwareUltraLow;
+            bool nextOverride = IsSoftwareWebGlRenderer() ? (_userOverrodeSoftwareUltraLow || mode != RemakeShadowMode.Off) : _userOverrodeSoftwareUltraLow;
             if (Settings.shadowMode == mode && _userOverrodeSoftwareUltraLow == nextOverride) return;
             _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.shadowMode = mode;
@@ -155,7 +156,7 @@ namespace KhiVanChiTu.Remake
 
         public void SetVfxDensity(RemakeVfxDensity density)
         {
-            bool nextOverride = IsSoftwareWebGlRenderer() ? (density != RemakeVfxDensity.Minimal) : _userOverrodeSoftwareUltraLow;
+            bool nextOverride = IsSoftwareWebGlRenderer() ? (_userOverrodeSoftwareUltraLow || density != RemakeVfxDensity.Minimal) : _userOverrodeSoftwareUltraLow;
             if (Settings.vfxDensity == density && _userOverrodeSoftwareUltraLow == nextOverride) return;
             _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.vfxDensity = density;
@@ -206,7 +207,7 @@ namespace KhiVanChiTu.Remake
             if (Settings.reduceFlash == enabled) return;
             Settings.reduceFlash = enabled;
             SaveService.RequestDeferredSave();
-            OnGraphicsChanged?.Invoke();
+            ApplyFromSave();
         }
 
         public void SetHapticsEnabled(bool enabled)
@@ -315,19 +316,21 @@ namespace KhiVanChiTu.Remake
             IsSoftwareGpuUltraLow = IsSoftwareWebGlRenderer() && !_userOverrodeSoftwareUltraLow;
             QualitySettings.vSyncCount = 0;
 
+            bool effectiveAfkDim = g.afkDimMode && (SceneFlowController.Instance == null || SceneFlowController.Instance.IsInGame);
+
 #if UNITY_WEBGL && !UNITY_EDITOR
             // CRITICAL PC WebGL FPS FIX:
             // Setting Application.targetFrameRate = 60 on WebGL disables requestAnimationFrame() and falls back
             // to JS setTimeout(16ms), which Windows Chrome/Edge timer quantization throttles down to 25-35 FPS
             // across ALL graphics presets! Using -1 restores native requestAnimationFrame() synced smoothly to the display.
-            if (g.afkDimMode)
+            if (effectiveAfkDim)
                 Application.targetFrameRate = 15;
             else if (g.targetFps <= 35)
                 Application.targetFrameRate = 30;
             else
                 Application.targetFrameRate = -1;
 #else
-            Application.targetFrameRate = g.afkDimMode ? 15 : (g.targetFps <= 35 ? 30 : 60);
+            Application.targetFrameRate = effectiveAfkDim ? 15 : (g.targetFps <= 35 ? 30 : 60);
 #endif
 
             RemakeShadowMode effectiveShadow = IsSoftwareGpuUltraLow ? RemakeShadowMode.Off : g.shadowMode;
@@ -367,16 +370,19 @@ namespace KhiVanChiTu.Remake
 #if UNITY_WEBGL && !UNITY_EDITOR
             bool enablePostFx = !IsSoftwareGpuUltraLow &&
                                 (g.preset == RemakeGraphicsPreset.High || (!PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.Medium))
-                                && !g.afkDimMode && !g.reduceFlash;
+                                && !effectiveAfkDim && !g.reduceFlash;
 #else
             bool enablePostFx = !IsSoftwareGpuUltraLow &&
                                 (g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium)
-                                && !g.afkDimMode && !g.reduceFlash;
+                                && !effectiveAfkDim && !g.reduceFlash;
 #endif
             var cams = FindObjectsByType<UniversalAdditionalCameraData>(FindObjectsInactive.Exclude);
             for (int i = 0; i < cams.Length; i++)
             {
-                if (cams[i] != null) cams[i].renderPostProcessing = enablePostFx;
+                if (cams[i] == null) continue;
+                var camComp = cams[i].GetComponent<Camera>();
+                if (camComp != null && camComp.targetTexture != null) continue;
+                cams[i].renderPostProcessing = enablePostFx;
             }
 
             Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude);
@@ -403,6 +409,7 @@ namespace KhiVanChiTu.Remake
             _origCascadeCount = urp.shadowCascadeCount;
             _origShadowDist = urp.shadowDistance;
             _origMsaa = urp.msaaSampleCount;
+            _origSupportsHdr = urp.supportsHDR;
             _hasCapturedUrp = true;
         }
 
@@ -415,6 +422,7 @@ namespace KhiVanChiTu.Remake
             _capturedUrp.shadowCascadeCount = _origCascadeCount;
             _capturedUrp.shadowDistance = _origShadowDist;
             _capturedUrp.msaaSampleCount = _origMsaa;
+            _capturedUrp.supportsHDR = _origSupportsHdr;
 #endif
         }
     }

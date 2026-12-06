@@ -31,11 +31,18 @@ namespace KhiVanChiTu.Remake
         private sealed class WhiteFlashSlot
         {
             public Renderer[] renderers;
+            public bool[] hadPropertyBlock;
             public Color[] originalBaseColors;
             public bool[] hadBaseColor;
+            public Color[] originalEmissionColors;
+            public bool[] hadEmissionColor;
+            public int count;
             public float remaining;
             public bool active;
         }
+
+        private readonly List<Renderer> _scratchRenderers = new List<Renderer>(16);
+        private readonly Dictionary<Transform, Renderer[]> _flashRendererCache = new Dictionary<Transform, Renderer[]>(16);
 
         private sealed class AfterimageSlot
         {
@@ -284,6 +291,33 @@ namespace KhiVanChiTu.Remake
             mat.renderQueue = (int)RenderQueue.Transparent + (additive ? 12 : 4);
         }
 
+        private Renderer[] ResolveFlashRenderers(Transform targetRoot)
+        {
+            if (_flashRendererCache.TryGetValue(targetRoot, out var cached) && cached != null)
+            {
+                bool valid = true;
+                for (int i = 0; i < cached.Length; i++)
+                {
+                    if (cached[i] == null) { valid = false; break; }
+                }
+                if (valid) return cached;
+            }
+
+            _scratchRenderers.Clear();
+            targetRoot.GetComponentsInChildren<Renderer>(false, _scratchRenderers);
+            // Exclude TrailRenderer, ParticleSystemRenderer, and Aura/Ribbon cosmetic children so hit-flash never kills their glow!
+            for (int i = _scratchRenderers.Count - 1; i >= 0; i--)
+            {
+                var r = _scratchRenderers[i];
+                if (r == null || r is TrailRenderer || r is ParticleSystemRenderer || r is LineRenderer || IsAuraOrRibbonRenderer(r.transform, targetRoot))
+                    _scratchRenderers.RemoveAt(i);
+            }
+            var arr = _scratchRenderers.ToArray();
+            if (_flashRendererCache.Count > 32) _flashRendererCache.Clear();
+            _flashRendererCache[targetRoot] = arr;
+            return arr;
+        }
+
         // =========================================================
         // 1. PURE-WHITE 2-3 FRAME HIT-FLASH (PvP Fighters & Bosses)
         // =========================================================
@@ -293,14 +327,15 @@ namespace KhiVanChiTu.Remake
             if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash)
                 duration = Mathf.Min(duration, 0.032f);
 
-            var rends = targetRoot.GetComponentsInChildren<Renderer>(false);
-            if (rends == null || rends.Length == 0) return;
+            Renderer[] targetRenderers = ResolveFlashRenderers(targetRoot);
+            int rendCount = targetRenderers.Length;
+            if (rendCount == 0) return;
 
             // Reuse existing slot for same root if already flashing!
             WhiteFlashSlot slot = null;
             for (int i = 0; i < _flashSlots.Length; i++)
             {
-                if (_flashSlots[i].active && _flashSlots[i].renderers != null && _flashSlots[i].renderers.Length > 0 && _flashSlots[i].renderers[0] == rends[0])
+                if (_flashSlots[i].active && _flashSlots[i].count > 0 && _flashSlots[i].renderers != null && _flashSlots[i].renderers[0] == targetRenderers[0])
                 {
                     slot = _flashSlots[i];
                     break;
@@ -321,23 +356,48 @@ namespace KhiVanChiTu.Remake
 
             if (!slot.active)
             {
-                slot.renderers = rends;
-                slot.originalBaseColors = new Color[rends.Length];
-                slot.hadBaseColor = new bool[rends.Length];
-                for (int i = 0; i < rends.Length; i++)
+                if (slot.renderers == null || slot.renderers.Length < rendCount)
                 {
-                    var r = rends[i];
-                    if (r == null || r is TrailRenderer || r is ParticleSystemRenderer) continue;
-                    r.GetPropertyBlock(_mpb);
-                    if (_mpb.HasColor(PropBaseColor))
+                    int cap = Mathf.Max(8, rendCount);
+                    slot.renderers = new Renderer[cap];
+                    slot.hadPropertyBlock = new bool[cap];
+                    slot.originalBaseColors = new Color[cap];
+                    slot.hadBaseColor = new bool[cap];
+                    slot.originalEmissionColors = new Color[cap];
+                    slot.hadEmissionColor = new bool[cap];
+                }
+                slot.count = rendCount;
+                for (int i = 0; i < rendCount; i++)
+                {
+                    var r = targetRenderers[i];
+                    slot.renderers[i] = r;
+                    bool hadBlock = r.HasPropertyBlock();
+                    slot.hadPropertyBlock[i] = hadBlock;
+                    slot.hadBaseColor[i] = false;
+                    slot.hadEmissionColor[i] = false;
+                    if (hadBlock)
                     {
-                        slot.originalBaseColors[i] = _mpb.GetColor(PropBaseColor);
-                        slot.hadBaseColor[i] = true;
+                        r.GetPropertyBlock(_mpb);
+                        if (_mpb.HasColor(PropBaseColor))
+                        {
+                            slot.originalBaseColors[i] = _mpb.GetColor(PropBaseColor);
+                            slot.hadBaseColor[i] = true;
+                        }
+                        if (_mpb.HasColor(PropEmissionColor))
+                        {
+                            slot.originalEmissionColors[i] = _mpb.GetColor(PropEmissionColor);
+                            slot.hadEmissionColor[i] = true;
+                        }
                     }
-                    else if (r.sharedMaterial != null && r.sharedMaterial.HasProperty(PropBaseColor))
+                    if (!slot.hadBaseColor[i] && r.sharedMaterial != null && r.sharedMaterial.HasProperty(PropBaseColor))
                     {
                         slot.originalBaseColors[i] = r.sharedMaterial.GetColor(PropBaseColor);
                         slot.hadBaseColor[i] = true;
+                    }
+                    if (!slot.hadEmissionColor[i] && r.sharedMaterial != null && r.sharedMaterial.HasProperty(PropEmissionColor))
+                    {
+                        slot.originalEmissionColors[i] = r.sharedMaterial.GetColor(PropEmissionColor);
+                        slot.hadEmissionColor[i] = true;
                     }
                 }
             }
@@ -347,10 +407,10 @@ namespace KhiVanChiTu.Remake
 
             Color whiteHdr = new Color(2.65f, 2.65f, 2.65f, 1f);
             Color emissiveHdr = new Color(1.85f, 1.85f, 1.85f, 1f);
-            for (int i = 0; i < slot.renderers.Length; i++)
+            for (int i = 0; i < slot.count; i++)
             {
                 var r = slot.renderers[i];
-                if (r == null || r is TrailRenderer || r is ParticleSystemRenderer) continue;
+                if (r == null) continue;
                 r.GetPropertyBlock(_mpb);
                 _mpb.SetColor(PropBaseColor, whiteHdr);
                 _mpb.SetColor(PropColor, whiteHdr);
@@ -359,33 +419,61 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private static bool IsAuraOrRibbonRenderer(Transform tr, Transform stopRoot)
+        {
+            Transform cur = tr;
+            while (cur != null && cur != stopRoot)
+            {
+                string n = cur.name;
+                if (n.IndexOf("Aura", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Ribbon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Mote", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Formation", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
         private void RestoreWhiteFlashSlot(WhiteFlashSlot slot)
         {
             if (slot == null || !slot.active) return;
             if (slot.renderers != null)
             {
-                for (int i = 0; i < slot.renderers.Length; i++)
+                for (int i = 0; i < slot.count && i < slot.renderers.Length; i++)
                 {
                     var r = slot.renderers[i];
-                    if (r == null || r is TrailRenderer || r is ParticleSystemRenderer) continue;
-                    r.GetPropertyBlock(_mpb);
-                    if (slot.hadBaseColor != null && i < slot.hadBaseColor.Length && slot.hadBaseColor[i])
+                    if (r == null) continue;
+                    // Renderers that had no MPB before flashing get SetPropertyBlock(null) so they rejoin URP SRP Batcher!
+                    if (slot.hadPropertyBlock != null && i < slot.hadPropertyBlock.Length && !slot.hadPropertyBlock[i])
                     {
-                        _mpb.SetColor(PropBaseColor, slot.originalBaseColors[i]);
-                        _mpb.SetColor(PropColor, slot.originalBaseColors[i]);
+                        r.SetPropertyBlock(null);
                     }
                     else
                     {
-                        _mpb.SetColor(PropBaseColor, Color.white);
-                        _mpb.SetColor(PropColor, Color.white);
+                        r.GetPropertyBlock(_mpb);
+                        if (slot.hadBaseColor != null && i < slot.hadBaseColor.Length && slot.hadBaseColor[i])
+                        {
+                            _mpb.SetColor(PropBaseColor, slot.originalBaseColors[i]);
+                            _mpb.SetColor(PropColor, slot.originalBaseColors[i]);
+                        }
+                        else
+                        {
+                            _mpb.SetColor(PropBaseColor, Color.white);
+                            _mpb.SetColor(PropColor, Color.white);
+                        }
+                        Color origEm = (slot.hadEmissionColor != null && i < slot.hadEmissionColor.Length && slot.hadEmissionColor[i])
+                            ? slot.originalEmissionColors[i]
+                            : Color.black;
+                        _mpb.SetColor(PropEmissionColor, origEm);
+                        r.SetPropertyBlock(_mpb);
                     }
-                    _mpb.SetColor(PropEmissionColor, Color.black);
-                    r.SetPropertyBlock(_mpb);
+                    slot.renderers[i] = null;
                 }
             }
             slot.active = false;
             slot.remaining = 0f;
-            slot.renderers = null;
+            slot.count = 0;
         }
 
         private void RestoreAllWhiteFlashes()
@@ -409,7 +497,7 @@ namespace KhiVanChiTu.Remake
             aSlot.root.SetPositionAndRotation(new Vector3(originPos.x, originPos.y, originPos.z), facingRot);
             aSlot.root.localScale = new Vector3(0.95f, 1.05f, 0.95f);
             aSlot.root.gameObject.SetActive(true);
-            UpdateAfterimageVisual(aSlot, 0f);
+            UpdateAfterimageVisual(aSlot, 0f, 0f);
 
             // Spawn 2-frame flickering electric tether bridging origin -> destination!
             if ((destPos - originPos).sqrMagnitude > 0.25f)
@@ -464,6 +552,7 @@ namespace KhiVanChiTu.Remake
         public void ClearAllForTransition()
         {
             RestoreAllWhiteFlashes();
+            _flashRendererCache.Clear();
             for (int i = 0; i < _afterimagePool.Length; i++)
             {
                 if (_afterimagePool[i] == null) continue;
@@ -522,7 +611,7 @@ namespace KhiVanChiTu.Remake
                 }
                 else
                 {
-                    UpdateAfterimageVisual(a, u);
+                    UpdateAfterimageVisual(a, u, dt);
                 }
             }
 
@@ -582,12 +671,13 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private void UpdateAfterimageVisual(AfterimageSlot slot, float u)
+        private void UpdateAfterimageVisual(AfterimageSlot slot, float u, float dt)
         {
             float alpha = (1f - u) * (1f - u) * 0.78f;
             // Stretch slightly vertically & float upward as spirit fades
             slot.root.localScale = new Vector3(Mathf.Lerp(0.96f, 0.72f, u), Mathf.Lerp(1.05f, 1.38f, u), Mathf.Lerp(0.96f, 0.72f, u));
-            slot.root.position += Vector3.up * (Time.deltaTime * 0.65f);
+            if (dt > 0f)
+                slot.root.position += Vector3.up * (dt * 0.65f);
 
             Color bodyCol = new Color(slot.tint.r, slot.tint.g, slot.tint.b, alpha);
             slot.bodyMr.GetPropertyBlock(_mpb);

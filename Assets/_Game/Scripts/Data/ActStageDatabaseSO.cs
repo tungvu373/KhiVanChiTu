@@ -91,15 +91,34 @@ namespace KhiVanChiTu.Remake
             _ => "Vực 1: Đồng Cỏ Thanh Vân"
         };
 
-        public static string GetHerbName(int tier) => tier switch
+        public static string GetHerbName(int tier)
         {
-            1 => "Linh Chi Thảo",
-            2 => "Ngưng Khí Thảo",
-            3 => "Băng Tuyết Liên",
-            4 => "Long Huyết Thảo",
-            5 => "Phượng Hoàng Chi",
-            _ => "Tiên Lộ Thanh Liên"
-        };
+            var herb = RemakeGameDatabaseSO.Active?.alchemy?.GetHerb(tier);
+            if (herb != null && !string.IsNullOrEmpty(herb.displayName))
+                return herb.displayName;
+            return tier switch
+            {
+                1 => "Linh Chi Thảo",
+                2 => "Ngưng Khí Thảo",
+                3 => "Băng Tuyết Liên",
+                4 => "Long Huyết Thảo",
+                5 => "Phượng Hoàng Chi",
+                _ => "Tiên Lộ Thanh Liên"
+            };
+        }
+
+        public static void GetHerbIcons(int tier, out string codexKey, out string reusedKey)
+        {
+            var herb = RemakeGameDatabaseSO.Active?.alchemy?.GetHerb(tier);
+            if (herb != null)
+            {
+                codexKey = herb.codexIconKey ?? "";
+                reusedKey = herb.reusedIconKey ?? "RouteAlchemy";
+                return;
+            }
+            codexKey = tier == 4 ? "Pills/herb_04_long_huyet" : tier == 5 ? "Pills/herb_05_phuong_hoang_chi" : tier >= 6 ? "Pills/herb_06_tien_lo_lien" : "";
+            reusedKey = tier == 1 ? "HerbCondensing" : tier == 2 ? "HerbLingzhi" : tier == 3 ? "HerbSnowLotus" : "RouteAlchemy";
+        }
 
         public static StageSpec BuildFallbackSpec(RemakeDifficulty difficulty, int actIndex, int stageNumber)
         {

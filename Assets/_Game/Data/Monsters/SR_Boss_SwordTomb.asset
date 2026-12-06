@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7cddbc7b583bb7e42a61af99bc1d4743, type: 3}
+  m_Name: SR_Boss_SwordTomb
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.MonsterDefinitionSO
+  monsterId: sr_boss_sword_tomb
+  displayName: "Ki\u1EBFm H\u1ED3n Th\u1EE7 L\u0129nh"
+  description: "Th\u1EE7 L\u0129nh Ki\u1EBFm M\u1ED9 C\u1ED5 \u2014 gi\u1EEF ki\u1EBFm h\u1ED3n th\u01B0\u1EE3ng c\u1ED5, th\u01B0\u1EDFng Ph\xF4i Ki\u1EBFm & Linh Th\u1EA1ch."
+  archetype: 3
+  codexPortraitKey: Monsters/act3_boss_archon
+  prefab: {fileID: 6051944930287544968, guid: e5d2dd0a79e759c478f1b78fa012155e, type: 3}
+  hpMultiplier: 1
+  damageMultiplier: 1
+  moveSpeed: 2.1
+  attackRange: 3.15
+  hoverHeight: 0
+  attackInterval: 1.35
+  armorMitigation: 0
+  tuViMultiplier: 1
+  linhThachMultiplier: 1
+  hpBarHeight: 3.6
+  visualScale: 1.65
+  isBoss: 1
+  audioFamily: 5
+  isSecretRealmBoss: 1
+  secretRealmKind: 0
+  secretRealmHpScale: 2.35
+  secretRealmDamageScale: 1.45
+  eliteHpMultiplier: 2.4
+  eliteDamageMultiplier: 1.45

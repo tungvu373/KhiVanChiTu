@@ -49,10 +49,14 @@ namespace KhiVanChiTu.Remake
         private bool _draggingPreview;
         private float _lastDragX;
         private float _previewYawDeg = 180f;
+        private bool _isBound;
+        private RemakeRevealOverlay _createRevealOverlay;
+        private bool _enteredWorldAfterCreate;
 
         private void OnEnable()
         {
             BindUi();
+            BootOverlayController.RegisterUiDocument(uiDocument);
             _selectedSlot = SaveService.FindFirstOccupiedSlotOrDefault();
             RefreshAll();
             ApplyActiveUiTheme();
@@ -64,6 +68,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDisable()
         {
+            BootOverlayController.UnregisterUiDocument(uiDocument);
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated -= UpdateFpsLabel;
             if (GraphicsSettingsService.Instance != null)
@@ -73,10 +78,12 @@ namespace KhiVanChiTu.Remake
         private void ApplyActiveUiTheme()
         {
             uiDocument?.rootVisualElement?.EnableInClassList("theme-light", GraphicsSettingsService.CurrentLightUiTheme);
+            RefreshAll();
         }
 
         private void Update()
         {
+            _createRevealOverlay?.Tick();
             if (_showcaseRing != null)
             {
                 float bobPx = Mathf.Sin(Time.unscaledTime * 1.85f) * 4.5f;
@@ -88,12 +95,14 @@ namespace KhiVanChiTu.Remake
 
         private void BindUi()
         {
+            if (_isBound) return;
             if (uiDocument == null) uiDocument = GetComponent<UIDocument>();
             if (uiDocument != null && uiDocument.panelSettings == null)
                 uiDocument.panelSettings = Resources.Load<PanelSettings>("RemakePanelSettings");
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             if (uiDocument.rootVisualElement.childCount == 0 && uiDocument.visualTreeAsset != null)
                 uiDocument.visualTreeAsset.CloneTree(uiDocument.rootVisualElement);
+            _isBound = true;
 
             var root = uiDocument.rootVisualElement;
             root.RegisterCallback<GeometryChangedEvent>(_ => ApplyResponsiveLayout());
@@ -267,33 +276,37 @@ namespace KhiVanChiTu.Remake
 
         private void UpdateDaoNameValidationUi(string serverErrorOverride = null)
         {
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            Color okCol = isLight ? new Color(0.08f, 0.48f, 0.32f) : new Color(0.46f, 0.90f, 0.66f);
+            Color errCol = isLight ? new Color(0.74f, 0.16f, 0.12f) : new Color(0.98f, 0.45f, 0.38f);
+
             string raw = _inputDaoName != null ? _inputDaoName.value : "";
             int len = RemakeTextSanitizer.CollapseWhitespace(raw).Length;
             if (_nameCounterLabel != null)
             {
                 _nameCounterLabel.text = $"{len}/{RemakeTextSanitizer.MaxDaoNameLength}";
                 _nameCounterLabel.style.color = (len >= RemakeTextSanitizer.MinDaoNameLength && len <= RemakeTextSanitizer.MaxDaoNameLength)
-                    ? new Color(0.11f, 0.46f, 0.34f)
-                    : new Color(0.74f, 0.16f, 0.12f);
+                    ? okCol
+                    : errCol;
             }
 
             if (_nameValidationHint == null) return;
             if (!string.IsNullOrEmpty(serverErrorOverride))
             {
                 _nameValidationHint.text = serverErrorOverride;
-                _nameValidationHint.style.color = new Color(0.74f, 0.16f, 0.12f);
+                _nameValidationHint.style.color = errCol;
                 return;
             }
 
             if (RemakeTextSanitizer.ValidateDaoName(raw, out string cleanName, out string err))
             {
-                _nameValidationHint.text = $"Đạo hiệu \"{cleanName}\" hợp lệ · Không trùng lặp toàn máy chủ.";
-                _nameValidationHint.style.color = new Color(0.10f, 0.46f, 0.34f);
+                _nameValidationHint.text = $"\"{cleanName}\" hợp lệ · Sẵn sàng nhập đạo";
+                _nameValidationHint.style.color = okCol;
             }
             else
             {
                 _nameValidationHint.text = err;
-                _nameValidationHint.style.color = new Color(0.74f, 0.16f, 0.12f);
+                _nameValidationHint.style.color = errCol;
             }
         }
 
@@ -382,18 +395,26 @@ namespace KhiVanChiTu.Remake
         private void ShowCharacterCreatedReveal(string daoName, RemakeCharacterGender gender)
         {
             var root = uiDocument != null ? uiDocument.rootVisualElement : null;
+            _enteredWorldAfterCreate = false;
+            void EnterWorldOnce()
+            {
+                if (_enteredWorldAfterCreate) return;
+                _enteredWorldAfterCreate = true;
+                SceneFlowController.Instance?.EnterWorldAct1();
+            }
+
             if (root == null)
             {
-                SceneFlowController.Instance?.EnterWorldAct1();
+                EnterWorldOnce();
                 return;
             }
-            var overlay = new RemakeRevealOverlay(
+            _createRevealOverlay ??= new RemakeRevealOverlay(
                 root,
-                _ => SceneFlowController.Instance?.EnterWorldAct1(),
-                () => SceneFlowController.Instance?.EnterWorldAct1(),
+                _ => EnterWorldOnce(),
+                EnterWorldOnce,
                 null,
                 null);
-            overlay.EnqueueReveal(new RemakeRevealRecord
+            _createRevealOverlay.EnqueueReveal(new RemakeRevealRecord
             {
                 category = RemakeRevealCategory.CharacterCreated,
                 isSuccess = true,
@@ -404,8 +425,8 @@ namespace KhiVanChiTu.Remake
                 qualityBadge = CultivationTable.GetGenderLabel(gender),
                 codexIconKey = CultivationTable.GetPortraitCodexKey(gender),
                 reusedIconKey = "CharacterPortrait",
-                changeLinePrimary = "Luyện Khí Tầng 1 · Phi Kiếm Cấp 1 đã sẵn sàng",
-                changeLineSecondary = "Bước vào Đồng Cỏ Thanh Vân, hạ 5 yêu thú để rèn kiếm đầu tiên.",
+                changeLinePrimary = "Luyện Khí Tầng 1 · Phi Kiếm Cấp 1",
+                changeLineSecondary = "Hạ yêu thú tại Ải 1-1 để nhận Kiếm & Tu Vi.",
                 primaryActionLabel = "Nhập Đạo",
                 closeLabel = "",
                 destination = RemakeRevealDestination.HudCombat
@@ -416,6 +437,19 @@ namespace KhiVanChiTu.Remake
         {
             if (_slotsColumn == null) return;
             _slotsColumn.Clear();
+
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            Color cardSelBg = isLight ? new Color(0.99f, 0.95f, 0.85f, 0.98f) : new Color(0.22f, 0.12f, 0.10f, 0.96f);
+            Color cardIdleBg = isLight ? new Color(0.96f, 0.93f, 0.87f, 0.96f) : new Color(0.12f, 0.09f, 0.08f, 0.94f);
+            Color cardSelBorder = isLight ? new Color(0.78f, 0.52f, 0.12f) : new Color(0.90f, 0.72f, 0.34f);
+            Color cardIdleBorder = isLight ? new Color(0.78f, 0.65f, 0.46f) : new Color(0.44f, 0.35f, 0.27f);
+            Color nameCol = isLight ? new Color(0.17f, 0.12f, 0.09f) : new Color(0.99f, 0.92f, 0.79f);
+            Color realmCol = isLight ? new Color(0.08f, 0.47f, 0.32f) : new Color(0.41f, 0.88f, 0.63f);
+            Color tvPctCol = isLight ? new Color(0.55f, 0.34f, 0.06f) : new Color(0.92f, 0.82f, 0.62f);
+            Color emptySubCol = isLight ? new Color(0.42f, 0.33f, 0.26f) : new Color(0.76f, 0.70f, 0.62f);
+            Color plusBg = isLight ? new Color(0.92f, 0.87f, 0.76f) : new Color(0.18f, 0.12f, 0.10f);
+            Color plusCol = isLight ? new Color(0.65f, 0.42f, 0.10f) : new Color(0.95f, 0.80f, 0.44f);
+            Color trackBg = isLight ? new Color(0.84f, 0.79f, 0.70f) : new Color(0.07f, 0.04f, 0.04f);
 
             RemakeSaveData selectedPeek = null;
             for (int i = 0; i < SaveService.MaxCharacterSlots; i++)
@@ -442,11 +476,11 @@ namespace KhiVanChiTu.Remake
                         borderRightWidth = isSel ? 2.5f : 1.5f,
                         borderTopLeftRadius = 12, borderTopRightRadius = 12,
                         borderBottomLeftRadius = 12, borderBottomRightRadius = 12,
-                        borderTopColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
-                        borderBottomColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
-                        borderLeftColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
-                        borderRightColor = isSel ? new Color(0.90f, 0.72f, 0.34f) : new Color(0.44f, 0.35f, 0.27f),
-                        backgroundColor = isSel ? new Color(0.22f, 0.12f, 0.10f, 0.96f) : new Color(0.12f, 0.09f, 0.08f, 0.94f)
+                        borderTopColor = isSel ? cardSelBorder : cardIdleBorder,
+                        borderBottomColor = isSel ? cardSelBorder : cardIdleBorder,
+                        borderLeftColor = isSel ? cardSelBorder : cardIdleBorder,
+                        borderRightColor = isSel ? cardSelBorder : cardIdleBorder,
+                        backgroundColor = isSel ? cardSelBg : cardIdleBg
                     }
                 };
 
@@ -507,7 +541,7 @@ namespace KhiVanChiTu.Remake
                     var slotNameMarquee = RemakeUiMarquee.CreateMarqueeLabel(
                         $"Ô {slotIdx + 1} · {data.daoName}",
                         16.5f,
-                        new Color(0.99f, 0.92f, 0.79f),
+                        nameCol,
                         "font-heading",
                         FontStyle.Normal);
                     slotNameMarquee.style.marginRight = 6;
@@ -518,8 +552,12 @@ namespace KhiVanChiTu.Remake
                         style =
                         {
                             fontSize = 10f, flexShrink = 0,
-                            color = data.gender == RemakeCharacterGender.Male ? new Color(0.71f, 0.86f, 1.00f) : new Color(1.00f, 0.77f, 0.87f),
-                            backgroundColor = data.gender == RemakeCharacterGender.Male ? new Color(0.11f, 0.24f, 0.37f) : new Color(0.30f, 0.12f, 0.20f),
+                            color = isLight
+                                ? (data.gender == RemakeCharacterGender.Male ? new Color(0.08f, 0.32f, 0.56f) : new Color(0.62f, 0.14f, 0.34f))
+                                : (data.gender == RemakeCharacterGender.Male ? new Color(0.71f, 0.86f, 1.00f) : new Color(1.00f, 0.77f, 0.87f)),
+                            backgroundColor = isLight
+                                ? (data.gender == RemakeCharacterGender.Male ? new Color(0.84f, 0.92f, 0.99f) : new Color(0.99f, 0.87f, 0.92f))
+                                : (data.gender == RemakeCharacterGender.Male ? new Color(0.11f, 0.24f, 0.37f) : new Color(0.30f, 0.12f, 0.20f)),
                             paddingLeft = 5, paddingRight = 5, paddingTop = 1, paddingBottom = 1,
                             borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5
                         }
@@ -531,7 +569,7 @@ namespace KhiVanChiTu.Remake
                     var realmStageMarquee = RemakeUiMarquee.CreateMarqueeLabel(
                         $"{realmLbl} · Ải {data.activeAct + 1}-{data.activeStage}",
                         14f,
-                        new Color(0.41f, 0.88f, 0.63f),
+                        realmCol,
                         "font-heading",
                         FontStyle.Normal);
                     realmStageMarquee.style.marginTop = 2;
@@ -539,11 +577,11 @@ namespace KhiVanChiTu.Remake
                     info.Add(realmStageMarquee);
 
                     var tvRow = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, width = Length.Percent(100), marginTop = 3 } };
-                    var track = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, height = 6, marginRight = 6, backgroundColor = new Color(0.07f, 0.04f, 0.04f) } };
+                    var track = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, height = 6, marginRight = 6, backgroundColor = trackBg } };
                     track.AddToClassList("bar-track");
                     track.Add(new VisualElement { pickingMode = PickingMode.Ignore, style = { width = Length.Percent(tvPct * 100f), height = Length.Percent(100), backgroundColor = new Color(0.90f, 0.64f, 0.18f) } });
                     tvRow.Add(track);
-                    var tvPctLbl = new Label($"Tu Vi {Mathf.RoundToInt(tvPct * 100)}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 10f, color = new Color(0.92f, 0.82f, 0.62f), flexShrink = 0 } };
+                    var tvPctLbl = new Label($"Tu Vi {Mathf.RoundToInt(tvPct * 100)}%") { pickingMode = PickingMode.Ignore, style = { fontSize = 10f, color = tvPctCol, flexShrink = 0 } };
                     tvPctLbl.AddToClassList("font-ui-semibold");
                     tvRow.Add(tvPctLbl);
                     info.Add(tvRow);
@@ -573,22 +611,22 @@ namespace KhiVanChiTu.Remake
                         {
                             width = 42, height = 42, marginRight = 10, fontSize = 22,
                             unityTextAlign = TextAnchor.MiddleCenter,
-                            color = new Color(0.95f, 0.80f, 0.44f),
-                            backgroundColor = new Color(0.18f, 0.12f, 0.10f),
+                            color = plusCol,
+                            backgroundColor = plusBg,
                             borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21,
                             borderTopWidth = 1.5f, borderBottomWidth = 1.5f, borderLeftWidth = 1.5f, borderRightWidth = 1.5f,
-                            borderTopColor = new Color(0.55f, 0.42f, 0.28f), borderBottomColor = new Color(0.55f, 0.42f, 0.28f),
-                            borderLeftColor = new Color(0.55f, 0.42f, 0.28f), borderRightColor = new Color(0.55f, 0.42f, 0.28f)
+                            borderTopColor = cardIdleBorder, borderBottomColor = cardIdleBorder,
+                            borderLeftColor = cardIdleBorder, borderRightColor = cardIdleBorder
                         }
                     };
                     plus.AddToClassList("font-ui-semibold");
                     selectArea.Add(plus);
 
                     var emptyInfo = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, alignItems = Align.FlexStart } };
-                    var emptyTitle = new Label($"Ô Lưu #{slotIdx + 1} — Trống") { pickingMode = PickingMode.Ignore, style = { fontSize = 15.5f, color = new Color(0.96f, 0.88f, 0.72f) } };
+                    var emptyTitle = new Label($"Ô #{slotIdx + 1} · Trống") { pickingMode = PickingMode.Ignore, style = { fontSize = 15.5f, color = nameCol } };
                     emptyTitle.AddToClassList("font-heading");
                     emptyInfo.Add(emptyTitle);
-                    emptyInfo.Add(new Label("Chạm để chọn giới tính Nam / Nữ và tạo nhân vật mới") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, color = new Color(0.76f, 0.70f, 0.62f), marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+                    emptyInfo.Add(new Label("Chạm để tạo nhân vật mới") { pickingMode = PickingMode.Ignore, style = { fontSize = 11.5f, color = emptySubCol, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
                     selectArea.Add(emptyInfo);
                     card.Add(selectArea);
                 }
@@ -599,23 +637,23 @@ namespace KhiVanChiTu.Remake
             bool selOccupied = selectedPeek != null && selectedPeek.hasCreatedCharacter;
             if (_createBox != null) _createBox.style.display = selOccupied ? DisplayStyle.None : DisplayStyle.Flex;
             _showcaseRing?.EnableInClassList("compact", !selOccupied);
-            if (_createTitle != null) _createTitle.text = $"Khai Mở Đạo Lộ Mới (Ô #{_selectedSlot + 1})";
+            if (_createTitle != null) _createTitle.text = $"Tạo Nhân Vật · Ô #{_selectedSlot + 1}";
             if (_btnEnter != null)
             {
                 _btnEnter.text = selOccupied
-                    ? $"TIẾP TỤC TU HÀNH · {selectedPeek.daoName} (Ô #{_selectedSlot + 1})"
-                    : $"KHỞI TẠO & NHẬP ĐẠO (Ô #{_selectedSlot + 1})";
+                    ? $"VÀO GAME · {selectedPeek.daoName}"
+                    : $"TẠO & NHẬP ĐẠO (Ô #{_selectedSlot + 1})";
             }
 
             if (_accountHeaderLabel != null)
             {
                 var online = RemakeOnlineService.Instance;
                 if (online != null && online.IsAccountSession)
-                    _accountHeaderLabel.text = $"ĐỘNG PHỦ · TK: {online.AccountUsername}";
+                    _accountHeaderLabel.text = $"TK: {online.AccountUsername}";
                 else if (online != null && online.IsGuestSession)
-                    _accountHeaderLabel.text = "ĐỘNG PHỦ · KHÁCH (3 Ô)";
+                    _accountHeaderLabel.text = "KHÁCH · 3 Ô";
                 else
-                    _accountHeaderLabel.text = "ĐỘNG PHỦ CHỌN NHÂN VẬT (3 Ô)";
+                    _accountHeaderLabel.text = "CHỌN NHÂN VẬT";
             }
 
             if (selOccupied)
@@ -835,10 +873,8 @@ namespace KhiVanChiTu.Remake
             {
                 string realm = CultivationTable.GetRealmDisplayName(data.realmIndex, data.subStage);
                 string gLbl = CultivationTable.GetGenderLabel(data.gender);
-                _deleteMessage.text = $"Bạn có chắc chắn muốn xóa nhân vật tại Ô #{slotIdx + 1}?\n\n" +
-                    $"• Đạo Hiệu: {data.daoName} ({gLbl})\n" +
-                    $"• Cảnh Giới: {realm} · Ải {data.activeAct + 1}-{data.activeStage}\n\n" +
-                    "Nhân vật sẽ bị xóa khỏi máy và đưa vào Thùng Rác Đám Mây (có thể khôi phục trong 7 ngày tại Cài Đặt nếu đã đăng nhập Tài Khoản).";
+                _deleteMessage.text = $"Xóa {data.daoName} ({gLbl} · {realm} · Ải {data.activeAct + 1}-{data.activeStage})?\n\n" +
+                    "Khôi phục được trong 7 ngày tại Cài Đặt nếu đã đăng nhập Tài Khoản.";
             }
             if (_deleteModal != null) _deleteModal.style.display = DisplayStyle.Flex;
         }

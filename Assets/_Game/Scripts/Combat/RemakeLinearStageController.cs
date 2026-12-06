@@ -53,7 +53,7 @@ namespace KhiVanChiTu.Remake
                 Vector3 pPos = arena != null ? arena.PlayerWorldPosition : Vector3.zero;
                 float corMinZ = st.center.z - st.halfExtents.y;
                 if (IsAwaitingPlayerArrivalAtNextStage && pPos.z < corMinZ - 0.4f)
-                    return new Vector3(0f, 0f, corMinZ + 2.2f);
+                    return new Vector3(st.center.x, 0f, corMinZ + 2.2f);
                 return st.center;
             }
         }
@@ -172,7 +172,7 @@ namespace KhiVanChiTu.Remake
             var nextDef = stages[nextStageIndex];
             string hint = nextDef.isBossStage
                 ? $"Phong Ấn đã vỡ! Tiến thẳng lên {nextDef.title} (BOSS)!"
-                : $"Đã dọn sạch! Phong Ấn mở — tiến tới {nextDef.code} · {nextDef.title}!";
+                : $"Đã dọn sạch! Phong Ấn mở — tiến tới {nextDef.title}!";
             BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.CombatWave, hint, RemakeNotifyZone.GrandTop);
             OnLinearStageProgressChanged?.Invoke();
             return true;

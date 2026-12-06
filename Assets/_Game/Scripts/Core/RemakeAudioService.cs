@@ -83,6 +83,11 @@ namespace KhiVanChiTu.Remake
         private bool _voiceMuted;
         private bool _sfxMuted;
         private bool _audioGestureUnlocked;
+        // Per-loop-bus dirty state to avoid 480 WASM->JS WebAudio property calls/sec when idle
+        private float _appliedBgmVolA = -1f, _appliedBgmVolB = -1f;
+        private bool _appliedBgmMuteA, _appliedBgmMuteB, _appliedBgmInit;
+        private float _appliedAmbVolA = -1f, _appliedAmbVolB = -1f;
+        private bool _appliedAmbMuteA, _appliedAmbMuteB, _appliedAmbInit;
 
         public RemakeAmbienceZone ActiveAmbienceZone => _activeAmbienceZone;
         public float CurrentBgmDuckFactor => _bgmDuckFactor;
@@ -137,6 +142,11 @@ namespace KhiVanChiTu.Remake
             RefreshVolumes();
         }
 
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
         private AudioSource CreateLoopSource()
         {
             var src = gameObject.AddComponent<AudioSource>();
@@ -151,12 +161,17 @@ namespace KhiVanChiTu.Remake
         {
             float dt = Mathf.Min(0.1f, Time.unscaledDeltaTime);
 
-            // WebGL / iOS Safari gesture unlock: resume loop buses cleanly on first user input
-            if (!_audioGestureUnlocked && HasUserGestureThisFrame())
+            // WebGL / iOS Safari gesture unlock: retry resuming any stalled unmuted loop bus on user input
+            AudioSource activeBgm = _bgmUsingA ? _bgmA : _bgmB;
+            AudioSource activeAmb = _ambUsingA ? _ambA : _ambB;
+            bool needsUnlock = !_audioGestureUnlocked
+                || (!_bgmMuted && activeBgm != null && activeBgm.clip != null && !activeBgm.isPlaying)
+                || (!_ambMuted && activeAmb != null && activeAmb.clip != null && !activeAmb.isPlaying);
+            if (needsUnlock && HasUserGestureThisFrame())
             {
                 _audioGestureUnlocked = true;
-                ResumePendingLoop(_bgmUsingA ? _bgmA : _bgmB, _bgmMuted);
-                ResumePendingLoop(_ambUsingA ? _ambA : _ambB, _ambMuted);
+                ResumePendingLoop(activeBgm, _bgmMuted);
+                ResumePendingLoop(activeAmb, _ambMuted);
             }
 
             // Voice status & Auto-Ducking envelope
@@ -183,7 +198,8 @@ namespace KhiVanChiTu.Remake
                     if (oldBgm != null && oldBgm.isPlaying) oldBgm.Stop();
                 }
             }
-            ApplyCrossfadeVolumes(_bgmA, _bgmB, _bgmUsingA, _bgmBlend, _targetBgmVol * _bgmDuckFactor, _bgmMuted);
+            ApplyCrossfadeVolumesCached(_bgmA, _bgmB, _bgmUsingA, _bgmBlend, _targetBgmVol * _bgmDuckFactor, _bgmMuted,
+                ref _appliedBgmVolA, ref _appliedBgmVolB, ref _appliedBgmMuteA, ref _appliedBgmMuteB, ref _appliedBgmInit);
 
             // Bus 2 Ambience A/B Crossfade
             if (_ambBlend < 1f)
@@ -195,7 +211,8 @@ namespace KhiVanChiTu.Remake
                     if (oldAmb != null && oldAmb.isPlaying) oldAmb.Stop();
                 }
             }
-            ApplyCrossfadeVolumes(_ambA, _ambB, _ambUsingA, _ambBlend, _targetAmbVol * _ambDuckFactor, _ambMuted);
+            ApplyCrossfadeVolumesCached(_ambA, _ambB, _ambUsingA, _ambBlend, _targetAmbVol * _ambDuckFactor, _ambMuted,
+                ref _appliedAmbVolA, ref _appliedAmbVolB, ref _appliedAmbMuteA, ref _appliedAmbMuteB, ref _appliedAmbInit);
 
             // ~1-Minute Ambient Cultivation Voice Scheduler (P4 lowest priority, non-repeating shuffle)
             UpdateIdleVoiceScheduler(dt, voicePlaying);
@@ -220,7 +237,7 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             if (save == null || !save.hasCreatedCharacter || save.graphics.afkDimMode) return;
             var eng = GameplayEngine.Instance;
-            if (eng != null && (eng.IsInTribulation || eng.IsRespawning)) return;
+            if (eng != null && (eng.IsInTribulation || eng.IsRespawning || eng.IsInInjurySeclusion || eng.ActiveArenaMode == RemakeArenaMode.PvpDuel)) return;
 
             _idleVoiceCountdown -= dt;
             if (_idleVoiceCountdown <= 0f)
@@ -264,20 +281,40 @@ namespace KhiVanChiTu.Remake
                 active.Play();
         }
 
-        private static void ApplyCrossfadeVolumes(AudioSource a, AudioSource b, bool usingA, float blend, float busVol, bool muted)
+        private static void ApplyCrossfadeVolumesCached(
+            AudioSource a, AudioSource b, bool usingA, float blend, float busVol, bool muted,
+            ref float appliedVolA, ref float appliedVolB, ref bool appliedMuteA, ref bool appliedMuteB, ref bool initialized)
         {
-            AudioSource active = usingA ? a : b;
-            AudioSource fading = usingA ? b : a;
-            if (active != null)
+            float volA = muted ? 0f : busVol * (usingA ? blend : (1f - blend));
+            float volB = muted ? 0f : busVol * (usingA ? (1f - blend) : blend);
+
+            if (a != null)
             {
-                active.mute = muted;
-                active.volume = muted ? 0f : busVol * blend;
+                if (!initialized || appliedMuteA != muted)
+                {
+                    a.mute = muted;
+                    appliedMuteA = muted;
+                }
+                if (!initialized || Mathf.Abs(appliedVolA - volA) > 0.001f)
+                {
+                    a.volume = volA;
+                    appliedVolA = volA;
+                }
             }
-            if (fading != null)
+            if (b != null)
             {
-                fading.mute = muted;
-                fading.volume = muted ? 0f : busVol * (1f - blend);
+                if (!initialized || appliedMuteB != muted)
+                {
+                    b.mute = muted;
+                    appliedMuteB = muted;
+                }
+                if (!initialized || Mathf.Abs(appliedVolB - volB) > 0.001f)
+                {
+                    b.volume = volB;
+                    appliedVolB = volB;
+                }
             }
+            initialized = true;
         }
 
         // =========================================================
@@ -378,8 +415,14 @@ namespace KhiVanChiTu.Remake
             _voiceMuted = !gfx.soundEnabled || voice <= 0.001f;
             _sfxMuted = !gfx.soundEnabled || sfx <= 0.001f;
 
-            ApplyCrossfadeVolumes(_bgmA, _bgmB, _bgmUsingA, _bgmBlend, _targetBgmVol * _bgmDuckFactor, _bgmMuted);
-            ApplyCrossfadeVolumes(_ambA, _ambB, _ambUsingA, _ambBlend, _targetAmbVol * _ambDuckFactor, _ambMuted);
+            _appliedBgmInit = false;
+            _appliedAmbInit = false;
+            ApplyCrossfadeVolumesCached(_bgmA, _bgmB, _bgmUsingA, _bgmBlend, _targetBgmVol * _bgmDuckFactor, _bgmMuted,
+                ref _appliedBgmVolA, ref _appliedBgmVolB, ref _appliedBgmMuteA, ref _appliedBgmMuteB, ref _appliedBgmInit);
+            ApplyCrossfadeVolumesCached(_ambA, _ambB, _ambUsingA, _ambBlend, _targetAmbVol * _ambDuckFactor, _ambMuted,
+                ref _appliedAmbVolA, ref _appliedAmbVolB, ref _appliedAmbMuteA, ref _appliedAmbMuteB, ref _appliedAmbInit);
+            if (!_bgmMuted) ResumePendingLoop(_bgmUsingA ? _bgmA : _bgmB, false);
+            if (!_ambMuted) ResumePendingLoop(_ambUsingA ? _ambA : _ambB, false);
 
             if (_voiceSource != null)
             {
@@ -442,6 +485,7 @@ namespace KhiVanChiTu.Remake
             target.mute = _bgmMuted;
             target.Play();
             _bgmBlend = current.isPlaying ? 0f : 1f;
+            _appliedBgmInit = false;
         }
 
         // =========================================================
@@ -494,6 +538,7 @@ namespace KhiVanChiTu.Remake
             target.mute = _ambMuted;
             target.Play();
             _ambBlend = current.isPlaying ? 0f : 1f;
+            _appliedAmbInit = false;
         }
 
         // =========================================================
@@ -672,11 +717,30 @@ namespace KhiVanChiTu.Remake
         private void PlaySfxOneShot(AudioClip clip, float relativeVolume, float pitch)
         {
             if (_sfxMuted || clip == null) return;
-            var src = _sfxPool[_sfxCursor];
-            _sfxCursor = (_sfxCursor + 1) % _sfxPool.Length;
+            AudioSource src = null;
+            bool wasIdle = false;
+            for (int i = 0; i < _sfxPool.Length; i++)
+            {
+                int idx = (_sfxCursor + i) % _sfxPool.Length;
+                if (_sfxPool[idx] != null && !_sfxPool[idx].isPlaying)
+                {
+                    src = _sfxPool[idx];
+                    _sfxCursor = (idx + 1) % _sfxPool.Length;
+                    wasIdle = true;
+                    break;
+                }
+            }
+            if (src == null)
+            {
+                src = _sfxPool[_sfxCursor];
+                _sfxCursor = (_sfxCursor + 1) % _sfxPool.Length;
+            }
             if (src == null) return;
-            src.pitch = Mathf.Clamp(pitch, 0.5f, 1.8f);
-            src.volume = _targetSfxVol;
+            // Only change pitch when source is idle; mutating pitch on a playing source warps active PlayOneShot clips.
+            if (wasIdle)
+                src.pitch = Mathf.Clamp(pitch, 0.5f, 1.8f);
+            if (Mathf.Abs(src.volume - _targetSfxVol) > 0.001f)
+                src.volume = _targetSfxVol;
             src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume));
         }
 
@@ -767,11 +831,29 @@ namespace KhiVanChiTu.Remake
 
         private void PlayMonsterClip(AudioClip clip, float relativeVolume, float pitch)
         {
-            var src = _monsterPool[_monsterCursor];
-            _monsterCursor = (_monsterCursor + 1) % _monsterPool.Length;
+            AudioSource src = null;
+            bool wasIdle = false;
+            for (int i = 0; i < _monsterPool.Length; i++)
+            {
+                int idx = (_monsterCursor + i) % _monsterPool.Length;
+                if (_monsterPool[idx] != null && !_monsterPool[idx].isPlaying)
+                {
+                    src = _monsterPool[idx];
+                    _monsterCursor = (idx + 1) % _monsterPool.Length;
+                    wasIdle = true;
+                    break;
+                }
+            }
+            if (src == null)
+            {
+                src = _monsterPool[_monsterCursor];
+                _monsterCursor = (_monsterCursor + 1) % _monsterPool.Length;
+            }
             if (src == null) return;
-            src.pitch = Mathf.Clamp(pitch, 0.6f, 1.6f);
-            src.volume = _targetMonsterVol;
+            if (wasIdle)
+                src.pitch = Mathf.Clamp(pitch, 0.6f, 1.6f);
+            if (Mathf.Abs(src.volume - _targetMonsterVol) > 0.001f)
+                src.volume = _targetMonsterVol;
             src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume));
         }
     }

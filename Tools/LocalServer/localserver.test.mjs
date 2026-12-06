@@ -7,6 +7,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  AuthRateLimiter,
   computeLegacyCustomAuthId,
   resolveSafeGameFile,
   validateEmail,
@@ -82,6 +83,10 @@ test('Auth validation matrix emits exact structured error codes & fields', () =>
   assert.equal(validateUsername('admin_pro').err.code, 'AUTH_USERNAME_RESERVED');
   assert.equal(validateUsername('d\u200Bm_test').err.code, 'AUTH_USERNAME_PROFANITY');
   assert.equal(validateUsername('thanh_van99').ok, true);
+  // Ensure whole-word accented Vietnamese profanity check does not false-positive on everyday Vietnamese words
+  const luaSrc = fs.readFileSync(path.join(__dirname, 'nakama-modules', 'khivanchitu.lua'), 'utf8');
+  assert.ok(luaSrc.includes('string.gmatch(vn_spaced, "%S+")'), 'Lua profanity check must match accented words on whole tokens');
+  assert.match(luaSrc, /MAX_SLOT_BYTES\s*=\s*131072/, 'Lua MAX_SLOT_BYTES must be raised to 128KB');
 
   assert.equal(validateEmail('').err.code, 'AUTH_EMAIL_EMPTY');
   assert.equal(validateEmail('not-an-email').err.code, 'AUTH_EMAIL_INVALID');
@@ -405,6 +410,19 @@ test('Isolated LocalServer + Nakama v3 end-to-end (Auth, Email/OTP, Legacy Upgra
   assert.equal(richChat.body.ok, true);
   assert.equal(richChat.body.cleanedMessage.includes('<'), false);
 
+  // World chat sinceId short-circuit saves bandwidth when unchanged
+  const chatFull = await rpc(tokA, 'rpc_get_world_chat', {});
+  assert.equal(chatFull.body.ok, true);
+  assert.ok(Array.isArray(chatFull.body.items) && chatFull.body.items.length >= 1);
+  const tailId = chatFull.body.items[chatFull.body.items.length - 1].id;
+  const chatUnchanged = await rpc(tokA, 'rpc_get_world_chat', { sinceId: tailId });
+  assert.equal(chatUnchanged.body.ok, true);
+  assert.equal(chatUnchanged.body.unchanged, true);
+
+  // Single-pass UTF-8 Vietnamese folding blocks accented profanity & allows clean Vietnamese
+  const badVn = await rpc(tokA, 'rpc_post_world_chat', { kind: 'chat', message: 'địt mẹ mày' });
+  assert.equal(badVn.body.ok, false);
+
   const strangerDm = await rpc(tokA, 'rpc_post_dm', { targetUserId: guestAccAfter.user.id, message: 'Hello stranger' });
   assert.equal(strangerDm.body.ok, false);
   assert.equal(strangerDm.body.error, 'not_friends');
@@ -421,4 +439,20 @@ test('Isolated LocalServer + Nakama v3 end-to-end (Auth, Email/OTP, Legacy Upgra
   });
   assert.equal(lbSub.body.ok, true);
   assert.equal(lbSub.body.power, 500000, 'Realm 0 power must be clamped to physical ceiling');
+});
+
+test('AuthRateLimiter._prune evicts stale non-locked failState entries (no memory leak)', () => {
+  const lim = new AuthRateLimiter();
+  const staleAt = Date.now() - 2 * 3600_000;
+  lim.failState.set('ip:1.1.1.1', { fails: 2, lockedUntil: 0, lastAt: staleAt });
+  lim.failState.set('ip:2.2.2.2', { fails: 1, lockedUntil: 0, lastAt: Date.now() });
+  lim._prune(lim.failState, 1);
+  assert.equal(lim.failState.has('ip:1.1.1.1'), false, 'Stale non-locked entry must be pruned');
+  assert.equal(lim.failState.has('ip:2.2.2.2'), true, 'Recent entry must remain');
+});
+
+test('Lua fold_vietnamese_ascii uses single-pass UTF-8 gsub table lookup and slots_v2 key', () => {
+  const lua = fs.readFileSync(path.join(__dirname, 'nakama-modules', 'khivanchitu.lua'), 'utf8');
+  assert.ok(lua.includes('string.gsub(out, "[\\194-\\244][\\128-\\191]+", VN_MAP)'), 'Expected single-pass UTF-8 Vietnamese folding');
+  assert.equal(lua.includes('"slots_v3"'), false, 'Typo key slots_v3 must not exist in khivanchitu.lua');
 });

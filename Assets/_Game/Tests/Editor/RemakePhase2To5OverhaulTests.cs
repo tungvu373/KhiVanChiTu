@@ -177,7 +177,9 @@ namespace KhiVanChiTu.Remake.Tests
             var body = new VisualElement();
             RemakeDrawerViews.BuildSettings(body);
             Assert.IsNotNull(body.Q<Button>("btn-settings-rescue"), "Settings must expose Unstuck Rescue button");
-            Assert.IsNotNull(body.Q<Button>("btn-settings-diag"), "Settings must expose Copy Diagnostic Code button");
+            Assert.IsNull(body.Q<Button>("btn-settings-diag"), "Legacy Copy Diagnostic Code button must be replaced by Giftcode UI");
+            Assert.IsNotNull(body.Q<TextField>("input-settings-giftcode"), "Settings must expose Giftcode input field");
+            Assert.IsNotNull(body.Q<Button>("btn-settings-giftcode"), "Settings must expose Giftcode redeem button");
 
             engine.RescueUnstuckPlayer();
             Assert.AreEqual(RemakeArenaMode.Campaign, engine.ActiveArenaMode);

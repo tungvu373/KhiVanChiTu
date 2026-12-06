@@ -10,7 +10,8 @@ namespace KhiVanChiTu.Remake
     {
         public static RemakeVfxPool Instance { get; private set; }
 
-        public event Action<Vector3, double, bool> OnDamagePopupRequested;
+        // Static event survives world scene switches so persistent 99_UI_Overlay HUD never loses damage popups! (P0-1)
+        public static event Action<Vector3, double, bool> OnDamagePopupRequested;
 
         public enum VfxVisualPriority
         {
@@ -86,6 +87,8 @@ namespace KhiVanChiTu.Remake
         private float _loiPhatStormRemaining;
         private float _loiPhatNextBoltTimer;
         private Vector3 _loiPhatStormCenter;
+        private bool _loiPhatFirstBoltPending;
+        private float _loiPhatSpreadRadius = 5.2f;
         private static readonly Quaternion BladeTipNoseDownFlip = Quaternion.Euler(0f, 180f, 0f);
 
         private readonly HitCoalesceEntry[] _hitCoalesce = new HitCoalesceEntry[8];
@@ -131,6 +134,8 @@ namespace KhiVanChiTu.Remake
         private Transform _yinYangOuterRune;
         private Transform _yinYangVortexCyl;
         private float _yinYangTimer;
+        private float _yinYangDuration = 4.6f;
+        private float _yinYangMaxScale = 3.6f;
 
         // 3D An Chuong Celestial Golden Palm (Phase 10: Slender Sculpted Human Palm + Golden Palm-Print Crater Seal + Sky Lotus Rings!)
         private Transform _palmRoot;
@@ -155,6 +160,8 @@ namespace KhiVanChiTu.Remake
 
         private bool _hitStopActive;
         private float _hitStopRemaining;
+        private float _lastSoulPulseTime = -10f;
+        private Transform _inactivePoolStaging;
         private RemakeTribulationVfx _tribulationVfx;
         private RemakeSoulOrbPool _soulOrbPool;
 
@@ -173,7 +180,11 @@ namespace KhiVanChiTu.Remake
         private static readonly int PropShapeMode = Shader.PropertyToID("_ShapeMode");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStaticState() => Instance = null;
+        private static void ResetStaticState()
+        {
+            Instance = null;
+            OnDamagePopupRequested = null;
+        }
 
         public static void GetSwordTierPalette(int swordLevel, out Color coreHdr, out Color edgeHdr, out float widthScale)
         {
@@ -242,7 +253,11 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
-            if (_hitStopActive && Time.timeScale != 1f) Time.timeScale = 1f;
+            if (_hitStopActive)
+            {
+                _hitStopActive = false;
+                TimeScaleCoordinator.EndHitStop();
+            }
             for (int i = 0; i < _ownedTempAssets.Count; i++)
             {
                 if (_ownedTempAssets[i] != null) Destroy(_ownedTempAssets[i]);
@@ -257,7 +272,7 @@ namespace KhiVanChiTu.Remake
             {
                 _hitStopActive = false;
                 _hitStopRemaining = 0f;
-                Time.timeScale = 1f;
+                TimeScaleCoordinator.EndHitStop();
             }
             _dominantPriority = VfxVisualPriority.Ambient;
             _dominantUntilTime = 0f;
@@ -317,8 +332,11 @@ namespace KhiVanChiTu.Remake
             _levelUpTimer = 0f;
             if (_levelUpRoot != null) _levelUpRoot.gameObject.SetActive(false);
             _loiPhatStormRemaining = 0f;
+            _loiPhatFirstBoltPending = false;
 
-            _soulOrbPool?.ClearAll();
+            if (_tribulationVfx != null) _tribulationVfx.ClearImmediate();
+            if (RemakeSoulOrbPool.Instance != null) RemakeSoulOrbPool.Instance.ClearAll();
+            else if (_soulOrbPool != null) _soulOrbPool.ClearAll();
             RemakeCombatFeelController.Instance?.ClearAllForTransition();
             RemakeWanJianGateVfx.Instance?.StopAllImmediately();
         }
@@ -388,34 +406,38 @@ namespace KhiVanChiTu.Remake
         public void SpawnComboFinisherExplosion(Vector3 impactPos, int swordLevel)
         {
             TryClaimDominantFlash(VfxVisualPriority.Crit, 0.35f);
-            if (_bank != null && _bank.prefabGroundExplosion != null)
-                PlayPooledPrefab(_bank.prefabGroundExplosion, impactPos + Vector3.up * 0.12f, Quaternion.identity, 1.35f, 1.35f, poolSize: 3);
-            if (_bank != null && _bank.prefabCartoonCloudExplosion != null)
-                PlayPooledPrefab(_bank.prefabCartoonCloudExplosion, impactPos + Vector3.up * 0.35f, Quaternion.identity, 1.15f, 1.45f, poolSize: 3);
-            if (_bank != null && _bank.prefabCartoonBoom != null)
-                PlayPooledPrefab(_bank.prefabCartoonBoom, impactPos + Vector3.up * 1.45f, Quaternion.identity, 1.10f, 1.10f, poolSize: 2);
-            if (_bank != null && _bank.prefabCritImpact != null)
-                PlayPooledPrefab(_bank.prefabCritImpact, impactPos + Vector3.up * 0.65f, Quaternion.identity, 1.25f, 0.90f, poolSize: 4);
+            var budget = RenderQualityBudget.ResolveCurrent();
+            if (_bank != null)
+            {
+                if (_bank.prefabGroundExplosion != null)
+                    PlayPooledPrefab(_bank.prefabGroundExplosion, impactPos + Vector3.up * 0.12f, Quaternion.identity, 1.35f, 1.35f, poolSize: 3);
+                if (budget.enableCommercialSecondaryVfx && _bank.prefabCartoonCloudExplosion != null)
+                    PlayPooledPrefab(_bank.prefabCartoonCloudExplosion, impactPos + Vector3.up * 0.35f, Quaternion.identity, 1.15f, 1.45f, poolSize: 3);
+                if (budget.enableCommercialSecondaryVfx && _bank.prefabCartoonBoom != null)
+                    PlayPooledPrefab(_bank.prefabCartoonBoom, impactPos + Vector3.up * 1.45f, Quaternion.identity, 1.10f, 1.10f, poolSize: 2);
+                if (_bank.prefabCritImpact != null)
+                    PlayPooledPrefab(_bank.prefabCritImpact, impactPos + Vector3.up * 0.65f, Quaternion.identity, 1.25f, 0.90f, poolSize: 4);
+            }
 
             GetSwordTierPalette(swordLevel, out Color coreHdr, out Color edgeHdr, out _);
 
             SpawnDomeBurst(impactPos, 0.45f, 2.95f, 0.34f, edgeHdr, coreHdr);
             SpawnGroundCrack(impactPos, 2.6f, 0.85f, coreHdr, edgeHdr * 0.65f);
 
-            float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
+            float scale = budget.vfxEmitScale;
             if (_critBurst != null)
             {
                 _critBurst.transform.position = impactPos + Vector3.up * 0.45f;
-                _critBurst.Emit(Mathf.Max(4, Mathf.RoundToInt(10 * scale)));
+                _critBurst.Emit(Mathf.Max(3, Mathf.RoundToInt(10 * scale)));
             }
-            if (_critStarFlash != null && !(GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash))
+            if (_critStarFlash != null && !budget.reduceFlash)
             {
                 _critStarFlash.transform.position = impactPos + Vector3.up * 0.65f;
                 _critStarFlash.Emit(2);
             }
 
             TriggerHitStop(0.038f);
-            float shakeScale = (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) ? 0.4f : 1f;
+            float shakeScale = budget.reduceFlash ? 0.4f : 1f;
             MeadowEnvironmentController.Instance?.AddCameraTrauma(0.16f * shakeScale);
         }
 
@@ -477,7 +499,8 @@ namespace KhiVanChiTu.Remake
         public void SpawnFootstepMote(Vector3 footPos)
         {
             if (_footstepDust == null) return;
-            if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.vfxDensity == RemakeVfxDensity.Minimal) return;
+            var budget = RenderQualityBudget.ResolveCurrent();
+            if (budget.isMinimalVfx || budget.isSoftwareUltraLow || budget.isAfkDim) return;
             _footstepDust.transform.position = footPos + Vector3.up * 0.08f;
             _footstepDust.Emit(1);
         }
@@ -485,6 +508,9 @@ namespace KhiVanChiTu.Remake
         public void SpawnSoulAbsorbPulse(Vector3 playerFeetPos)
         {
             if (_shockwaveRing == null) return;
+            float now = Time.unscaledTime;
+            if (now - _lastSoulPulseTime < 0.09f) return;
+            _lastSoulPulseTime = now;
             var main = _shockwaveRing.main;
             main.startColor = new Color(0.42f, 1.0f, 0.84f, 0.38f);
             _shockwaveRing.transform.position = new Vector3(playerFeetPos.x, 0.10f, playerFeetPos.z);
@@ -584,6 +610,7 @@ namespace KhiVanChiTu.Remake
         {
             if (GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash) return;
             if (!gameObject.activeInHierarchy) return;
+            if (TimeScaleCoordinator.IsPaused) return;
             float now = Time.unscaledTime;
             bool isMajor = duration >= 0.06f;
             if (!isMajor && now < _nextAllowedHitStopTime) return;
@@ -592,8 +619,9 @@ namespace KhiVanChiTu.Remake
             _hitStopRemaining = Mathf.Max(_hitStopRemaining, clamped);
             if (!_hitStopActive)
             {
+                if (!TimeScaleCoordinator.TryBeginHitStop(0.22f))
+                    return;
                 _hitStopActive = true;
-                Time.timeScale = 0.22f;
             }
             PlatformWebBridge.TriggerHaptic(isMajor ? 28 : 14);
         }
@@ -613,26 +641,32 @@ namespace KhiVanChiTu.Remake
             int cx = Mathf.RoundToInt(pos.x / 0.75f);
             int cz = Mathf.RoundToInt(pos.z / 0.75f);
 
+            bool matched = false;
             for (int i = 0; i < _hitCoalesce.Length; i++)
             {
                 if (_hitCoalesce[i].cellX == cx && _hitCoalesce[i].cellZ == cz && (now - _hitCoalesce[i].lastTime) <= mergeWin)
                 {
                     _hitCoalesce[i].mergedCount++;
                     if (!isCrit || _hitCoalesce[i].mergedCount > 2) return;
+                    matched = true;
                     break;
                 }
             }
-            _hitCoalesce[_hitCoalesceCursor] = new HitCoalesceEntry { cellX = cx, cellZ = cz, lastTime = now, mergedCount = 1 };
-            _hitCoalesceCursor = (_hitCoalesceCursor + 1) % _hitCoalesce.Length;
+            if (!matched)
+            {
+                _hitCoalesce[_hitCoalesceCursor] = new HitCoalesceEntry { cellX = cx, cellZ = cz, lastTime = now, mergedCount = 1 };
+                _hitCoalesceCursor = (_hitCoalesceCursor + 1) % _hitCoalesce.Length;
+            }
 
-            float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
-            bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+            var budget = RenderQualityBudget.ResolveCurrent();
+            float scale = budget.vfxEmitScale;
+            bool reduceFlash = budget.reduceFlash;
 
             Quaternion hitRot = (hitDir.HasValue && hitDir.Value.sqrMagnitude > 0.001f)
                 ? Quaternion.LookRotation(hitDir.Value.normalized, Vector3.up)
                 : Quaternion.identity;
 
-            // Play commercial URP Hit Impact + Vefects URP Blood Splash when available!
+            // Play commercial URP Hit Impact + Vefects URP Blood Splash when available (gated by RenderQualityBudget)!
             bool playedCommercialHit = false;
             if (_bank != null)
             {
@@ -642,15 +676,15 @@ namespace KhiVanChiTu.Remake
                     PlayPooledPrefab(impactPrefab, pos + Vector3.up * 0.12f, hitRot, isCrit ? 1.15f : 0.85f, 0.65f, poolSize: 6);
                     playedCommercialHit = true;
                 }
-                if (_bank.prefabSwordCrossHit != null && (isCrit || UnityEngine.Random.value < 0.45f))
+                if (budget.enableCommercialSecondaryVfx && _bank.prefabSwordCrossHit != null && (isCrit || UnityEngine.Random.value < 0.45f))
                 {
                     PlayPooledPrefab(_bank.prefabSwordCrossHit, pos + Vector3.up * 0.18f, hitRot, isCrit ? 1.12f : 0.78f, 0.55f, poolSize: 5);
                 }
-                if (isCrit && _bank.prefabCartoonStars != null)
+                if (budget.enableCommercialSecondaryVfx && isCrit && _bank.prefabCartoonStars != null)
                 {
                     PlayPooledPrefab(_bank.prefabCartoonStars, pos + Vector3.up * 0.45f, Quaternion.identity, 0.72f, 1.10f, poolSize: 4);
                 }
-                if (_bank.prefabBloodSplash != null)
+                if (!budget.isSoftwareUltraLow && !budget.isAfkDim && _bank.prefabBloodSplash != null)
                 {
                     PlayPooledPrefab(_bank.prefabBloodSplash, pos + Vector3.up * 0.08f, hitRot, isCrit ? 1.05f : 0.78f, 0.85f, poolSize: 6);
                 }
@@ -713,23 +747,25 @@ namespace KhiVanChiTu.Remake
 
         public void SpawnDeathDissolve(Vector3 pos, bool isBoss = false)
         {
+            var budget = RenderQualityBudget.ResolveCurrent();
             if (_bank != null)
             {
                 GameObject deathPrefab = isBoss ? _bank.prefabBossExplosion : _bank.prefabDeathPoof;
-                if (deathPrefab != null)
+                if (deathPrefab != null && (isBoss || !budget.isAfkDim))
                     PlayPooledPrefab(deathPrefab, pos + Vector3.up * 0.45f, Quaternion.identity, isBoss ? 1.85f : 1.05f, isBoss ? 1.8f : 1.2f, poolSize: 5);
-                if (isBoss && _bank.prefabCartoonCloudExplosion != null)
+                if (isBoss && budget.enableCommercialSecondaryVfx && _bank.prefabCartoonCloudExplosion != null)
                     PlayPooledPrefab(_bank.prefabCartoonCloudExplosion, pos + Vector3.up * 0.55f, Quaternion.identity, 1.65f, 1.6f, poolSize: 2);
-                if (isBoss && _bank.prefabCartoonBoom != null)
+                if (isBoss && budget.enableCommercialSecondaryVfx && _bank.prefabCartoonBoom != null)
                     PlayPooledPrefab(_bank.prefabCartoonBoom, pos + Vector3.up * 1.85f, Quaternion.identity, 1.45f, 1.3f, poolSize: 2);
             }
-            float scale = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.VfxEmitScale : 1f;
+            float scale = budget.vfxEmitScale;
             if (_deathDissolve != null)
             {
                 _deathDissolve.transform.position = pos;
-                _deathDissolve.Emit(Mathf.Max(4, Mathf.RoundToInt((isBoss ? 18 : 6) * scale)));
+                _deathDissolve.Emit(Mathf.Max(3, Mathf.RoundToInt((isBoss ? 18 : 6) * scale)));
             }
-            _soulOrbPool?.SpawnSoulAbsorption(pos, isBoss);
+            var soulPool = RemakeSoulOrbPool.Instance != null ? RemakeSoulOrbPool.Instance : _soulOrbPool;
+            if (soulPool != null) soulPool.SpawnSoulAbsorption(pos, isBoss);
         }
 
         // 1. SKILL 1: LOI PHAT (Sustained 3.5s Wide AoE Storm r=6.5m in PvE; tight 0.95s burst in PvP!)
@@ -738,7 +774,9 @@ namespace KhiVanChiTu.Remake
             TryClaimDominantFlash(VfxVisualPriority.MajorEvent, pvpCompact ? 0.85f : 1.2f);
             _loiPhatStormCenter = targetPos;
             _loiPhatStormRemaining = pvpCompact ? 0.95f : 3.5f;
-            _loiPhatNextBoltTimer = 0.01f; // First main cluster strikes immediately!
+            _loiPhatFirstBoltPending = true;
+            _loiPhatSpreadRadius = pvpCompact ? 1.5f : 5.2f;
+            _loiPhatNextBoltTimer = 0.01f; // First main cluster strikes dead-center immediately!
 
             // Wide glowing GOLDEN ground lightning fissure
             SpawnGroundCrack(targetPos, pvpCompact ? 3.2f : 6.5f, pvpCompact ? 1.15f : 3.8f,
@@ -753,13 +791,14 @@ namespace KhiVanChiTu.Remake
         {
             // Phase 10 @vibeggvn 3-Layer HDR Jagged Lightning (replaces chunky legacy opaque yellow ribbon!):
             // Crisp dark-electric outer aura + vivid electric cyan-gold core + pure HDR white inner filament flickering every 2 frames + jagged forks!
+            var budget = RenderQualityBudget.ResolveCurrent();
             Vector3 triTop = strikePos + new Vector3(UnityEngine.Random.Range(-0.55f, 0.55f), 14.5f, UnityEngine.Random.Range(-0.55f, 0.55f));
             RemakeCombatFeelController.EnsureCreated().SpawnTriLayerHdrLightning(
                 triTop,
                 strikePos + Vector3.up * 0.08f,
                 new Color(0.18f, 0.44f, 0.96f, 0.88f),
                 new Color(1.00f, 0.82f, 0.22f, 0.96f),
-                withForks: true,
+                withForks: budget.enableLightningForks,
                 duration: isMainCenter ? 0.38f : 0.28f);
 
             if (isMainCenter)
@@ -800,6 +839,8 @@ namespace KhiVanChiTu.Remake
                 _yinYangRoot.position = new Vector3(center.x, 0.08f, center.z);
                 _yinYangRoot.localScale = Vector3.one * 0.4f;
                 _yinYangRoot.gameObject.SetActive(true);
+                _yinYangDuration = dur;
+                _yinYangMaxScale = pvpCompact ? 2.5f : 3.6f;
                 _yinYangTimer = dur;
             }
             SpawnDomeBurst(center, 0.4f, 3.2f, 0.42f,
@@ -809,9 +850,9 @@ namespace KhiVanChiTu.Remake
 
         // 3. SKILL 3: VAN KIEM QUY TONG (Phase 9: 6-Step Cinematic Gate of Babylon Barrage + Colossal Overhead Finisher!)
         public void SpawnWanJianVolley(Vector3 targetPos) =>
-            SpawnWanJianVolley(targetPos, RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerTransformRef : null, null, false, null);
+            SpawnWanJianVolley(targetPos, RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerTransformRef : null, null, false, null, 1f);
 
-        public void SpawnWanJianVolley(Vector3 targetPos, Transform playerTr, Transform primaryTarget = null, bool isPvpCompact = false, Action onMegaImpact = null)
+        public void SpawnWanJianVolley(Vector3 targetPos, Transform playerTr, Transform primaryTarget = null, bool isPvpCompact = false, Action onMegaImpact = null, float playbackSpeed = 1f)
         {
             TryClaimDominantFlash(VfxVisualPriority.MajorEvent, isPvpCompact ? 1.85f : 2.2f);
             Mesh heroSwordMesh = _bank != null ? _bank.sword3DMesh : null;
@@ -825,7 +866,7 @@ namespace KhiVanChiTu.Remake
             var gateVfx = RemakeWanJianGateVfx.EnsureCreated(heroSwordMesh);
             if (gateVfx != null)
             {
-                gateVfx.PlayWanJianBarrage(playerTr, targetPos, resolvedTarget, isPvpCompact, onMegaImpact);
+                gateVfx.PlayWanJianBarrage(playerTr, targetPos, resolvedTarget, isPvpCompact, onMegaImpact, overridePortalCount: -1, playbackSpeed: playbackSpeed);
                 return;
             }
 
@@ -1047,7 +1088,7 @@ namespace KhiVanChiTu.Remake
                 {
                     _hitStopActive = false;
                     _hitStopRemaining = 0f;
-                    Time.timeScale = 1f;
+                    TimeScaleCoordinator.EndHitStop();
                 }
             }
 
@@ -1073,11 +1114,12 @@ namespace KhiVanChiTu.Remake
                 _loiPhatNextBoltTimer -= dt;
                 if (_loiPhatNextBoltTimer <= 0f)
                 {
-                    bool firstCenter = _loiPhatStormRemaining >= 3.2f;
+                    bool firstCenter = _loiPhatFirstBoltPending;
+                    _loiPhatFirstBoltPending = false;
                     _loiPhatNextBoltTimer = 0.44f;
                     Vector3 strikePos = firstCenter
                         ? _loiPhatStormCenter
-                        : _loiPhatStormCenter + new Vector3(UnityEngine.Random.Range(-5.2f, 5.2f), 0f, UnityEngine.Random.Range(-5.2f, 5.2f));
+                        : _loiPhatStormCenter + new Vector3(UnityEngine.Random.Range(-_loiPhatSpreadRadius, _loiPhatSpreadRadius), 0f, UnityEngine.Random.Range(-_loiPhatSpreadRadius, _loiPhatSpreadRadius));
                     EmitLoiPhatStormStrike(strikePos, firstCenter);
                 }
             }
@@ -1273,9 +1315,9 @@ namespace KhiVanChiTu.Remake
                 }
                 else
                 {
-                    float grow = Mathf.Clamp01((4.6f - _yinYangTimer) / 0.28f);
+                    float grow = Mathf.Clamp01((_yinYangDuration - _yinYangTimer) / 0.28f);
                     float fadeOut = Mathf.Clamp01(_yinYangTimer / 0.35f);
-                    float sc = Mathf.SmoothStep(0.3f, 3.6f, grow) * Mathf.Lerp(0.85f, 1f, fadeOut);
+                    float sc = Mathf.SmoothStep(0.3f, _yinYangMaxScale, grow) * Mathf.Lerp(0.85f, 1f, fadeOut);
                     _yinYangRoot.localScale = new Vector3(sc, Mathf.Lerp(0.2f, 1.0f, fadeOut), sc);
                     if (_yinYangInnerDisc != null) _yinYangInnerDisc.Rotate(0f, 82f * dt, 0f, Space.Self);
                     if (_yinYangOuterRune != null) _yinYangOuterRune.Rotate(0f, -54f * dt, 0f, Space.Self);
@@ -1326,15 +1368,16 @@ namespace KhiVanChiTu.Remake
                             if (_palmDescentPillar != null) _palmDescentPillar.gameObject.SetActive(false);
 
                             // Exact-frame slam explosions + golden impact starburst + seared ground palm-print + @vibeggvn hit-stop & "ẦM!"!
+                            var palmBudget = RenderQualityBudget.ResolveCurrent();
                             if (_bank != null)
                             {
                                 if (_bank.prefabPalmImpactYellow != null)
                                     PlayPooledPrefab(_bank.prefabPalmImpactYellow, _palmImpactPos + Vector3.up * 0.45f, Quaternion.identity, 2.15f, 1.35f, poolSize: 2);
-                                if (_bank.prefabPalmLightBurst != null)
+                                if (palmBudget.enableCommercialSecondaryVfx && _bank.prefabPalmLightBurst != null)
                                     PlayPooledPrefab(_bank.prefabPalmLightBurst, _palmImpactPos + Vector3.up * 0.55f, Quaternion.identity, 2.25f, 1.10f, poolSize: 2);
                                 if (_bank.prefabGroundExplosion != null)
                                     PlayPooledPrefab(_bank.prefabGroundExplosion, _palmImpactPos + Vector3.up * 0.12f, Quaternion.identity, 2.25f, 1.55f, poolSize: 2);
-                                if (_bank.prefabCartoonCloudExplosion != null)
+                                if (palmBudget.enableCommercialSecondaryVfx && _bank.prefabCartoonCloudExplosion != null)
                                     PlayPooledPrefab(_bank.prefabCartoonCloudExplosion, _palmImpactPos + Vector3.up * 0.45f, Quaternion.identity, 1.65f, 1.50f, poolSize: 2);
                             }
 
@@ -1614,10 +1657,14 @@ namespace KhiVanChiTu.Remake
             _levelUpRuneDisc = lvRuneGo.transform;
             _levelUpRoot.gameObject.SetActive(false);
 
-            // Soul Absorption Stream Pool
-            var soulGo = new GameObject("RemakeSoulOrbPool");
-            soulGo.transform.SetParent(transform, false);
-            _soulOrbPool = soulGo.AddComponent<RemakeSoulOrbPool>();
+            // Soul Absorption Stream Pool (reuse existing scene singleton if already awake so duplicate Awake never kills it!)
+            _soulOrbPool = RemakeSoulOrbPool.Instance != null ? RemakeSoulOrbPool.Instance : FindAnyObjectByType<RemakeSoulOrbPool>();
+            if (_soulOrbPool == null)
+            {
+                var soulGo = new GameObject("RemakeSoulOrbPool");
+                soulGo.transform.SetParent(transform, false);
+                _soulOrbPool = soulGo.AddComponent<RemakeSoulOrbPool>();
+            }
 
             EnsureTribulationVfxLoaded();
 
@@ -1628,24 +1675,30 @@ namespace KhiVanChiTu.Remake
         private void PrewarmCommercialVfxPools()
         {
             if (_bank == null) return;
-            EnsurePrefabPool(_bank.prefabSlashCombo1, 2);
-            EnsurePrefabPool(_bank.prefabSlashCombo2, 2);
-            EnsurePrefabPool(_bank.prefabSlashCombo3, 2);
-            EnsurePrefabPool(_bank.prefabHitImpact, 3);
-            EnsurePrefabPool(_bank.prefabCritImpact, 2);
-            EnsurePrefabPool(_bank.prefabGroundExplosion, 2);
-            EnsurePrefabPool(_bank.prefabLightningStrike, 3);
+            var budget = RenderQualityBudget.ResolveCurrent();
+            EnsurePrefabPool(_bank.prefabSlashCombo1, 3);
+            EnsurePrefabPool(_bank.prefabSlashCombo2, 3);
+            EnsurePrefabPool(_bank.prefabSlashCombo3, 3);
+            EnsurePrefabPool(_bank.prefabHitImpact, 6);
+            EnsurePrefabPool(_bank.prefabCritImpact, 4);
+            if (!budget.isSoftwareUltraLow)
+                EnsurePrefabPool(_bank.prefabBloodSplash, 6);
+            EnsurePrefabPool(_bank.prefabGroundExplosion, 3);
+            EnsurePrefabPool(_bank.prefabLightningStrike, 4);
             EnsurePrefabPool(_bank.prefabMagicCircle, 2);
-            EnsurePrefabPool(_bank.prefabSwordRainImpact, 2);
-            EnsurePrefabPool(_bank.prefabDeathPoof, 2);
+            EnsurePrefabPool(_bank.prefabSwordRainImpact, 4);
+            EnsurePrefabPool(_bank.prefabDeathPoof, 5);
             EnsurePrefabPool(_bank.prefabBossExplosion, 1);
             EnsurePrefabPool(_bank.prefabLevelUpAura, 1);
-            EnsurePrefabPool(_bank.prefabCartoonBoom, 2);
-            EnsurePrefabPool(_bank.prefabCartoonCloudExplosion, 2);
-            EnsurePrefabPool(_bank.prefabCartoonStars, 2);
             EnsurePrefabPool(_bank.prefabPalmImpactYellow, 2);
-            EnsurePrefabPool(_bank.prefabPalmLightBurst, 2);
-            EnsurePrefabPool(_bank.prefabSwordCrossHit, 4);
+            if (budget.enableCommercialSecondaryVfx)
+            {
+                EnsurePrefabPool(_bank.prefabCartoonBoom, 2);
+                EnsurePrefabPool(_bank.prefabCartoonCloudExplosion, 3);
+                EnsurePrefabPool(_bank.prefabCartoonStars, 4);
+                EnsurePrefabPool(_bank.prefabPalmLightBurst, 2);
+                EnsurePrefabPool(_bank.prefabSwordCrossHit, 5);
+            }
         }
 
         private GameObject CreateMeshNode(string name, Mesh mesh, Material mat, out MeshRenderer mr, Transform parentOverride = null)
@@ -1698,6 +1751,15 @@ namespace KhiVanChiTu.Remake
 
             pick.root.position = new Vector3(pos.x, 0.04f, pos.z);
             pick.root.localScale = new Vector3(startRad, startRad * 0.6f, startRad);
+            // Upload initial MPB before activating so frame-0 never flashes the previous burst's stale color/dissolve!
+            if (pick.renderer != null)
+            {
+                pick.renderer.GetPropertyBlock(_mpb);
+                _mpb.SetColor(PropMainColor, mainCol);
+                _mpb.SetColor(PropRimColor, rimCol);
+                _mpb.SetFloat(PropDissolve, 0f);
+                pick.renderer.SetPropertyBlock(_mpb);
+            }
             pick.root.gameObject.SetActive(true);
         }
 
@@ -1719,6 +1781,15 @@ namespace KhiVanChiTu.Remake
 
             pick.root.SetPositionAndRotation(new Vector3(pos.x, 0.055f, pos.z), Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
             pick.root.localScale = new Vector3(radius, 1f, radius);
+            if (pick.renderer != null)
+            {
+                pick.renderer.GetPropertyBlock(_mpb);
+                _mpb.SetFloat(PropShapeMode, 3f);
+                _mpb.SetFloat(PropFillProgress, 0f);
+                _mpb.SetColor(PropBorderColor, borderHdr);
+                _mpb.SetColor(PropFillColor, fillHdr);
+                pick.renderer.SetPropertyBlock(_mpb);
+            }
             pick.root.gameObject.SetActive(true);
         }
 
@@ -1790,11 +1861,21 @@ namespace KhiVanChiTu.Remake
             if (_prefabPools.TryGetValue(prefab, out var existing))
                 return existing;
 
+            if (_inactivePoolStaging == null)
+            {
+                var stagingGo = new GameObject("_InactiveVfxStaging");
+                stagingGo.transform.SetParent(transform, false);
+                stagingGo.SetActive(false);
+                _inactivePoolStaging = stagingGo.transform;
+            }
+
             var pool = new PooledPrefabSlot[Mathf.Max(1, poolSize)];
             for (int i = 0; i < pool.Length; i++)
             {
-                var inst = Instantiate(prefab, transform);
+                // Instantiate under inactive staging parent so CFXR_Effect / playOnAwake never fire before stripping!
+                var inst = Instantiate(prefab, _inactivePoolStaging);
                 inst.name = $"Pool_{prefab.name}_{i}";
+                inst.SetActive(false);
                 // Strip auto-destroy / camera-shake helper scripts (e.g. CFXR_Effect) and dynamic lights for WebGL/Mobile pooling!
                 foreach (var mb in inst.GetComponentsInChildren<MonoBehaviour>(true))
                 {
@@ -1819,7 +1900,7 @@ namespace KhiVanChiTu.Remake
                     main.playOnAwake = false;
                     main.stopAction = ParticleSystemStopAction.None;
                 }
-                inst.SetActive(false);
+                inst.transform.SetParent(transform, false);
                 pool[i] = new PooledPrefabSlot { root = inst, systems = systems, remaining = 0f };
             }
             _prefabPools[prefab] = pool;
@@ -1844,11 +1925,12 @@ namespace KhiVanChiTu.Remake
             chosen.root.transform.SetPositionAndRotation(pos, rot);
             chosen.root.transform.localScale = Vector3.one * Mathf.Max(0.1f, uniformScale);
             chosen.root.SetActive(true);
+            // O(N) non-recursive restart: chosen.systems already contains every descendant ParticleSystem!
             for (int p = 0; p < chosen.systems.Length; p++)
             {
                 if (chosen.systems[p] == null) continue;
-                chosen.systems[p].Clear(true);
-                chosen.systems[p].Play(true);
+                chosen.systems[p].Clear(false);
+                chosen.systems[p].Play(false);
             }
             if (!wasActive) _activePrefabSlots.Add(chosen);
         }
@@ -1913,6 +1995,7 @@ namespace KhiVanChiTu.Remake
             main.startColor = startColor;
             main.gravityModifier = 0.12f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 96;
 
             var em = ps.emission; em.enabled = false;
             var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Sphere; shape.radius = 0.12f;
@@ -1950,6 +2033,7 @@ namespace KhiVanChiTu.Remake
             main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.68f);
             main.startColor = new Color(1.0f, 0.88f, 0.36f, 0.96f);
             main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 24;
 
             var em = ps.emission; em.enabled = false;
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.18f;
@@ -1988,6 +2072,7 @@ namespace KhiVanChiTu.Remake
             main.startColor = tint;
             main.gravityModifier = -0.35f;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 96;
 
             var em = ps.emission; em.enabled = false;
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.32f;
@@ -2021,6 +2106,7 @@ namespace KhiVanChiTu.Remake
             main.startSize = endSize;
             main.startColor = tint;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 32;
 
             var em = ps.emission; em.enabled = false;
             var sh = ps.shape; sh.enabled = false;

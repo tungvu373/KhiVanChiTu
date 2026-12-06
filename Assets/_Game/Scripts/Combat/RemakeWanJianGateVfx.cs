@@ -73,6 +73,7 @@ namespace KhiVanChiTu.Remake
             public Quaternion stickRot;
             public Vector3 wobbleAxis;
             public Transform impaledTarget;
+            public Vector3 targetBodyOffset;
             public Vector3 impaledLocalOffset;
             public Quaternion impaledLocalRot;
             public bool isBossFinisher;
@@ -81,6 +82,8 @@ namespace KhiVanChiTu.Remake
         private Material _portalMat;
         private Material _weaponMat;
         private Material _trailMat;
+        private bool _ownsTrailMat;
+        private bool _ownsLongSwordMesh;
         private MaterialPropertyBlock _mpb;
 
         private Mesh _quadMesh;
@@ -113,13 +116,20 @@ namespace KhiVanChiTu.Remake
         private float _castElapsed;
         private float _castTotalDuration;
         private bool _castRunning;
+        private float _playbackSpeed = 1f;
+        private bool _activeTrailsEnabled = true;
         private Action _onMegaImpactCallback;
         private bool _initialized;
+        private static Gradient _sharedTrailGradient;
 
         public bool IsPlaying => _castRunning || _megaActive;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatic() => Instance = null;
+        private static void ResetStatic()
+        {
+            Instance = null;
+            _sharedTrailGradient = null;
+        }
 
         public static RemakeWanJianGateVfx EnsureCreated(Mesh baseSwordMesh = null)
         {
@@ -129,7 +139,7 @@ namespace KhiVanChiTu.Remake
                 return Instance;
             }
             var go = new GameObject("RemakeWanJianGateVfx");
-            DontDestroyOnLoad(go);
+            if (Application.isPlaying) DontDestroyOnLoad(go);
             Instance = go.AddComponent<RemakeWanJianGateVfx>();
             Instance.Initialize(baseSwordMesh);
             return Instance;
@@ -137,6 +147,12 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            if (_portalMat != null) Destroy(_portalMat);
+            if (_weaponMat != null) Destroy(_weaponMat);
+            if (_ownsTrailMat && _trailMat != null) Destroy(_trailMat);
+            if (_ownsLongSwordMesh && _longSwordMesh != null) Destroy(_longSwordMesh);
+            if (_wingedSwordMesh != null) Destroy(_wingedSwordMesh);
+            if (_spearMesh != null) Destroy(_spearMesh);
             if (Instance == this) Instance = null;
         }
 
@@ -146,6 +162,7 @@ namespace KhiVanChiTu.Remake
             _initialized = true;
             _mpb = new MaterialPropertyBlock();
 
+            var bank = RemakeStylizedVfxBankSO.Load();
             var resPortalMat = Resources.Load<Material>("VFX/Mat_WanJianGoldenPortal");
             var resWeaponMat = Resources.Load<Material>("VFX/Mat_WanJianClipWeapon");
             Shader portalSh = Shader.Find("KhiVanChiTu/VFX/URP_GoldenGatePortal") ?? Shader.Find("Universal Render Pipeline/Unlit");
@@ -154,15 +171,44 @@ namespace KhiVanChiTu.Remake
 
             _portalMat = resPortalMat != null ? new Material(resPortalMat) : new Material(portalSh) { name = "Mat_WanJianGoldenPortal" };
             _weaponMat = resWeaponMat != null ? new Material(resWeaponMat) : new Material(weaponSh) { name = "Mat_WanJianClipWeapon" };
-            _trailMat  = new Material(trailSh)  { name = "Mat_WanJianTrail" };
-            if (_trailMat.HasProperty("_BaseColor")) _trailMat.SetColor("_BaseColor", new Color(1.0f, 0.85f, 0.28f, 0.92f));
-            if (_trailMat.HasProperty("_Color")) _trailMat.SetColor("_Color", new Color(1.0f, 0.85f, 0.28f, 0.92f));
+            if (bank != null && bank.matSoftStreak != null)
+            {
+                _trailMat = bank.matSoftStreak;
+                _ownsTrailMat = false;
+            }
+            else
+            {
+                _trailMat = new Material(trailSh) { name = "Mat_WanJianTrail" };
+                _ownsTrailMat = true;
+                if (_trailMat.HasProperty("_Surface"))
+                {
+                    _trailMat.SetFloat("_Surface", 1f);
+                    _trailMat.SetFloat("_Blend", 1f);
+                    _trailMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                    _trailMat.SetFloat("_DstBlend", (float)BlendMode.One);
+                    _trailMat.SetFloat("_ZWrite", 0f);
+                    _trailMat.SetOverrideTag("RenderType", "Transparent");
+                    _trailMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _trailMat.renderQueue = (int)RenderQueue.Transparent + 5;
+                }
+                if (_trailMat.HasProperty("_BaseColor")) _trailMat.SetColor("_BaseColor", new Color(1.0f, 0.85f, 0.28f, 0.92f));
+                if (_trailMat.HasProperty("_Color")) _trailMat.SetColor("_Color", new Color(1.0f, 0.85f, 0.28f, 0.92f));
+            }
 
-            var tmpQ = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var tmpQ = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
             _quadMesh = tmpQ.GetComponent<MeshFilter>().sharedMesh;
-            Destroy(tmpQ);
+            if (Application.isPlaying) Destroy(tmpQ); else DestroyImmediate(tmpQ);
 
-            _longSwordMesh = baseSwordMesh != null ? baseSwordMesh : BuildWingedSwordMesh(isBroadWing: false);
+            if (baseSwordMesh != null)
+            {
+                _longSwordMesh = baseSwordMesh;
+                _ownsLongSwordMesh = false;
+            }
+            else
+            {
+                _longSwordMesh = BuildWingedSwordMesh(isBroadWing: false);
+                _ownsLongSwordMesh = true;
+            }
             _wingedSwordMesh = BuildWingedSwordMesh(isBroadWing: true);
             _spearMesh = BuildImperialSpearMesh();
 
@@ -197,7 +243,8 @@ namespace KhiVanChiTu.Remake
             Transform primaryTarget = null,
             bool isPvpCompact = false,
             Action onMegaFinisherImpact = null,
-            int overridePortalCount = -1)
+            int overridePortalCount = -1,
+            float playbackSpeed = 1f)
         {
             Initialize(_longSwordMesh);
             StopAllImmediately();
@@ -206,10 +253,14 @@ namespace KhiVanChiTu.Remake
             _activePrimaryTarget = primaryTarget;
             _activeTargetPos = targetWorldPos;
             _activeIsPvp = isPvpCompact;
+            _playbackSpeed = Mathf.Clamp(playbackSpeed, 0.5f, 3.0f);
             _activeSpreadRadius = isPvpCompact ? 1.45f : 4.2f;
             _onMegaImpactCallback = onMegaFinisherImpact;
             _castElapsed = 0f;
             _castRunning = true;
+
+            var budget = RenderQualityBudget.ResolveCurrent();
+            _activeTrailsEnabled = budget.wanJianEnableTrails;
 
             int desiredPortals;
             if (overridePortalCount > 0)
@@ -218,11 +269,11 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                var dens = GraphicsSettingsService.Instance != null ? GraphicsSettingsService.Instance.Settings.vfxDensity : RemakeVfxDensity.Full;
-                desiredPortals = dens == RemakeVfxDensity.Minimal ? 12 : (isPvpCompact ? 18 : 24);
+                int basePortals = isPvpCompact ? 14 : 20;
+                desiredPortals = Mathf.Clamp(Mathf.Min(basePortals, budget.wanJianMaxPortals), 4, MaxPortals);
             }
 
-            int wavesPerPortal = overridePortalCount == 1 ? 1 : (isPvpCompact ? 2 : 2);
+            int wavesPerPortal = overridePortalCount == 1 ? 1 : Mathf.Clamp(budget.wanJianMaxWaves, 1, 2);
             float maxFinishTime = 0f;
 
             for (int i = 0; i < desiredPortals; i++)
@@ -285,6 +336,10 @@ namespace KhiVanChiTu.Remake
         {
             _castRunning = false;
             _megaActive = false;
+            _onMegaImpactCallback = null;
+            _activeCaster = null;
+            _activePrimaryTarget = null;
+            _megaTargetTr = null;
             for (int i = 0; i < MaxPortals; i++)
             {
                 if (_portals[i]?.root != null) _portals[i].root.gameObject.SetActive(false);
@@ -294,17 +349,19 @@ namespace KhiVanChiTu.Remake
             {
                 if (_projs[i] == null) continue;
                 _projs[i].phase = ProjPhase.Inactive;
+                _projs[i].impaledTarget = null;
                 if (_projs[i].root != null) _projs[i].root.gameObject.SetActive(false);
                 if (_projs[i].trail != null) { _projs[i].trail.emitting = false; _projs[i].trail.Clear(); }
             }
             if (_megaPortalRoot != null) _megaPortalRoot.gameObject.SetActive(false);
             if (_megaSword?.root != null) _megaSword.root.gameObject.SetActive(false);
+            if (_megaSword?.trail != null) { _megaSword.trail.emitting = false; _megaSword.trail.Clear(); }
         }
 
         private void Update()
         {
             if (!_initialized) return;
-            float dt = Time.deltaTime;
+            float dt = Time.deltaTime * _playbackSpeed;
             if (dt <= 0f) return;
 
             if (_castRunning)
@@ -356,7 +413,6 @@ namespace KhiVanChiTu.Remake
                 float alpha = 1f;
                 if (p.wavesRemaining <= 0 && p.nextWaveTimer <= 0f)
                 {
-                    float closeT = (localT - p.drawDuration) * 0.45f;
                     alpha = Mathf.Clamp01(1f - Mathf.Max(0f, p.nextWaveTimer < -0.25f ? (-p.nextWaveTimer - 0.25f) * 2.5f : 0f));
                     if (alpha <= 0.02f)
                     {
@@ -426,6 +482,7 @@ namespace KhiVanChiTu.Remake
                     UnityEngine.Random.Range(-0.28f, 0.28f),
                     UnityEngine.Random.Range(0.45f, 1.25f),
                     UnityEngine.Random.Range(-0.22f, 0.22f));
+                slot.targetBodyOffset = bodyJitter;
                 slot.impactPos = _activePrimaryTarget.position + bodyJitter;
             }
             else
@@ -503,15 +560,18 @@ namespace KhiVanChiTu.Remake
                         if (s.trail != null)
                         {
                             s.trail.Clear();
-                            s.trail.emitting = true;
+                            s.trail.emitting = _activeTrailsEnabled;
                         }
                     }
                 }
                 else if (s.phase == ProjPhase.Flying)
                 {
                     // Step 4b: High-speed launch with golden trail!
-                    if (s.impaledTarget != null)
-                        s.impactPos = s.impaledTarget.position + new Vector3(0f, 0.88f, 0f);
+                    bool targetAlive = s.impaledTarget != null && s.impaledTarget.gameObject.activeInHierarchy;
+                    if (targetAlive)
+                        s.impactPos = s.impaledTarget.position + s.targetBodyOffset;
+                    else if (s.impaledTarget != null)
+                        s.impaledTarget = null;
 
                     float u = Mathf.Clamp01(s.elapsed / Mathf.Max(0.05f, s.flightDur));
                     float ease = u * u;
@@ -528,7 +588,7 @@ namespace KhiVanChiTu.Remake
                         ApplyWeaponBlock(s.mr, Vector3.zero, Vector3.forward, clipEnabled: false, glint: -0.4f, s.weaponArchetype);
 
                         // Step 5: Impact!
-                        if (s.impaledTarget != null)
+                        if (s.impaledTarget != null && s.impaledTarget.gameObject.activeInHierarchy)
                         {
                             // Pierce straight THROUGH body so blade tip protrudes out the back & lodges into target!
                             s.phase = ProjPhase.TargetImpaled;
@@ -582,15 +642,23 @@ namespace KhiVanChiTu.Remake
                 else if (s.phase == ProjPhase.TargetImpaled)
                 {
                     // Stay visibly skewered through target (porcupine effect + stagger wobble!)
-                    if (s.impaledTarget != null)
+                    if (s.impaledTarget != null && s.impaledTarget.gameObject.activeInHierarchy)
                     {
                         float wobble = Mathf.Sin(s.elapsed * 32f) * Mathf.Exp(-s.elapsed * 4.5f) * 4.5f;
                         s.root.position = s.impaledTarget.TransformPoint(s.impaledLocalOffset);
                         s.root.rotation = s.impaledTarget.rotation * s.impaledLocalRot * Quaternion.Euler(wobble, 0f, 0f);
                     }
+                    else
+                    {
+                        s.phase = ProjPhase.Inactive;
+                        s.impaledTarget = null;
+                        s.root.gameObject.SetActive(false);
+                        continue;
+                    }
                     if (s.elapsed >= s.lingerDur)
                     {
                         s.phase = ProjPhase.Inactive;
+                        s.impaledTarget = null;
                         s.root.gameObject.SetActive(false);
                     }
                 }
@@ -604,7 +672,7 @@ namespace KhiVanChiTu.Remake
             if (_megaElapsed < _megaOpenDelay) return;
 
             float localT = _megaElapsed - _megaOpenDelay;
-            Vector3 targetPos = _megaTargetTr != null ? _megaTargetTr.position : _megaTargetPos;
+            Vector3 targetPos = (_megaTargetTr != null && _megaTargetTr.gameObject.activeInHierarchy) ? _megaTargetTr.position : _megaTargetPos;
             Vector3 portalWorldPos = targetPos + Vector3.up * 6.2f;
 
             // Portal opens horizontally overhead facing straight DOWN!
@@ -646,7 +714,7 @@ namespace KhiVanChiTu.Remake
                 else if (localT < 0.72f)
                 {
                     // Blistering vertical plunge straight down onto target!
-                    if (_megaSword.trail != null && !_megaSword.trail.emitting) _megaSword.trail.emitting = true;
+                    if (_megaSword.trail != null && _activeTrailsEnabled && !_megaSword.trail.emitting) _megaSword.trail.emitting = true;
                     float u = Mathf.Clamp01((localT - 0.54f) / 0.18f);
                     float y = Mathf.Lerp(portalWorldPos.y - 0.65f, targetPos.y + 0.55f, u * u);
                     _megaSword.root.SetPositionAndRotation(new Vector3(targetPos.x, y, targetPos.z), downRot);
@@ -759,11 +827,14 @@ namespace KhiVanChiTu.Remake
             tr.endWidth = 0.01f;
             tr.minVertexDistance = 0.12f;
             tr.emitting = false;
-            var grad = new Gradient();
-            grad.SetKeys(
-                new[] { new GradientColorKey(new Color(1f, 0.96f, 0.65f), 0f), new GradientColorKey(new Color(1f, 0.64f, 0.14f), 1f) },
-                new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
-            tr.colorGradient = grad;
+            if (_sharedTrailGradient == null)
+            {
+                _sharedTrailGradient = new Gradient();
+                _sharedTrailGradient.SetKeys(
+                    new[] { new GradientColorKey(new Color(1f, 0.96f, 0.65f), 0f), new GradientColorKey(new Color(1f, 0.64f, 0.14f), 1f) },
+                    new[] { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0f, 1f) });
+            }
+            tr.colorGradient = _sharedTrailGradient;
 
             go.SetActive(false);
             return new WeaponProjSlot { root = go.transform, mf = mf, mr = mr, trail = tr, phase = ProjPhase.Inactive };

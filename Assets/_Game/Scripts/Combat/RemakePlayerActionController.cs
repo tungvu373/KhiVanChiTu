@@ -134,7 +134,23 @@ namespace KhiVanChiTu.Remake
 
         private Transform _femaleVisual;
         private Transform _maleVisual;
+        private RemakeCharacterAppearanceController _femaleAppearance;
+        private RemakeCharacterAppearanceController _maleAppearance;
         private Camera _cachedMainCam;
+        private static readonly int HashTribulation = Animator.StringToHash("Tribulation");
+        private static readonly Vector3[] ContextSteerRays = BuildContextSteerRays();
+
+        private static Vector3[] BuildContextSteerRays()
+        {
+            const int rayCount = 12;
+            var rays = new Vector3[rayCount];
+            for (int i = 0; i < rayCount; i++)
+            {
+                float ang = (i / (float)rayCount) * Mathf.PI * 2f;
+                rays[i] = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            }
+            return rays;
+        }
         private RemakeCloudCushionVfx _cloudCushion;
         private Mesh[] _swordTierMeshes;
         private Material[] _swordTierMaterials;
@@ -193,7 +209,11 @@ namespace KhiVanChiTu.Remake
         private GameplayEngine _subscribedEngine;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatic() => Instance = null;
+        private static void ResetStatic()
+        {
+            Instance = null;
+            OnAutoBattleChanged = null;
+        }
 
         public void Initialize(
             Transform femaleVisual,
@@ -205,6 +225,8 @@ namespace KhiVanChiTu.Remake
             Instance = this;
             _femaleVisual = femaleVisual;
             _maleVisual = maleVisual;
+            _femaleAppearance = _femaleVisual != null ? RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject) : null;
+            _maleAppearance = _maleVisual != null ? RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject) : null;
             _cloudCushion = cloudCushion;
             _swordTierMeshes = swordMeshes;
             _swordTierMaterials = swordMats;
@@ -255,17 +277,29 @@ namespace KhiVanChiTu.Remake
         {
             var eng = GameplayEngine.Instance;
             if (_femaleVisual != null)
-                RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject)?.ApplyFromEngine(RemakeCharacterGender.Female, eng);
+            {
+                if (_femaleAppearance == null) _femaleAppearance = RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject);
+                _femaleAppearance?.ApplyFromEngine(RemakeCharacterGender.Female, eng);
+            }
             if (_maleVisual != null)
-                RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject)?.ApplyFromEngine(RemakeCharacterGender.Male, eng);
+            {
+                if (_maleAppearance == null) _maleAppearance = RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject);
+                _maleAppearance?.ApplyFromEngine(RemakeCharacterGender.Male, eng);
+            }
         }
 
         private void SetActiveAppearanceMeditation(bool seriousClosedEyes)
         {
             if (_femaleVisual != null)
-                RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject)?.SetMeditatingExpression(seriousClosedEyes);
+            {
+                if (_femaleAppearance == null) _femaleAppearance = RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject);
+                _femaleAppearance?.SetMeditatingExpression(seriousClosedEyes);
+            }
             if (_maleVisual != null)
-                RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject)?.SetMeditatingExpression(seriousClosedEyes);
+            {
+                if (_maleAppearance == null) _maleAppearance = RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject);
+                _maleAppearance?.SetMeditatingExpression(seriousClosedEyes);
+            }
         }
 
         private void HandleEngineSkillCast(int slot, Vector3 targetPos, double dmg, bool crit)
@@ -343,6 +377,8 @@ namespace KhiVanChiTu.Remake
 
         private void TickAction(float dt)
         {
+            if (SceneFlowController.Instance != null && (!SceneFlowController.Instance.IsInGame || SceneFlowController.Instance.IsTransitioning))
+                return;
             var engine = GameplayEngine.Instance;
             EnsureEngineSubscription(engine);
             bool respawning = engine != null && engine.IsRespawning;
@@ -366,7 +402,9 @@ namespace KhiVanChiTu.Remake
             // Keep Auto-Battle & Dodge active in afkDimMode when enemies are present so AFK players don't die frozen!
             // Sit peacefully in meditation when in Tribulation, Injury Seclusion (5m post-duel defeat), or between waves.
             bool hasLiveThreat = RemakeArenaController.Instance != null && RemakeArenaController.Instance.HasAliveTarget();
-            bool inInjurySeclusion = SaveService.Current != null && SaveService.Current.injurySeclusionEndUtcSeconds > System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            bool inInjurySeclusion = engine != null
+                ? engine.IsInInjurySeclusion
+                : (SaveService.Current != null && SaveService.Current.injurySeclusionEndUtcSeconds > GameplayEngine.GetAuthoritativeUtcNowSeconds());
             IsMeditating = inTrib || inInjurySeclusion || (afkSit && !hasLiveThreat);
             SetActiveAppearanceMeditation(IsMeditating && !respawning);
             if (respawning || IsMeditating)
@@ -404,7 +442,7 @@ namespace KhiVanChiTu.Remake
                         else
                         {
                             _dieAnimPlayed = false;
-                            string medState = inTrib && _activeRig.animator.HasState(0, Animator.StringToHash("Tribulation"))
+                            string medState = inTrib && _activeRig.animator.HasState(0, HashTribulation)
                                 ? "Tribulation"
                                 : "Sitting";
                             PlayAnimatorState(_activeRig, medState, 0.14f, forceRestart: false);
@@ -600,14 +638,16 @@ namespace KhiVanChiTu.Remake
             {
                 _dashTimer -= dt;
                 float dashSpeed = DashDistance / DashDurationSec;
-                MoveWithinArena(_dashDir * (dashSpeed * dt));
-                SmoothFaceDirection(_dashDir, dt * 24f);
+                MoveWithinArena(_dashDir * (dashSpeed * dt), dt);
+                SmoothFaceDirection(_dashDir, dt * 3.5f);
+                if (_dashTimer <= 0f)
+                    SetHandSwordTrailEmitting(false);
                 UpdateClipAnimatorLocomotionAndSheathe(dt, ridingActive);
                 return;
             }
 
-            // 4. Melee 3-Hit Combo execution (also enabled on Flying Sword when monsters get close!)
-            if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f)
+            // 4. Melee 3-Hit Combo execution (also enabled on Flying Sword; wait briefly during skill cast animation!)
+            if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f && _skillAnimTimer <= 0.25f)
             {
                 BeginNextComboSlash(arena);
             }
@@ -621,12 +661,12 @@ namespace KhiVanChiTu.Remake
                 if (desiredMoveWorld.sqrMagnitude > 0.05f)
                 {
                     float glideSpeed = (ridingActive ? MoveSpeed * 0.75f : MoveSpeed * 0.58f) * (engine != null ? engine.GetMoveSpeedMultiplier() : 1f);
-                    MoveWithinArena(desiredMoveWorld * (glideSpeed * dt));
+                    MoveWithinArena(desiredMoveWorld * (glideSpeed * dt), dt);
                 }
                 else if (prog < 0.35f)
                 {
                     float lungeSpd = _comboStep == 3 ? 2.2f : 1.3f;
-                    MoveWithinArena(_attackForward * (lungeSpd * dt));
+                    MoveWithinArena(_attackForward * (lungeSpd * dt), dt);
                 }
 
                 if (!_attackHitApplied && prog >= _attackImpactNormalized)
@@ -645,6 +685,8 @@ namespace KhiVanChiTu.Remake
                 {
                     SetHandSwordTrailEmitting(false);
                 }
+                if (_attackTimer <= 0f)
+                    SetHandSwordTrailEmitting(false);
                 UpdateClipAnimatorLocomotionAndSheathe(dt, ridingActive);
                 return;
             }
@@ -656,7 +698,7 @@ namespace KhiVanChiTu.Remake
                 float rideSpeedMult = (engine != null ? engine.GetMoveSpeedMultiplier() : 1f) * (ridingActive ? SwordRidingBaseSpeedMult : 1f);
                 float activeSpeed = (_moveContinuousTimer >= 3.0f ? SprintSpeed : MoveSpeed) * rideSpeedMult;
                 _velocity = Vector3.Lerp(_velocity, desiredMoveWorld * activeSpeed, 1f - Mathf.Exp(-16f * dt));
-                MoveWithinArena(_velocity * dt);
+                MoveWithinArena(_velocity * dt, dt);
                 SmoothFaceDirection(desiredMoveWorld.normalized, dt);
 
                 _runCyclePhase += dt * 10.5f * _velocity.magnitude / MoveSpeed;
@@ -682,11 +724,8 @@ namespace KhiVanChiTu.Remake
             if (engine != null && engine.IsRespawning) return;
             if (IsMeditating)
             {
-                if (_activeRig != null && _activeRig.visualRoot != null)
-                {
-                    var app = _activeRig.visualRoot.GetComponent<RemakeCharacterAppearanceController>();
-                    if (app != null) app.ApplyMeditationHandsOnKneesIK();
-                }
+                var app = _activeRig == _maleRig ? _maleAppearance : _femaleAppearance;
+                if (app != null) app.ApplyMeditationHandsOnKneesIK();
                 return;
             }
             if (_activeRig == null || _activeRig.useAnimatorClips) return;
@@ -722,11 +761,11 @@ namespace KhiVanChiTu.Remake
         private void PlayAnimatorState(RigBoneCache rig, string stateName, float fadeSec, bool forceRestart)
         {
             if (rig == null || rig.animator == null || string.IsNullOrEmpty(stateName)) return;
-            if (!forceRestart && _currentAnimState == stateName) return;
-            _currentAnimState = stateName;
             if (!rig.visualRoot.gameObject.activeInHierarchy || rig.animator.runtimeAnimatorController == null) return;
+            if (!forceRestart && _currentAnimState == stateName) return;
             int hash = Animator.StringToHash(stateName);
             if (!rig.animator.HasState(0, hash)) return;
+            _currentAnimState = stateName;
             if (forceRestart)
                 rig.animator.CrossFadeInFixedTime(hash, fadeSec, 0, 0f);
             else
@@ -814,7 +853,7 @@ namespace KhiVanChiTu.Remake
 
         private void ExecuteComboHitDamage(RemakeArenaController arena)
         {
-            SetHandSwordTrailEmitting(false);
+            // Keep hand-sword trail emitting cleanly through the 0.16 follow-through window in TickAction!
             if (arena == null) return;
             var engine = GameplayEngine.Instance;
             if (engine == null) return;
@@ -852,7 +891,7 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private void MoveWithinArena(Vector3 delta)
+        private void MoveWithinArena(Vector3 delta, float dt)
         {
             Vector3 prev = transform.position;
             prev.y = 0f;
@@ -861,7 +900,6 @@ namespace KhiVanChiTu.Remake
             transform.position = resolved;
 
             // Project velocity onto actual slid displacement to eliminate collider ramming jitter
-            float dt = Time.deltaTime;
             if (dt > 0.0001f && delta.sqrMagnitude > 0.00001f)
             {
                 Vector3 actual = resolved - prev;
@@ -873,12 +911,12 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private void SmoothFaceDirection(Vector3 flatDir, float dtOrFactor)
+        private void SmoothFaceDirection(Vector3 flatDir, float dt)
         {
             if (flatDir.sqrMagnitude < 0.0001f) return;
             Quaternion targetRot = Quaternion.LookRotation(flatDir, Vector3.up);
-            // GAM202-style crisp 360 deg/s turning (no dizzy instant snap!)
-            float maxDeg = Mathf.Clamp(360f * Mathf.Clamp(dtOrFactor, 0.008f, 0.05f), 4f, 18f);
+            // FPS-independent crisp 360 deg/s turning (identical speed at 30/60/144Hz!)
+            float maxDeg = Mathf.Clamp(360f * Mathf.Max(0.0001f, dt), 0.1f, 35f);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, maxDeg);
         }
 
@@ -988,14 +1026,12 @@ namespace KhiVanChiTu.Remake
             float distCenter = toCenter.magnitude;
             Vector3 centerDir = distCenter > 0.2f ? (toCenter / distCenter) : Vector3.zero;
 
-            const int rayCount = 12;
             Vector3 bestDir = flatDesired;
             float bestScore = float.NegativeInfinity;
 
-            for (int i = 0; i < rayCount; i++)
+            for (int i = 0; i < ContextSteerRays.Length; i++)
             {
-                float ang = (i / (float)rayCount) * Mathf.PI * 2f;
-                Vector3 cand = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+                Vector3 cand = ContextSteerRays[i];
 
                 // Sample both near-step and lookahead-step so AI curves smoothly BEFORE reaching a wall or pillar
                 Vector3 pMid = pos + cand * (AutoLookaheadDist * 0.55f);
@@ -1235,7 +1271,22 @@ namespace KhiVanChiTu.Remake
             if (_mountSwordGo.activeSelf != visible)
             {
                 _mountSwordGo.SetActive(visible);
-                if (visible && _mountHiltParticles != null) _mountHiltParticles.Play();
+                if (_mountHiltParticles != null)
+                {
+                    if (visible)
+                    {
+                        var budget = RenderQualityBudget.ResolveCurrent();
+                        var tr = _mountHiltParticles.trails;
+                        tr.enabled = budget.enableSwordHiltParticleTrails;
+                        var em = _mountHiltParticles.emission;
+                        em.rateOverTime = budget.enableSwordHiltParticleTrails ? 20f : 6f;
+                        _mountHiltParticles.Play();
+                    }
+                    else
+                    {
+                        _mountHiltParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    }
+                }
             }
         }
 
@@ -1373,26 +1424,7 @@ namespace KhiVanChiTu.Remake
 
         private static float ComputeStaticHandBoneScale(Transform handBone, Transform visualRoot)
         {
-            if (handBone == null) return 1.25f;
-            float accum = 1f;
-            Transform cur = handBone;
-            int guard = 0;
-            while (cur != null && cur != visualRoot && guard++ < 32)
-            {
-                Vector3 ls = cur.localScale;
-                float mag = Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z)));
-                if (mag > 0.001f) accum *= mag;
-                cur = cur.parent;
-            }
-            if (visualRoot != null)
-            {
-                Vector3 vr = visualRoot.localScale;
-                float vMag = Mathf.Max(Mathf.Abs(vr.x), Mathf.Max(Mathf.Abs(vr.y), Mathf.Abs(vr.z)));
-                if (vMag > 0.05f) accum *= vMag;
-            }
-            // Multiply by canonical playerTransform resting scale (1.25f) rather than transient respawn-dissolve lossyScale!
-            const float CanonicalPlayerRootScale = 1.25f;
-            return Mathf.Clamp(accum * CanonicalPlayerRootScale, 0.25f, 500f);
+            return CharacterRigSocketUtility.ComputeStaticHandBoneScale(handBone, visualRoot);
         }
 
         public void EnsureHandSwordScaleSynced()

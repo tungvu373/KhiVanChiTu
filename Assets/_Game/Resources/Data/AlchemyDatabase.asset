@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00672839816439343b8b12d2bdf255d6, type: 3}
+  m_Name: AlchemyDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.AlchemyDatabaseSO
+  herbs:
+  - {fileID: 11400000, guid: ada7419f144a65a4a8e9c5eb94b6a9be, type: 2}
+  - {fileID: 11400000, guid: b0bb4ea6e42aa7b4db2dca067c39a779, type: 2}
+  - {fileID: 11400000, guid: 8bda10c78059735479ab69e77a094219, type: 2}
+  - {fileID: 11400000, guid: 70fac3ccde4758749ada6a817f9bdc9c, type: 2}
+  - {fileID: 11400000, guid: dfe8901556ba676489d72a35894b148a, type: 2}
+  - {fileID: 11400000, guid: e4352c7bf4c7f5e4a99e20b809559a52, type: 2}
+  pills:
+  - {fileID: 11400000, guid: 6c6ed4f06e9a47148b0f3b1a383fa7ae, type: 2}
+  - {fileID: 11400000, guid: 635ad08834f012441831c9618c68bf50, type: 2}
+  - {fileID: 11400000, guid: dc983d8d58d8cae438a71e7f305d210b, type: 2}
+  - {fileID: 11400000, guid: 6dd3f6deb4030e041ad2abc66e7ee117, type: 2}
+  - {fileID: 11400000, guid: 3110def1559dd25429db639949549db5, type: 2}
+  - {fileID: 11400000, guid: fbde0cc1db6327343b6b51025f4d62dd, type: 2}
+  - {fileID: 11400000, guid: 2f12d457067dd1041adda83bb94ef535, type: 2}
+  - {fileID: 11400000, guid: e8d643b1f18e27241b04bd38b60a50c6, type: 2}
+  alchemistRanks:
+  - rank: 1
+    displayName: "Nh\u1EA5t Ph\u1EA9m"
+    xpRequired: 0
+    qualityBonus: 0
+  - rank: 2
+    displayName: "Nh\u1ECB Ph\u1EA9m"
+    xpRequired: 60
+    qualityBonus: 0.03
+  - rank: 3
+    displayName: "Tam Ph\u1EA9m"
+    xpRequired: 180
+    qualityBonus: 0.06
+  - rank: 4
+    displayName: "T\u1EE9 Ph\u1EA9m"
+    xpRequired: 420
+    qualityBonus: 0.089999996
+  - rank: 5
+    displayName: "Ng\u0169 Ph\u1EA9m"
+    xpRequired: 900
+    qualityBonus: 0.12
+  - rank: 6
+    displayName: "L\u1EE5c Ph\u1EA9m"
+    xpRequired: 1800
+    qualityBonus: 0.14999999
+  - rank: 7
+    displayName: "Th\u1EA5t Ph\u1EA9m"
+    xpRequired: 3400
+    qualityBonus: 0.17999999
+  - rank: 8
+    displayName: "B\xE1t Ph\u1EA9m"
+    xpRequired: 6200
+    qualityBonus: 0.21
+  spiritFlames:
+  - tier: 1
+    displayName: "Ph\xE0m H\u1ECFa"
+    codexIconKey: Pills/flame_1_mortal
+    nextTierXp: 80
+  - tier: 2
+    displayName: "Thanh Li\xEAn H\u1ECFa"
+    codexIconKey: Pills/flame_2_azure_lotus
+    nextTierXp: 220
+  - tier: 3
+    displayName: "T\u1EED C\u1EF1c H\u1ECFa"
+    codexIconKey: Pills/flame_3_violet_core
+    nextTierXp: 550
+  - tier: 4
+    displayName: "Ti\xEAn Thi\xEAn H\u1ECFa"
+    codexIconKey: Pills/flame_4_immortal_gold
+    nextTierXp: 999999

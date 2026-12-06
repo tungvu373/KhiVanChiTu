@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7fc5dee6957f2a64297beb9fc1da496d, type: 3}
+  m_Name: Companion_03_JadeTurtle
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.CompanionDefinitionSO
+  companionId: 3
+  displayName: "Huy\u1EC1n Quy H\u1ED9 \u0110\u1EA1o"
+  codexIconKey: Companions/pet_jade_turtle
+  description: "+15% Kh\xED Huy\u1EBFt, +8% Gi\u1EA3m Th\u01B0\u01A1ng & -10% Ph\u1EA1t \u0110\u1ED9 Ki\u1EBFp"
+  requiredRealmIndex: 3
+  swordDamagePct: 0
+  swordSpeedPct: 0
+  critChancePct: 0
+  maxHpPct: 0.15
+  damageReductionPct: 0.08
+  tuViPct: 0
+  linhThachPct: 0
+  bossShieldBreakPct: 0
+  breakthroughPenaltyReduction: 0.1
+  autoCollectKyNgo: 0

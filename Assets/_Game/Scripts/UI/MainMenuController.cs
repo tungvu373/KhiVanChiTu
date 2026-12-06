@@ -23,6 +23,26 @@ namespace KhiVanChiTu.Remake
         private Label _startupSpinnerSub;
         private float _startupSpinnerAngle;
 
+        // First-load Student Disclaimer + Welcome + Starter Giftcodes Modal
+        private static bool _welcomeNoticeDismissedThisSession;
+        private VisualElement _welcomeNoticeOverlay;
+        private VisualElement _welcomeGiftCodeList;
+        private Button _btnWelcomeStart;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetWelcomeStaticState()
+        {
+            _welcomeNoticeDismissedThisSession = false;
+        }
+
+        public static void ResetWelcomeNoticeForTest()
+        {
+            _welcomeNoticeDismissedThisSession = false;
+        }
+
+        public bool IsWelcomeNoticeVisible =>
+            _welcomeNoticeOverlay != null && _welcomeNoticeOverlay.style.display == DisplayStyle.Flex;
+
         private VisualElement _portraitSlot;
         private VisualElement _avatarFrameSlot;
 
@@ -59,14 +79,22 @@ namespace KhiVanChiTu.Remake
         private float _rateLimitUntilTime;
         private float _otpCooldownUntilTime;
         private int _lastRateLimitShownSec = -1;
+        private int _lastOtpCooldownShownSec = -1;
+        private string _lastStartupSubText;
+        private bool _sunbeamHiddenByEco;
 
         private VisualElement _sunbeamGlint;
+        private VisualElement _topBar;
         private float _nextSunbeamTime;
         private float _sunbeamAnimProgress = -1f;
+        private bool _isBound;
+        private bool _lastFeedbackIsError;
 
         private void OnEnable()
         {
             BindUi();
+            UpdateWelcomeNoticeVisibility();
+            BootOverlayController.RegisterUiDocument(uiDocument);
             RefreshUi();
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated += UpdateFpsLabel;
@@ -78,6 +106,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDisable()
         {
+            BootOverlayController.UnregisterUiDocument(uiDocument);
             if (FpsMonitorService.Instance != null)
                 FpsMonitorService.Instance.OnFpsUpdated -= UpdateFpsLabel;
             if (GraphicsSettingsService.Instance != null)
@@ -101,8 +130,12 @@ namespace KhiVanChiTu.Remake
                     _startupSpinnerAngle = (_startupSpinnerAngle + Time.unscaledDeltaTime * 300f) % 360f;
                     if (_startupSpinnerRing != null)
                         _startupSpinnerRing.style.rotate = new Rotate(new Angle(_startupSpinnerAngle, AngleUnit.Degree));
-                    if (_startupSpinnerSub != null && !string.IsNullOrEmpty(onlineSvc.InitialSyncStageText))
-                        _startupSpinnerSub.text = onlineSvc.InitialSyncStageText;
+                    string stageTxt = onlineSvc.InitialSyncStageText;
+                    if (_startupSpinnerSub != null && !string.IsNullOrEmpty(stageTxt) && !string.Equals(stageTxt, _lastStartupSubText, System.StringComparison.Ordinal))
+                    {
+                        _lastStartupSubText = stageTxt;
+                        _startupSpinnerSub.text = stageTxt;
+                    }
                 }
             }
             if (_rateLimitUntilTime > now)
@@ -133,13 +166,21 @@ namespace KhiVanChiTu.Remake
                 if (_otpCooldownUntilTime > now)
                 {
                     int rem = Mathf.CeilToInt(_otpCooldownUntilTime - now);
-                    _btnSendOtp.SetEnabled(false);
-                    _btnSendOtp.text = $"Gửi lại ({rem}s)";
+                    if (rem != _lastOtpCooldownShownSec)
+                    {
+                        _lastOtpCooldownShownSec = rem;
+                        _btnSendOtp.SetEnabled(false);
+                        _btnSendOtp.text = $"Gửi lại ({rem}s)";
+                    }
                 }
-                else if (!_authBusy && !_btnSendOtp.enabledSelf)
+                else if (_lastOtpCooldownShownSec >= 0 || (!_authBusy && !_btnSendOtp.enabledSelf))
                 {
-                    _btnSendOtp.SetEnabled(true);
-                    _btnSendOtp.text = "Gửi Mã OTP";
+                    _lastOtpCooldownShownSec = -1;
+                    if (!_authBusy)
+                    {
+                        _btnSendOtp.SetEnabled(true);
+                        _btnSendOtp.text = "Gửi OTP";
+                    }
                 }
             }
 
@@ -147,9 +188,14 @@ namespace KhiVanChiTu.Remake
             var gfx = GraphicsSettingsService.Instance;
             if (gfx != null && (gfx.ReduceFlash || gfx.Settings.vfxDensity == RemakeVfxDensity.Minimal))
             {
-                _sunbeamGlint.style.opacity = 0f;
+                if (!_sunbeamHiddenByEco)
+                {
+                    _sunbeamHiddenByEco = true;
+                    _sunbeamGlint.style.opacity = 0f;
+                }
                 return;
             }
+            _sunbeamHiddenByEco = false;
             if (_sunbeamAnimProgress < 0f)
             {
                 if (now >= _nextSunbeamTime) _sunbeamAnimProgress = 0f;
@@ -172,13 +218,16 @@ namespace KhiVanChiTu.Remake
 
         private void BindUi()
         {
+            if (_isBound) return;
             if (uiDocument == null) uiDocument = GetComponent<UIDocument>();
             if (uiDocument != null && uiDocument.panelSettings == null)
                 uiDocument.panelSettings = Resources.Load<PanelSettings>("RemakePanelSettings");
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             if (uiDocument.rootVisualElement.childCount == 0 && uiDocument.visualTreeAsset != null)
                 uiDocument.visualTreeAsset.CloneTree(uiDocument.rootVisualElement);
+            _isBound = true;
             var root = uiDocument.rootVisualElement;
+            _topBar = root.Q("menu-top-bar");
             root.RegisterCallback<GeometryChangedEvent>(_ => ApplyMenuResponsiveLayout());
             ApplyMenuResponsiveLayout();
 
@@ -224,6 +273,7 @@ namespace KhiVanChiTu.Remake
             _startupSpinnerRing = root.Q("menu-startup-spinner-ring");
             _startupSpinnerTitle = root.Q<Label>("menu-startup-spinner-title");
             _startupSpinnerSub = root.Q<Label>("menu-startup-spinner-sub");
+            BindWelcomeNoticeOnRoot(root);
             _authSignedInBox = root.Q("auth-signedin-box");
             _authSignedInTitle = root.Q<Label>("auth-signedin-title");
             _authSignedInSub = root.Q<Label>("auth-signedin-sub");
@@ -585,11 +635,13 @@ namespace KhiVanChiTu.Remake
 
         private void SetAuthFeedback(string msg, bool isError)
         {
+            _lastFeedbackIsError = isError;
             if (_authFeedbackLabel == null) return;
             _authFeedbackLabel.text = msg ?? "";
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
             _authFeedbackLabel.style.color = isError
-                ? new Color(0.98f, 0.42f, 0.36f)
-                : new Color(0.46f, 0.88f, 0.66f);
+                ? (isLight ? new Color(0.75f, 0.14f, 0.10f) : new Color(0.98f, 0.42f, 0.36f))
+                : (isLight ? new Color(0.08f, 0.48f, 0.32f) : new Color(0.46f, 0.88f, 0.66f));
         }
 
         private void RefreshAuthTab()
@@ -601,14 +653,14 @@ namespace KhiVanChiTu.Remake
             if (_lblUsername != null)
             {
                 _lblUsername.text = _tabMode == AuthTabMode.Register
-                    ? "Tên Tài Khoản (4–20 ký tự · a-z, 0-9, _):"
-                    : "Tên Tài Khoản hoặc Email:";
+                    ? "Tên tài khoản (4–20 ký tự)"
+                    : "Tài khoản / Email";
             }
             if (_lblPassword != null)
             {
                 _lblPassword.text = _tabMode == AuthTabMode.Forgot
-                    ? "Mật Khẩu Mới (6–64 ký tự):"
-                    : "Mật Khẩu (6–64 ký tự):";
+                    ? "Mật khẩu mới (6–64 ký tự)"
+                    : "Mật khẩu";
             }
             if (_wrapEmail != null)
                 _wrapEmail.style.display = _tabMode == AuthTabMode.Register ? DisplayStyle.Flex : DisplayStyle.None;
@@ -621,9 +673,9 @@ namespace KhiVanChiTu.Remake
             {
                 _btnAuthSubmit.text = _tabMode switch
                 {
-                    AuthTabMode.Register => "TẠO TÀI KHOẢN & LƯU ĐÁM MÂY",
-                    AuthTabMode.Forgot => "XÁC NHẬN ĐẶT LẠI MẬT KHẨU",
-                    _ => "ĐĂNG NHẬP & ĐỒNG BỘ"
+                    AuthTabMode.Register => "TẠO TÀI KHOẢN",
+                    AuthTabMode.Forgot => "ĐẶT LẠI MẬT KHẨU",
+                    _ => "ĐĂNG NHẬP"
                 };
             }
         }
@@ -669,25 +721,25 @@ namespace KhiVanChiTu.Remake
                 if (_authSignedInTitle != null)
                 {
                     _authSignedInTitle.text = svc.IsAccountSession
-                        ? $"Tài Khoản: {svc.AccountUsername}"
-                        : "Phiên Khách (Nên liên kết Email trong Cài Đặt)";
+                        ? $"TK: {svc.AccountUsername}"
+                        : "Phiên Khách · Gắn Email ở Cài Đặt";
                 }
                 if (_authSignedInSub != null)
                 {
                     string emailNote = svc.IsAccountSession
-                        ? (svc.AccountHasRealEmail ? $" · Email: {svc.AccountMaskedEmail}" : " · Chưa gắn Email khôi phục")
+                        ? (svc.AccountHasRealEmail ? $" · {svc.AccountMaskedEmail}" : " · Chưa gắn Email")
                         : "";
-                    _authSignedInSub.text = $"{svc.StatusText}{emailNote} · {occupiedCount}/3 Ô Nhân Vật";
+                    _authSignedInSub.text = $"{occupiedCount}/3 nhân vật{emailNote}";
                 }
             }
 
             if (_authServerStatus != null && svc != null)
             {
                 _authServerStatus.text = svc.IsConnected
-                    ? $"Máy chủ Tiên Giới trực tuyến · {svc.StatusText}"
+                    ? "Trực tuyến · Đồng bộ 3 nhân vật"
                     : (svc.InitialStartupTimedOutOrOffline
-                        ? "Ngoại tuyến · Không thể kết nối máy chủ lúc này"
-                        : "Lưu Trữ Đám Mây 5 Lớp · Đồng Bộ 3 Ô Nhân Vật");
+                        ? "Ngoại tuyến · Chơi cục bộ"
+                        : "Đồng bộ 3 nhân vật");
             }
             if (_btnRetryConnect != null)
             {
@@ -730,9 +782,11 @@ namespace KhiVanChiTu.Remake
             uiDocument?.rootVisualElement?.EnableInClassList("theme-light", isLight);
             if (_btnTheme != null)
             {
-                _btnTheme.text = isLight ? "Giao Diện: Sáng" : "Giao Diện: Tối";
+                _btnTheme.text = isLight ? "Sáng" : "Tối";
                 _btnTheme.EnableInClassList("selected", isLight);
             }
+            if (_authFeedbackLabel != null && !string.IsNullOrEmpty(_authFeedbackLabel.text))
+                SetAuthFeedback(_authFeedbackLabel.text, _lastFeedbackIsError);
             if (_btnMenuGpuGuide != null)
             {
                 bool showGpu = GraphicsSettingsService.IsSoftwareWebGlRenderer() && !GraphicsSettingsService.GpuNoticeDismissedThisSession;
@@ -747,9 +801,9 @@ namespace KhiVanChiTu.Remake
             {
                 string label = preset switch
                 {
-                    RemakeGraphicsPreset.Low => "Đồ Họa: Thấp",
-                    RemakeGraphicsPreset.Medium => "Đồ Họa: Trung",
-                    _ => "Đồ Họa: Cao"
+                    RemakeGraphicsPreset.Low => "Thấp",
+                    RemakeGraphicsPreset.Medium => "Trung",
+                    _ => "Cao"
                 };
                 _btnPreset.text = label;
             }
@@ -760,6 +814,102 @@ namespace KhiVanChiTu.Remake
             if (_fpsLabel == null || FpsMonitorService.Instance == null) return;
             _fpsLabel.text = FpsMonitorService.Instance.DisplayText;
             _fpsLabel.style.display = SaveService.Current.graphics.showFpsCounter ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        public void BindWelcomeNoticeOnRoot(VisualElement root)
+        {
+            if (root == null) return;
+            _welcomeNoticeOverlay = root.Q("menu-welcome-notice-overlay");
+            _welcomeGiftCodeList = root.Q("welcome-giftcode-list");
+            _btnWelcomeStart = root.Q<Button>("btn-welcome-start");
+            _btnWelcomeStart?.RegisterCallback<ClickEvent>(_ => DismissWelcomeNotice());
+            PopulateWelcomeGiftCodeList();
+            UpdateWelcomeNoticeVisibility();
+        }
+
+        public void DismissWelcomeNotice()
+        {
+            RemakeAudioService.Instance?.PlayClick();
+            _welcomeNoticeDismissedThisSession = true;
+            UpdateWelcomeNoticeVisibility();
+        }
+
+        private void UpdateWelcomeNoticeVisibility()
+        {
+            if (_welcomeNoticeOverlay == null) return;
+            _welcomeNoticeOverlay.style.display = _welcomeNoticeDismissedThisSession ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        private void PopulateWelcomeGiftCodeList()
+        {
+            if (_welcomeGiftCodeList == null) return;
+            _welcomeGiftCodeList.Clear();
+            var codes = RemakeGiftCodeCatalog.AllCodes;
+            if (codes == null) return;
+
+            for (int i = 0; i < codes.Count; i++)
+            {
+                var spec = codes[i];
+                if (spec == null || !spec.isActive || string.IsNullOrWhiteSpace(spec.code)) continue;
+                if (!string.IsNullOrWhiteSpace(spec.expiresAtUtcIso) &&
+                    System.DateTimeOffset.TryParse(
+                        spec.expiresAtUtcIso.Trim(),
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                        out var expUtc) &&
+                    expUtc.ToUnixTimeMilliseconds() <= GameplayEngine.GetAuthoritativeUtcNowMs())
+                    continue;
+                string normCode = RemakeGiftCodeCatalog.NormalizeCode(spec.code);
+                if (string.IsNullOrEmpty(normCode)) continue;
+
+                var row = new VisualElement { name = $"welcome-gift-row-{normCode}" };
+                row.AddToClassList("welcome-giftcode-row");
+
+                var infoCol = new VisualElement { style = { flexGrow = 1, flexShrink = 1, marginRight = 8 } };
+                var chipLbl = new Label($"{normCode}  ·  {spec.title}");
+                chipLbl.AddToClassList("welcome-code-chip");
+                var descLbl = new Label(BuildGiftCodePreviewText(spec));
+                descLbl.AddToClassList("welcome-code-desc");
+                infoCol.Add(chipLbl);
+                infoCol.Add(descLbl);
+
+                string capturedCode = normCode;
+                Button copyBtn = null;
+                copyBtn = new Button(() =>
+                {
+                    RemakeAudioService.Instance?.PlayClick();
+                    GUIUtility.systemCopyBuffer = capturedCode;
+                    if (copyBtn != null) copyBtn.text = "Đã chép ✓";
+                })
+                {
+                    name = $"btn-welcome-copy-{normCode}",
+                    text = "Sao chép",
+                    style = { minWidth = 76, height = 32, fontSize = 11f, flexShrink = 0 }
+                };
+                copyBtn.AddToClassList("btn-compact");
+
+                row.Add(infoCol);
+                row.Add(copyBtn);
+                _welcomeGiftCodeList.Add(row);
+            }
+        }
+
+        private static string BuildGiftCodePreviewText(RemakeGiftCodeSpec spec)
+        {
+            var parts = new System.Collections.Generic.List<string>(5);
+            if (spec.linhThach > 0)
+                parts.Add($"+{CultivationTable.FormatNumber(spec.linhThach)} Linh Thạch");
+            if (spec.equipmentRewards != null && spec.equipmentRewards.Count > 0)
+                parts.Add($"{spec.equipmentRewards.Count} Trang Bị");
+            if (spec.swordLevels != null && spec.swordLevels.Count > 0)
+                parts.Add($"{spec.swordLevels.Count} Phôi Kiếm Lộ");
+            if (spec.ore > 0)
+                parts.Add($"+{spec.ore} Quặng");
+            if (spec.fairyDust > 0)
+                parts.Add($"+{spec.fairyDust} Bột Tiên");
+            if (spec.forgeTalismans > 0)
+                parts.Add($"+{spec.forgeTalismans} Bùa Hộ Kiếm");
+            return parts.Count > 0 ? string.Join(" · ", parts) : (spec.description ?? "Quà tặng khởi đầu");
         }
 
         private void ApplyMenuResponsiveLayout()
@@ -793,9 +943,11 @@ namespace KhiVanChiTu.Remake
                 var menuRoot = root.Q("menu-root");
                 if (menuRoot != null)
                 {
-                    menuRoot.style.paddingTop = 14f + topPx;
+                    menuRoot.style.paddingTop = (isLandscapeDesktop ? 14f : 58f) + topPx;
                     menuRoot.style.paddingBottom = 14f + botPx;
                 }
+                if (_topBar != null)
+                    _topBar.style.top = 12f + topPx;
             }
         }
     }

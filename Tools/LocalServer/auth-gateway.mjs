@@ -44,12 +44,14 @@ function foldVietnameseAscii(s) {
     .toLowerCase();
 }
 
+const BAD_WORDS_VN_ACCENTED_SET = new Set(BAD_WORDS_VN_ACCENTED);
+
 export function containsBadWord(text) {
   const clean = stripInvisible(text);
   if (!clean) return false;
   const lo = clean.toLowerCase();
-  for (const w of BAD_WORDS_VN_ACCENTED) {
-    if (lo.includes(w)) return true;
+  for (const tok of lo.split(/[\s.,!?;:()[\]{}\-_*+~|/\\"'`]+/)) {
+    if (tok && BAD_WORDS_VN_ACCENTED_SET.has(tok)) return true;
   }
   const ascii = foldVietnameseAscii(clean);
   const norm = ascii
@@ -234,7 +236,8 @@ export class AuthRateLimiter {
     if (map.size <= maxSize) return;
     const now = Date.now();
     for (const [k, v] of map) {
-      if ((v.resetAt && v.resetAt < now) || (v.lockedUntil && v.lockedUntil < now && (v.lastAt || 0) + 3600_000 < now)) {
+      if ((v.resetAt && v.resetAt < now) ||
+          (v.lastAt && (!v.lockedUntil || v.lockedUntil < now) && v.lastAt + 3600_000 < now)) {
         map.delete(k);
       }
     }
@@ -413,6 +416,7 @@ export async function sendSmtpMail(cfg, { to, subject, text }) {
       sock = await new Promise((accept, reject) => {
         const up = tls.connect({ socket: sock, servername: cfg.host, timeout: 8000 }, () => accept(up));
         up.once('error', reject);
+        up.once('timeout', () => { up.destroy(); reject(new Error('SMTP STARTTLS timeout')); });
       });
       buf = '';
       await cmd('EHLO khivanchitu.local', [250]);
@@ -442,17 +446,22 @@ export async function sendSmtpMail(cfg, { to, subject, text }) {
   }
 }
 
-async function recordPendingGmReset(localData, entry) {
-  const filePath = join(localData, 'pending_resets.json');
-  let list = [];
-  if (existsSync(filePath)) {
-    try { list = JSON.parse(await readFile(filePath, 'utf8')); } catch { list = []; }
-  }
-  const now = Date.now();
-  list = (Array.isArray(list) ? list : []).filter(x => (x.expiresAtMs || 0) > now);
-  list.unshift(entry);
-  if (list.length > 30) list = list.slice(0, 30);
-  await writeFile(filePath, JSON.stringify(list, null, 2), 'utf8');
+let pendingGmResetWriteQueue = Promise.resolve();
+function recordPendingGmReset(localData, entry) {
+  const task = pendingGmResetWriteQueue.then(async () => {
+    const filePath = join(localData, 'pending_resets.json');
+    let list = [];
+    if (existsSync(filePath)) {
+      try { list = JSON.parse(await readFile(filePath, 'utf8')); } catch { list = []; }
+    }
+    const now = Date.now();
+    list = (Array.isArray(list) ? list : []).filter(x => (x.expiresAtMs || 0) > now);
+    list.unshift(entry);
+    if (list.length > 30) list = list.slice(0, 30);
+    await writeFile(filePath, JSON.stringify(list, null, 2), { encoding: 'utf8', mode: 0o600 });
+  });
+  pendingGmResetWriteQueue = task.catch(() => {});
+  return task;
 }
 
 // =========================================================
@@ -462,30 +471,44 @@ export function readJsonBody(req, maxBytes = 16384) {
   return new Promise((accept, reject) => {
     const chunks = [];
     let total = 0;
+    let settled = false;
     req.on('data', chunk => {
+      if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        req.destroy();
+        settled = true;
+        req.pause();
         return reject(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim();
-        accept(raw ? JSON.parse(raw) : {});
+        if (!raw) return accept({});
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return reject(Object.assign(new Error('INVALID_JSON'), { statusCode: 400 }));
+        }
+        accept(parsed);
       } catch {
         reject(Object.assign(new Error('INVALID_JSON'), { statusCode: 400 }));
       }
     });
-    req.on('error', err => reject(err));
+    req.on('error', err => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
 // =========================================================
 // STRUCTURED /api/auth/* GATEWAY HANDLER
 // =========================================================
-export function createAuthGateway({ backend, keys, localData, limiter, sendJson }) {
+export function createAuthGateway({ backend, keys, localData, limiter, sendJson: rawSendJson }) {
   const basicAuth = 'Basic ' + Buffer.from(`${keys.api}:`).toString('base64');
 
   async function callInternalRpc(rpcId, payloadObj) {
@@ -531,7 +554,25 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
     return { token, user: acc.json.user };
   }
 
-  return async function handleAuthRoute(req, res, pathname, clientIp) {
+  async function verifyCurrentPassword(userId, password, guestUnsupportedMsg) {
+    const info = await callInternalRpc('rpc_internal_get_account_status', { userId });
+    if (!info.ok || !info.email) {
+      return { ok: false, status: 400, err: authError('AUTH_GUEST_UNSUPPORTED', 'general', guestUnsupportedMsg) };
+    }
+    const checkOld = await nakamaRequest(
+      '/v2/account/authenticate/email?create=false',
+      'POST',
+      { Authorization: basicAuth },
+      { email: info.email, password }
+    );
+    if (!checkOld.ok) {
+      return { ok: false, status: 401, err: authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.') };
+    }
+    return { ok: true, info };
+  }
+
+  return async function handleAuthRoute(req, res, pathname, clientIp, corsHeaders = {}) {
+    const sendJson = (r, code, obj) => rawSendJson(r, code, obj, corsHeaders);
     if (req.method !== 'POST') {
       return sendJson(res, 405, authError('METHOD_NOT_ALLOWED', 'general', 'Phương thức không được hỗ trợ.'));
     }
@@ -686,16 +727,16 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
           );
           if (legRes.ok && legRes.json?.token) {
             authRes = legRes;
-            upgradedLegacy = true;
             // Upgrade account to Nakama bcrypt email auth & retire weak custom_id
             const upgradeEmail = resolved.email || `${canonicalUser}@kvct.local`;
-            await callInternalRpc('rpc_internal_upgrade_legacy_account', {
+            const upgRes = await callInternalRpc('rpc_internal_upgrade_legacy_account', {
               userId: resolved.userId,
               username: canonicalUser,
               email: upgradeEmail,
               password: pVal.value,
               legacyCustomId: legacyId
-            }).catch(() => {});
+            }).catch(() => null);
+            upgradedLegacy = Boolean(upgRes && upgRes.ok);
           }
         }
 
@@ -826,10 +867,16 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
       if (!rawCode) {
         return sendJson(res, 400, authError('AUTH_OTP_INVALID', 'otp', 'Vui lòng nhập mã xác nhận 6 số hoặc Mã Khôi Phục 1 Lần.'));
       }
+      const resetLockKey = `reset:${rawId}`;
+      const resetLock = limiter.checkLoginLock(clientIp, resetLockKey);
+      if (resetLock.locked) {
+        return sendJson(res, 429, authError('AUTH_RATE_LIMITED', 'otp', `Nhập sai mã khôi phục quá nhiều lần. Vui lòng thử lại sau ${resetLock.retryAfterSec} giây.`, { retryAfterSec: resetLock.retryAfterSec }));
+      }
 
       try {
         const resolved = await callInternalRpc('rpc_internal_resolve_login', { identifier: rawId });
         if (!resolved.found) {
+          limiter.recordLoginFailure(clientIp, resetLockKey);
           return sendJson(res, 404, authError('AUTH_ACCOUNT_NOT_FOUND', 'username', 'Không tìm thấy tài khoản hoặc Email này.'));
         }
         const pVal = validatePassword(body.newPassword, {
@@ -848,9 +895,11 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
           newPassword: pVal.value
         });
         if (!resetRes.ok) {
+          limiter.recordLoginFailure(clientIp, resetLockKey);
           return sendJson(res, 400, authError(resetRes.code || 'AUTH_OTP_INVALID', resetRes.field || 'otp', resetRes.message || 'Mã xác nhận không đúng hoặc đã hết hạn.', { remainingAttempts: resetRes.remainingAttempts }));
         }
 
+        limiter.clearLoginFailure(clientIp, resetLockKey);
         limiter.clearLoginFailure(clientIp, rawId);
         limiter.clearLoginFailure(clientIp, resolved.username);
         return sendJson(res, 200, {
@@ -945,19 +994,9 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
       if (!oldPw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại.'));
 
       try {
-        const info = await callInternalRpc('rpc_internal_get_account_status', { userId: authed.user.id });
-        if (!info.ok || !info.email) {
-          return sendJson(res, 400, authError('AUTH_GUEST_UNSUPPORTED', 'general', 'Tài khoản Khách cần liên kết tài khoản trước khi đổi mật khẩu.'));
-        }
-        const checkOld = await nakamaRequest(
-          '/v2/account/authenticate/email?create=false',
-          'POST',
-          { Authorization: basicAuth },
-          { email: info.email, password: oldPw }
-        );
-        if (!checkOld.ok) {
-          return sendJson(res, 401, authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.'));
-        }
+        const verified = await verifyCurrentPassword(authed.user.id, oldPw, 'Tài khoản Khách cần liên kết tài khoản trước khi đổi mật khẩu.');
+        if (!verified.ok) return sendJson(res, verified.status, verified.err);
+        const { info } = verified;
 
         const pVal = validatePassword(body.newPassword, {
           username: info.username,
@@ -1005,19 +1044,8 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
       if (!pw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại để xác minh.'));
 
       try {
-        const info = await callInternalRpc('rpc_internal_get_account_status', { userId: authed.user.id });
-        if (!info.ok || !info.email) {
-          return sendJson(res, 400, authError('AUTH_GUEST_UNSUPPORTED', 'general', 'Hãy liên kết tài khoản trước khi gắn Email.'));
-        }
-        const checkOld = await nakamaRequest(
-          '/v2/account/authenticate/email?create=false',
-          'POST',
-          { Authorization: basicAuth },
-          { email: info.email, password: pw }
-        );
-        if (!checkOld.ok) {
-          return sendJson(res, 401, authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.'));
-        }
+        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi gắn Email.');
+        if (!verified.ok) return sendJson(res, verified.status, verified.err);
 
         const upd = await callInternalRpc('rpc_internal_update_email', {
           userId: authed.user.id,
@@ -1049,19 +1077,8 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson 
       if (!pw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại để tạo Mã Khôi Phục mới.'));
 
       try {
-        const info = await callInternalRpc('rpc_internal_get_account_status', { userId: authed.user.id });
-        if (!info.ok || !info.email) {
-          return sendJson(res, 400, authError('AUTH_GUEST_UNSUPPORTED', 'general', 'Hãy liên kết tài khoản trước khi tạo Mã Khôi Phục.'));
-        }
-        const checkOld = await nakamaRequest(
-          '/v2/account/authenticate/email?create=false',
-          'POST',
-          { Authorization: basicAuth },
-          { email: info.email, password: pw }
-        );
-        if (!checkOld.ok) {
-          return sendJson(res, 401, authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.'));
-        }
+        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi tạo Mã Khôi Phục.');
+        if (!verified.ok) return sendJson(res, verified.status, verified.err);
         const recoveryCode = generateRecoveryCode();
         const salt = randomBytes(16).toString('hex');
         const recoveryHash = hashSecretWithSalt(recoveryCode, salt);

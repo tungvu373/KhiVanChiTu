@@ -7,11 +7,11 @@
 
         <!-- TOP BAR: Switch Account + Title + FPS -->
         <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; justify-content: space-between; align-items: center;">
-            <ui:Button name="btn-cs-back" text="← Đổi TK" class="btn-compact" style="padding: 6px 11px; font-size: 11.5px;" />
-            <ui:VisualElement class="pill-light" style="padding: 5px 14px;">
-                <ui:Label name="cs-account-header-label" text="ĐỘNG PHỦ CHỌN NHÂN VẬT (3 Ô)" class="text-section" style="font-size: 15px; margin: 0; padding: 0;" />
+            <ui:Button name="btn-cs-back" text="← Đổi TK" class="btn-compact" style="padding: 6px 11px; font-size: 11.5px; flex-shrink: 0; margin-right: 6px;" />
+            <ui:VisualElement class="pill-light" style="padding: 5px 12px; flex-shrink: 1; min-width: 0; overflow: hidden;">
+                <ui:Label name="cs-account-header-label" text="CHỌN NHÂN VẬT" class="text-section" style="font-size: 14px; margin: 0; padding: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
             </ui:VisualElement>
-            <ui:VisualElement class="pill-light" style="padding: 4px 10px;">
+            <ui:VisualElement class="pill-light" style="padding: 4px 10px; flex-shrink: 0; margin-left: 6px;">
                 <ui:Label name="cs-fps-label" text="60 FPS" class="text-muted fps-good" style="font-size: 11px; margin: 0; padding: 0;" />
             </ui:VisualElement>
         </ui:VisualElement>
@@ -39,23 +39,23 @@
             <ui:VisualElement name="cs-main-panel" class="panel-light" style="width: 100%; max-width: 520px; max-height: 66%; align-self: center; padding: 12px;">
                 <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden" style="flex-shrink: 1; width: 100%;">
                     <!-- 3 VERTICAL SLOTS -->
-                    <ui:Label text="Chọn Ô Lưu Tu Luyện (Xếp Dọc — Tối Đa 3 Nhân Vật):" class="text-muted" style="margin-bottom: 6px; font-size: 12px;" />
+                    <ui:Label text="Nhân Vật (3 Ô)" class="text-muted" style="margin-bottom: 6px; font-size: 12px;" />
                     <ui:VisualElement name="cs-slots-vertical" style="flex-direction: column; width: 100%; margin-bottom: 8px;" />
 
                     <!-- CREATE CHARACTER BOX (Shown when an empty slot is selected) -->
                     <ui:VisualElement name="cs-create-box" class="card-light" style="width: 100%; display: none; margin-bottom: 8px; padding: 10px;">
-                        <ui:Label name="cs-create-title" text="Khai Mở Đạo Lộ Mới (Ô #1)" class="text-section" style="font-size: 16px; margin-bottom: 6px;" />
+                        <ui:Label name="cs-create-title" text="Tạo Nhân Vật · Ô #1" class="text-section" style="font-size: 16px; margin-bottom: 6px;" />
 
                         <!-- Gender Picker -->
-                        <ui:Label text="Chọn Giới Tính Nhân Vật:" class="text-muted" style="font-size: 11.5px; margin-bottom: 4px;" />
+                        <ui:Label text="Giới Tính" class="text-muted" style="font-size: 11.5px; margin-bottom: 4px;" />
                         <ui:VisualElement style="flex-direction: row; justify-content: space-between; margin-bottom: 8px;">
                             <ui:Button name="btn-gender-female" class="btn-secondary" style="flex-grow: 1; margin-right: 6px; flex-direction: row; align-items: center; justify-content: center; height: 42px; padding-left: 8px; padding-right: 8px;">
                                 <ui:VisualElement name="ico-gender-female" picking-mode="Ignore" class="art-slot" style="width: 20px; height: 20px; margin-right: 5px; flex-shrink: 0;" />
-                                <ui:Label text="Nữ Tu (Tóc Đen)" picking-mode="Ignore" class="font-ui-semibold" style="font-size: 12px; margin: 0; padding: 0;" />
+                                <ui:Label text="Nữ Tu" picking-mode="Ignore" class="font-ui-semibold" style="font-size: 12.5px; margin: 0; padding: 0;" />
                             </ui:Button>
                             <ui:Button name="btn-gender-male" class="btn-secondary" style="flex-grow: 1; flex-direction: row; align-items: center; justify-content: center; height: 42px; padding-left: 8px; padding-right: 8px;">
                                 <ui:VisualElement name="ico-gender-male" picking-mode="Ignore" class="art-slot" style="width: 20px; height: 20px; margin-right: 5px; flex-shrink: 0;" />
-                                <ui:Label text="Nam Tu (Kiếm Tu)" picking-mode="Ignore" class="font-ui-semibold" style="font-size: 12px; margin: 0; padding: 0;" />
+                                <ui:Label text="Nam Tu" picking-mode="Ignore" class="font-ui-semibold" style="font-size: 12.5px; margin: 0; padding: 0;" />
                             </ui:Button>
                         </ui:VisualElement>
 
@@ -73,7 +73,7 @@
 
                         <!-- Dao Name Input (Unique 3–16 chars, meaningful, no profanity) -->
                         <ui:VisualElement style="flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                            <ui:Label text="Đạo Hiệu Duy Nhất (3–16 ký tự):" class="text-muted" style="font-size: 11.5px; margin: 0; padding: 0;" />
+                            <ui:Label text="Đạo Hiệu (3–16 ký tự)" class="text-muted" style="font-size: 11.5px; margin: 0; padding: 0;" />
                             <ui:Label name="cs-name-counter" text="0/16" class="font-ui-semibold text-gold" style="font-size: 11px; margin: 0; padding: 0;" />
                         </ui:VisualElement>
                         <ui:VisualElement style="flex-direction: row; align-items: center;">
@@ -81,7 +81,7 @@
                             <ui:Button name="btn-cs-random-name" text="Ngẫu Nhiên" class="btn-compact" style="padding: 7px 9px; margin-right: 4px; font-size: 11px;" />
                             <ui:Button name="btn-cs-touch-keyboard" text="Sửa Tên" class="btn-compact" style="padding: 7px 9px; font-size: 11px;" />
                         </ui:VisualElement>
-                        <ui:Label name="cs-name-validation-hint" text="Tên hợp lệ · Không trùng lặp toàn máy chủ" class="stat-up" style="font-size: 11px; margin-top: 4px; white-space: normal;" />
+                        <ui:Label name="cs-name-validation-hint" text="Hợp lệ · Sẵn sàng nhập đạo" class="stat-up" style="font-size: 11px; margin-top: 4px; white-space: normal;" />
                     </ui:VisualElement>
 
                     <!-- PRIMARY ACTION BUTTON -->

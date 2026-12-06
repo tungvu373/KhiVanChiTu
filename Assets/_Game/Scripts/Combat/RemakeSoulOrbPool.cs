@@ -29,6 +29,8 @@ namespace KhiVanChiTu.Remake
         private readonly List<SoulMote> _pool = new List<SoulMote>(PoolCapacity);
         private Material _orbMat;
         private Material _trailMat;
+        private bool _ownsOrbMat;
+        private bool _usesHorizontalDiscMesh;
         private MaterialPropertyBlock _mpb;
         private Camera _cachedMainCam;
         private int _activeCount;
@@ -47,6 +49,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            if (_ownsOrbMat && _orbMat != null) Destroy(_orbMat);
             if (Instance == this) Instance = null;
         }
 
@@ -57,9 +60,19 @@ namespace KhiVanChiTu.Remake
                              ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
                              ?? Shader.Find("Sprites/Default");
 
-            _orbMat = bank != null && bank.matSoftOrb != null ? bank.matSoftOrb : new Material(softShader);
+            if (bank != null && bank.matSoftOrb != null)
+            {
+                _orbMat = bank.matSoftOrb;
+                _ownsOrbMat = false;
+            }
+            else
+            {
+                _orbMat = new Material(softShader);
+                _ownsOrbMat = true;
+            }
             _trailMat = bank != null && bank.matSoftStreak != null ? bank.matSoftStreak : _orbMat;
             Mesh quadMesh = bank != null && bank.flatDiscMesh != null ? bank.flatDiscMesh : null;
+            _usesHorizontalDiscMesh = quadMesh != null;
 
             for (int i = 0; i < PoolCapacity; i++)
             {
@@ -122,9 +135,9 @@ namespace KhiVanChiTu.Remake
 
         public void SpawnSoulAbsorption(Vector3 deathWorldPos, bool isBoss)
         {
-            var gfx = GraphicsSettingsService.Instance;
-            if (gfx != null && gfx.Settings.afkDimMode) return;
-            bool minimal = gfx != null && gfx.Settings.vfxDensity == RemakeVfxDensity.Minimal;
+            var budget = RenderQualityBudget.ResolveCurrent();
+            if (budget.isAfkDim) return;
+            bool minimal = budget.isMinimalVfx || budget.isSoftwareUltraLow;
 
             int count = isBoss ? (minimal ? 4 : 7) : (minimal ? 2 : 3);
             Color baseCol = isBoss
@@ -157,9 +170,16 @@ namespace KhiVanChiTu.Remake
                 slot.headRenderer.SetPropertyBlock(_mpb);
 
                 slot.trail.Clear();
-                slot.trail.startColor = new Color(baseCol.r, baseCol.g, baseCol.b, 0.85f);
-                slot.trail.endColor = new Color(baseCol.r, baseCol.g, baseCol.b, 0f);
-                slot.trail.emitting = true;
+                if (budget.enableSoulOrbTrails)
+                {
+                    slot.trail.startColor = new Color(baseCol.r, baseCol.g, baseCol.b, 0.85f);
+                    slot.trail.endColor = new Color(baseCol.r, baseCol.g, baseCol.b, 0f);
+                    slot.trail.emitting = true;
+                }
+                else
+                {
+                    slot.trail.emitting = false;
+                }
             }
         }
 
@@ -179,7 +199,9 @@ namespace KhiVanChiTu.Remake
             if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
                 _cachedMainCam = Camera.main;
             Camera cam = _cachedMainCam;
-            Quaternion billRot = cam != null ? cam.transform.rotation * Quaternion.Euler(90f, 0f, 0f) : Quaternion.identity;
+            Quaternion billRot = cam != null
+                ? (_usesHorizontalDiscMesh ? cam.transform.rotation * Quaternion.Euler(90f, 0f, 0f) : cam.transform.rotation)
+                : Quaternion.identity;
             Vector3 playerChest = (RemakeArenaController.Instance != null ? RemakeArenaController.Instance.PlayerWorldPosition : Vector3.zero) + Vector3.up * 1.05f;
 
             for (int i = 0; i < _pool.Count; i++)

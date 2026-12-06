@@ -24,6 +24,10 @@ namespace KhiVanChiTu.Remake
         private int _lastSubId = int.MinValue;
         private bool _initialized;
 
+        private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int PropColor = Shader.PropertyToID("_Color");
+        private static readonly int PropTintColor = Shader.PropertyToID("_TintColor");
+
         public int ActiveRingCount => _activeRingCount;
 
         public float GetRingDirection(int index) =>
@@ -121,15 +125,18 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        private bool _lastInjurySeclusion;
+
         public void SyncFormations(int mainFormationId, int subFormationId, bool isInjurySeclusion = false)
         {
             InitializeIfNeeded();
             int effectiveSub = isInjurySeclusion ? -1 : subFormationId;
-            if (!isInjurySeclusion && mainFormationId == _lastMainId && effectiveSub == _lastSubId)
+            if (mainFormationId == _lastMainId && effectiveSub == _lastSubId && isInjurySeclusion == _lastInjurySeclusion)
                 return;
 
             _lastMainId = mainFormationId;
             _lastSubId = effectiveSub;
+            _lastInjurySeclusion = isInjurySeclusion;
             _activeRingCount = isInjurySeclusion ? 3 : GetTargetRingCount(mainFormationId, effectiveSub);
 
             Color mainCol = isInjurySeclusion
@@ -152,9 +159,9 @@ namespace KhiVanChiTu.Remake
                 c.a *= Mathf.Lerp(0.95f, 0.58f, i / (float)Mathf.Max(1, _activeRingCount - 1));
 
                 _ringRenderers[i].GetPropertyBlock(_mpb);
-                _mpb.SetColor("_BaseColor", c);
-                _mpb.SetColor("_Color", c);
-                _mpb.SetColor("_TintColor", c);
+                _mpb.SetColor(PropBaseColor, c);
+                _mpb.SetColor(PropColor, c);
+                _mpb.SetColor(PropTintColor, c);
                 _ringRenderers[i].SetPropertyBlock(_mpb);
             }
         }

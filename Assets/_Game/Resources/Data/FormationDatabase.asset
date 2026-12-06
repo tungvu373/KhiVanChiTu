@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b29990edd1125c446a53ac580ae9ac79, type: 3}
+  m_Name: FormationDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.FormationDatabaseSO
+  formations:
+  - {fileID: 11400000, guid: facc375b12d9ce7428fd8e922efd4754, type: 2}
+  - {fileID: 11400000, guid: 84f297d7d3c504d4098aa127f624c99f, type: 2}
+  - {fileID: 11400000, guid: b6054a4da0d460142a203bf42ea17b06, type: 2}
+  - {fileID: 11400000, guid: b054aab9a06d97048947067e5eedced3, type: 2}
+  - {fileID: 11400000, guid: f863bff254e3459448ceace158b9ebd0, type: 2}
+  - {fileID: 11400000, guid: 37508b384a9b38145a6619ec157c4905, type: 2}

@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7cddbc7b583bb7e42a61af99bc1d4743, type: 3}
+  m_Name: SR_Boss_HerbGarden
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.MonsterDefinitionSO
+  monsterId: sr_boss_herb_garden
+  displayName: "D\u01B0\u1EE3c Linh Y\xEAu V\u01B0\u01A1ng"
+  description: "Th\u1EE7 L\u0129nh B\xE1ch Th\u1EA3o Vi\xEAn \u2014 h\u1ED9 v\u1EC7 linh th\u1EA3o qu\xFD hi\u1EBFm."
+  archetype: 3
+  codexPortraitKey: Monsters/act1_boss_guardian
+  prefab: {fileID: 4599629970349273835, guid: e017165ebb442f84f9fe5ae988b4a308, type: 3}
+  hpMultiplier: 1
+  damageMultiplier: 1
+  moveSpeed: 1.9
+  attackRange: 2.95
+  hoverHeight: 0
+  attackInterval: 1.5
+  armorMitigation: 0
+  tuViMultiplier: 1
+  linhThachMultiplier: 1
+  hpBarHeight: 3.4
+  visualScale: 1.35
+  isBoss: 1
+  audioFamily: 5
+  isSecretRealmBoss: 1
+  secretRealmKind: 1
+  secretRealmHpScale: 2.35
+  secretRealmDamageScale: 1.45
+  eliteHpMultiplier: 2.4
+  eliteDamageMultiplier: 1.45

@@ -52,6 +52,10 @@ namespace KhiVanChiTu.Remake
         private float _formShieldRefreshTimer = 1.0f;
         private int _lastTintedFormation = -99;
         private MaterialPropertyBlock _ringMpb;
+        private RemakeFormationRingRig _formationRingRig;
+        private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int PropColor = Shader.PropertyToID("_Color");
+        private static readonly int PropTintColor = Shader.PropertyToID("_TintColor");
 
         // Sustained 3.5s Loi Phat Storm & 2-Phase Van Kiem Quy Tong Volley
         private float _sustainedLoiPhatRemaining;
@@ -145,6 +149,7 @@ namespace KhiVanChiTu.Remake
         private static void ResetStaticState()
         {
             Instance = null;
+            OnBossEntranceBannerRequested = null;
         }
 
         private void Awake()
@@ -156,7 +161,10 @@ namespace KhiVanChiTu.Remake
             }
             Instance = this;
             if (groundFormationRing != null)
+            {
                 _baseGroundRingScale = groundFormationRing.localScale;
+                _formationRingRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
+            }
             _ringMpb = new MaterialPropertyBlock();
 
             _hordeManager = GetComponent<RemakeHordeManager>();
@@ -276,7 +284,7 @@ namespace KhiVanChiTu.Remake
             _hordeManager?.ClearAll();
             for (int i = _activeMonsters.Count - 1; i >= 0; i--)
             {
-                if (_activeMonsters[i] != null) Destroy(_activeMonsters[i].gameObject);
+                if (_activeMonsters[i] != null) ReturnMonsterToPool(_activeMonsters[i]);
             }
             _activeMonsters.Clear();
             RemakePlayerActionController.Instance?.CancelTransientActionsForTransition();
@@ -350,6 +358,7 @@ namespace KhiVanChiTu.Remake
 
         private void Start()
         {
+            GameplayEngine.Instance?.ResetStageRunStats();
             SyncPlayerSwordsVisual();
             HandleGraphicsChanged();
             SyncFormationRingVisual();
@@ -395,23 +404,27 @@ namespace KhiVanChiTu.Remake
         {
             if (SceneFlowController.Instance != null && !SceneFlowController.Instance.IsInGame) return;
 
-            // Zero-GC delayed skill VFX & impact dispatch (replaces WaitForSeconds coroutine allocation)
-            float skillDt = Time.deltaTime;
-            for (int i = 0; i < _pendingSkillVfx.Length; i++)
-            {
-                if (!_pendingSkillVfx[i].active) continue;
-                _pendingSkillVfx[i].remaining -= skillDt;
-                if (_pendingSkillVfx[i].remaining <= 0f)
-                {
-                    var req = _pendingSkillVfx[i];
-                    _pendingSkillVfx[i].active = false;
-                    ExecuteSkillVfxAndImpact(req.slot, req.targetPos, req.damage);
-                }
-            }
-
             var engine = GameplayEngine.Instance;
             bool respawning = engine != null && engine.IsRespawning;
             bool inTrib = engine != null && engine.IsInTribulation;
+            bool inInjury = engine != null && engine.IsInInjurySeclusion;
+
+            // Zero-GC delayed skill VFX & impact dispatch (blocked during outro/respawn/tribulation/seclusion)
+            if (!respawning && !inTrib && !inInjury && _outroWaitTimer <= 0f)
+            {
+                float skillDt = Time.deltaTime;
+                for (int i = 0; i < _pendingSkillVfx.Length; i++)
+                {
+                    if (!_pendingSkillVfx[i].active) continue;
+                    _pendingSkillVfx[i].remaining -= skillDt;
+                    if (_pendingSkillVfx[i].remaining <= 0f)
+                    {
+                        var req = _pendingSkillVfx[i];
+                        _pendingSkillVfx[i].active = false;
+                        ExecuteSkillVfxAndImpact(req.slot, req.targetPos, req.damage);
+                    }
+                }
+            }
 
             if (respawning && playerTransform != null)
             {
@@ -482,45 +495,51 @@ namespace KhiVanChiTu.Remake
                 }
                 else
                 {
-                    // V6: 2-Minute Timed Survival Countdown (120s per normal stage)
-                    if (engine != null && engine.IsTimedSurvivalStageActive)
+                    // V6: 2-Minute Timed Survival Countdown (120s per normal stage; never ticks during Injury Seclusion!)
+                    bool timedStageDone = false;
+                    if (engine != null && engine.IsTimedSurvivalStageActive && !inInjury)
                     {
-                        if (engine.TickStageSurvivalTimer(Time.deltaTime))
-                            return;
+                        timedStageDone = engine.TickStageSurvivalTimer(Time.deltaTime);
                     }
 
-                    _spawnCooldown -= Time.deltaTime;
-                    _waveCheckTimer += Time.deltaTime;
-                    if (_waveCheckTimer >= 0.25f)
+                    if (!timedStageDone)
                     {
-                        _waveCheckTimer = 0f;
-                        SpawnNextWaveIfNeeded();
-                    }
+                        _spawnCooldown -= Time.deltaTime;
+                        _waveCheckTimer += Time.deltaTime;
+                        if (_waveCheckTimer >= 0.25f)
+                        {
+                            _waveCheckTimer = 0f;
+                            SpawnNextWaveIfNeeded();
+                        }
 
-                    TickSustainedSkills(Time.deltaTime);
-                    TickActiveFormations(Time.deltaTime);
+                        TickSustainedSkills(Time.deltaTime);
+                        TickActiveFormations(Time.deltaTime);
 
-                    if (_swordCommandAnimCooldown > 0f)
-                        _swordCommandAnimCooldown -= Time.deltaTime;
-                    else if (HasAliveTarget())
-                    {
-                        _swordCommandAnimCooldown = 8.0f;
-                        TriggerPlayerCastAnim();
+                        if (_swordCommandAnimCooldown > 0f)
+                            _swordCommandAnimCooldown -= Time.deltaTime;
+                        else if (HasAliveTarget())
+                        {
+                            _swordCommandAnimCooldown = 8.0f;
+                            TriggerPlayerCastAnim();
+                        }
                     }
                 }
             }
 
             // Always tick GPU-instanced Horde rendering (pauses chase/attack during pacing/respawn/tribulation/injury seclusion)
             bool frostActive = engine != null && engine.IsFormationActive(1, out _);
-            bool inInjury = engine != null && engine.IsInInjurySeclusion;
             if (inInjury)
             {
-                if (_hordeManager != null && _hordeManager.AliveCount > 0)
+                if (_hordeManager != null && _hordeManager.HasActiveOrPending)
                     _hordeManager.ClearAll();
-                for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+                if (_activeMonsters.Count > 0)
                 {
-                    if (_activeMonsters[i] != null) Destroy(_activeMonsters[i].gameObject);
-                    _activeMonsters.RemoveAt(i);
+                    for (int i = _activeMonsters.Count - 1; i >= 0; i--)
+                    {
+                        if (_activeMonsters[i] != null) ReturnMonsterToPool(_activeMonsters[i]);
+                    }
+                    _activeMonsters.Clear();
+                    engine?.SetActiveBoss(false, "", 0, 0);
                 }
             }
             else
@@ -542,10 +561,11 @@ namespace KhiVanChiTu.Remake
             bool hasActiveForm = SaveService.Current != null && SaveService.Current.activeMainFormation >= 0;
             if (groundFormationRing != null)
             {
-                var ringRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
-                if (ringRig != null)
+                if (_formationRingRig == null)
+                    _formationRingRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
+                if (_formationRingRig != null)
                 {
-                    ringRig.TickRotation(Time.deltaTime, inTrib, _formationPulseTimer > 0f, hasActiveForm || inInjury);
+                    _formationRingRig.TickRotation(Time.deltaTime, inTrib, _formationPulseTimer > 0f, hasActiveForm || inInjury);
                 }
                 else
                 {
@@ -862,16 +882,22 @@ namespace KhiVanChiTu.Remake
                 var srSpec = CultivationTable.GetSecretRealmTierSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
                 if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
-                    string srBossName = engine.ActiveSecretRealmKind switch
-                    {
-                        RemakeSecretRealmKind.SwordTomb => "Kiếm Hồn Thủ Lĩnh",
-                        RemakeSecretRealmKind.HerbGarden => "Dược Linh Yêu Vương",
-                        _ => "Khoáng Mạch Thạch Vương"
-                    };
-                    double bossHp = Math.Max(120, Math.Round(srSpec.hp * (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern ? 2.6 : 2.35)));
-                    double bossDmg = Math.Max(6, Math.Round(srSpec.dmg * 1.45));
+                    var srBossDef = RemakeGameDatabaseSO.Active?.monsters?.GetSecretRealmBoss(engine.ActiveSecretRealmKind);
+                    MonsterDefinitionSO effectiveBossDef = (srBossDef != null && srBossDef.prefab != null) ? srBossDef : bossDef;
+                    string srBossName = srBossDef != null && !string.IsNullOrEmpty(srBossDef.displayName)
+                        ? srBossDef.displayName
+                        : engine.ActiveSecretRealmKind switch
+                        {
+                            RemakeSecretRealmKind.SwordTomb => "Kiếm Hồn Thủ Lĩnh",
+                            RemakeSecretRealmKind.HerbGarden => "Dược Linh Yêu Vương",
+                            _ => "Khoáng Mạch Thạch Vương"
+                        };
+                    float hpMult = srBossDef != null ? srBossDef.secretRealmHpScale : (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern ? 2.6f : 2.35f);
+                    float dmgMult = srBossDef != null ? srBossDef.secretRealmDamageScale : 1.45f;
+                    double bossHp = Math.Max(120, Math.Round(srSpec.hp * hpMult));
+                    double bossDmg = Math.Max(6, Math.Round(srSpec.dmg * dmgMult));
                     Vector3 bossPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(0f, 0f, 3.4f), 0.75f);
-                    SpawnOneCustom(bossDef, bossHp, bossDmg, bossPos);
+                    SpawnOneCustom(effectiveBossDef, bossHp, bossDmg, bossPos);
                     engine.SetActiveBoss(true, srBossName, bossHp, bossHp);
                     MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
                     MeadowEnvironmentController.Instance?.AddCameraTrauma(0.26f);
@@ -900,7 +926,7 @@ namespace KhiVanChiTu.Remake
             {
                 if (bossDef != null)
                 {
-                    Vector3 bossDropPos = Vector3.ClampMagnitude(center + new Vector3(1.2f, 0f, 3.8f), RemakePlayerActionController.ArenaWalkableRadius - 1.5f);
+                    Vector3 bossDropPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(1.2f, 0f, 3.8f), 0.75f);
                     bossDropPos.y = 0f;
                     SpawnOne(bossDef, stage, bossDropPos);
                     engine.SetActiveBoss(true, bossDef.displayName, stage.enemyHp * bossDef.hpMultiplier, stage.enemyHp * bossDef.hpMultiplier);
@@ -1036,7 +1062,8 @@ namespace KhiVanChiTu.Remake
             if (_manualPriorityTarget == deadActor) _manualPriorityTarget = null;
             _activeMonsters.Remove(deadActor);
             ReturnMonsterToPool(deadActor);
-            GameplayEngine.Instance?.ReportWaveState(_currentWaveIndex, _totalWaves, _activeMonsters.Count, null);
+            int remAll = _activeMonsters.Count + (_hordeManager != null ? _hordeManager.TotalRemainingInWave : 0);
+            GameplayEngine.Instance?.ReportWaveState(_currentWaveIndex, _totalWaves, remAll, null);
             if (_activeMonsters.Count == 0)
             {
                 bool wasBoss = deadActor != null && deadActor.Definition != null && deadActor.Definition.isBoss;
@@ -1068,6 +1095,11 @@ namespace KhiVanChiTu.Remake
                 _playerDissolved = false;
                 SetPlayerVisualVisible(true);
                 if (playerTransform != null) playerTransform.localScale = _playerBaseScale;
+                if (cloudCushion != null && !cloudCushion.gameObject.activeSelf)
+                {
+                    cloudCushion.gameObject.SetActive(true);
+                    cloudCushion.SetDissolveProgress(0f);
+                }
                 for (int i = _activeMonsters.Count - 1; i >= 0; i--)
                     ReturnMonsterToPool(_activeMonsters[i]);
                 _activeMonsters.Clear();
@@ -1084,6 +1116,11 @@ namespace KhiVanChiTu.Remake
                 cloudCushion?.SetDissolveProgress(0f);
                 SetPlayerVisualVisible(true);
                 if (playerTransform != null) playerTransform.localScale = _playerBaseScale;
+                if (cloudCushion != null && !cloudCushion.gameObject.activeSelf)
+                {
+                    cloudCushion.gameObject.SetActive(true);
+                    cloudCushion.SetDissolveProgress(0f);
+                }
                 _playerActionCtrl?.EnsureHandSwordScaleSynced();
                 RemakeVfxPool.Instance?.SpawnDeathDissolve(PlayerWorldPosition + Vector3.up * 0.45f);
                 _currentWaveIndex = 0;
@@ -1118,9 +1155,8 @@ namespace KhiVanChiTu.Remake
             if (_vanKiemPhaseRemaining > 0f)
             {
                 _vanKiemPhaseRemaining -= dt;
-                // Phase 1 (first 1.15s): swords gather and hover in a fan behind the cultivator's back!
-                // Phase 2 (remaining 2.2s): swords launch nose-down into the ground pulsing AoE damage across the horde!
-                if (!_vanKiemLaunched && _vanKiemPhaseRemaining <= 2.20f)
+                // Phase 1 (first 0.72s): portals draw & emerge; Phase 2 (remaining 2.63s): blades impact across horde!
+                if (!_vanKiemLaunched && _vanKiemPhaseRemaining <= 2.63f)
                 {
                     _vanKiemLaunched = true;
                     _vanKiemHitTimer = 0.02f;
@@ -1262,10 +1298,11 @@ namespace KhiVanChiTu.Remake
             int activeSub = SaveService.Current != null ? SaveService.Current.activeSubFormation : -1;
             bool inInjury = GameplayEngine.Instance != null && GameplayEngine.Instance.IsInInjurySeclusion;
 
-            var ringRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
-            if (ringRig != null)
+            if (_formationRingRig == null)
+                _formationRingRig = RemakeFormationRingRig.EnsureOn(groundFormationRing);
+            if (_formationRingRig != null)
             {
-                ringRig.SyncFormations(activeMain, activeSub, inInjury);
+                _formationRingRig.SyncFormations(activeMain, activeSub, inInjury);
                 _lastTintedFormation = activeMain;
                 return;
             }
@@ -1290,9 +1327,9 @@ namespace KhiVanChiTu.Remake
                 var r = renderers[i];
                 if (r == null) continue;
                 r.GetPropertyBlock(_ringMpb);
-                _ringMpb.SetColor("_BaseColor", tint);
-                _ringMpb.SetColor("_Color", tint);
-                _ringMpb.SetColor("_TintColor", tint);
+                _ringMpb.SetColor(PropBaseColor, tint);
+                _ringMpb.SetColor(PropColor, tint);
+                _ringMpb.SetColor(PropTintColor, tint);
                 r.SetPropertyBlock(_ringMpb);
             }
         }
@@ -1317,6 +1354,8 @@ namespace KhiVanChiTu.Remake
                     _playerRealmRingMat.color = gold;
                     if (_playerRealmRingMat.HasProperty("_BaseColor"))
                         _playerRealmRingMat.SetColor("_BaseColor", gold);
+                    if (_playerRealmRingMat.HasProperty("_TintColor"))
+                        _playerRealmRingMat.SetColor("_TintColor", gold);
                 }
             }
             else
@@ -1339,7 +1378,6 @@ namespace KhiVanChiTu.Remake
             RemakeVfxPool.Instance?.SpawnTribulationStrike(PlayerWorldPosition, strikeIndex, totalStrikes);
             MeadowEnvironmentController.Instance?.TriggerTribulationSkyFlash(intensity, flashTint);
             MeadowEnvironmentController.Instance?.AddCameraTrauma(Mathf.Lerp(0.42f, 0.88f, intensity));
-            RemakeAudioService.Instance?.PlayLoiPhat();
         }
 
         private void HandleSkillCast(int slot, Vector3 targetPos, double damage, bool isCrit)
@@ -1404,9 +1442,15 @@ namespace KhiVanChiTu.Remake
                     _vanKiemLaunched = false;
                     _vanKiemHitTimer = 0f;
                     break;
-                default: // An Chuong: Heavy palm impact with knockback
-                    RemakeVfxPool.Instance?.SpawnAnChuongStrike(targetPos);
+                case 13: // Delayed An Chuong impact frame (synced to exact t = 0.28s palm ground slam!)
                     DamageEnemiesInRadius(targetPos, 5.0f, damage, 1.8f, 0.75, (targetPos - PlayerWorldPosition).normalized, false, fromActiveSkill: true);
+                    break;
+                default: // An Chuong: Heavy palm descent (0.28s) then ground-slam impact with knockback
+                    RemakeVfxPool.Instance?.SpawnAnChuongStrike(targetPos);
+                    if (Application.isPlaying && isActiveAndEnabled)
+                        EnqueuePendingSkillVfx(13, targetPos, damage, 0.28f);
+                    else
+                        DamageEnemiesInRadius(targetPos, 5.0f, damage, 1.8f, 0.75, (targetPos - PlayerWorldPosition).normalized, false, fromActiveSkill: true);
                     break;
             }
         }
@@ -1425,13 +1469,16 @@ namespace KhiVanChiTu.Remake
                     if (i >= _activeMonsters.Count) continue;
                     var m = _activeMonsters[i];
                     if (m == null || !m.IsAlive) continue;
-                    float distSq = (m.transform.position - center).sqrMagnitude;
+                    Vector3 flatD = m.transform.position - center;
+                    flatD.y = 0f;
+                    float distSq = flatD.sqrMagnitude;
                     if (distSq <= radSq)
                     {
                         double dmg = distSq < inSq ? fullDmg : fullDmg * outerRatio;
                         Vector3 push = knockBias.sqrMagnitude > 0.01f ? knockBias : (m.transform.position - PlayerWorldPosition).normalized;
-                        m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push, fromActiveSkill);
-                        RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint, dmg, true);
+                        Vector3 hitPt = m.HitTargetPoint;
+                        double actual = m.ApplyDamage(dmg, !randomCrit || UnityEngine.Random.value < 0.5f, push, fromActiveSkill);
+                        RemakeVfxPool.Instance?.RequestDamagePopup(hitPt, actual, true);
                         totalHits++;
                     }
                 }
@@ -1459,16 +1506,7 @@ namespace KhiVanChiTu.Remake
 
         private void PrewarmMonsterPools()
         {
-            if (act1NormalMonsters != null)
-            {
-                for (int i = 0; i < act1NormalMonsters.Length; i++)
-                {
-                    var def = act1NormalMonsters[i];
-                    if (def == null || def.prefab == null) continue;
-                    for (int k = 0; k < 3; k++)
-                        CreatePooledInstance(def);
-                }
-            }
+            // Normal waves run via GPU-instanced RemakeHordeManager; only prewarm Boss (1x) so WebGL startup saves ~15MB+ SkinnedMesh/Animator memory!
             if (act1BossMonster != null && act1BossMonster.prefab != null)
                 CreatePooledInstance(act1BossMonster);
         }
@@ -1568,10 +1606,12 @@ namespace KhiVanChiTu.Remake
                     if (d2 > 0.35f && Vector3.Dot(toM.normalized, flatFwd) < minDot) continue;
 
                     Vector3 pushDir = d2 > 0.001f ? toM.normalized : flatFwd;
-                    m.ApplyDamage(dmg, isCrit, pushDir);
-                    m.ApplyKnockback(pushDir, knockback);
-                    RemakeVfxPool.Instance?.SpawnSwordHit(m.HitTargetPoint, isCrit, pushDir);
-                    RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint + Vector3.up * 0.35f, dmg, isCrit);
+                    Vector3 hitPt = m.HitTargetPoint;
+                    // Pass Vector3.zero to ApplyDamage so knockback is applied strictly once via ApplyKnockback!
+                    double actual = m.ApplyDamage(dmg, isCrit, Vector3.zero);
+                    if (m.IsAlive) m.ApplyKnockback(pushDir, knockback);
+                    RemakeVfxPool.Instance?.SpawnSwordHit(hitPt, isCrit, pushDir);
+                    RemakeVfxPool.Instance?.RequestDamagePopup(hitPt + Vector3.up * 0.35f, actual, isCrit);
                     hits++;
                 }
                 if (_hordeManager != null)
@@ -1602,10 +1642,12 @@ namespace KhiVanChiTu.Remake
                     if (toM.sqrMagnitude > radSq) continue;
 
                     Vector3 pushDir = toM.sqrMagnitude > 0.001f ? toM.normalized : (m.transform.position - PlayerWorldPosition).normalized;
-                    m.ApplyDamage(dmg, isCrit, pushDir);
-                    m.ApplyKnockback(pushDir, knockback);
-                    RemakeVfxPool.Instance?.SpawnSwordHit(m.HitTargetPoint, isCrit, pushDir);
-                    RemakeVfxPool.Instance?.RequestDamagePopup(m.HitTargetPoint + Vector3.up * 0.45f, dmg, isCrit);
+                    Vector3 hitPt = m.HitTargetPoint;
+                    // Pass Vector3.zero to ApplyDamage so knockback is applied strictly once via ApplyKnockback!
+                    double actual = m.ApplyDamage(dmg, isCrit, Vector3.zero);
+                    if (m.IsAlive) m.ApplyKnockback(pushDir, knockback);
+                    RemakeVfxPool.Instance?.SpawnSwordHit(hitPt, isCrit, pushDir);
+                    RemakeVfxPool.Instance?.RequestDamagePopup(hitPt + Vector3.up * 0.45f, actual, isCrit);
                     hits++;
                 }
                 if (_hordeManager != null)

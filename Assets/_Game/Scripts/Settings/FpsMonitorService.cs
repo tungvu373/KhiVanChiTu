@@ -37,6 +37,11 @@ namespace KhiVanChiTu.Remake
             Instance = this;
         }
 
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
         private void Update()
         {
             _accumTime += Time.unscaledDeltaTime;
@@ -50,7 +55,8 @@ namespace KhiVanChiTu.Remake
             _accumTime = 0f;
             _accumFrames = 0;
 
-            bool afkMode = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.afkDimMode;
+            bool inGame = SceneFlowController.Instance == null || SceneFlowController.Instance.IsInGame;
+            bool afkMode = inGame && GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.afkDimMode;
             int roundedFps = Mathf.RoundToInt(CurrentFps);
             if (afkMode)
             {
@@ -59,7 +65,10 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                StatusTier = roundedFps >= 48 ? 0 : roundedFps >= 26 ? 1 : 2;
+                int targetCap = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.Settings.targetFps <= 35 ? 30 : 60;
+                int goodThreshold = Mathf.RoundToInt(targetCap * 0.80f);
+                int warnThreshold = Mathf.RoundToInt(targetCap * 0.50f);
+                StatusTier = roundedFps >= goodThreshold ? 0 : roundedFps >= warnThreshold ? 1 : 2;
                 DisplayText = $"{roundedFps} FPS · {FrameTimeMs:0.0}ms";
             }
 

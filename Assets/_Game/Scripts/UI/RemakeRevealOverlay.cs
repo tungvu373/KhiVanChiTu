@@ -44,9 +44,6 @@ namespace KhiVanChiTu.Remake
         private Label _costLine;
         private Label _byproductLine;
         private VisualElement _detailList;
-        private VisualElement _pityBox;
-        private Label _pityLabel;
-        private VisualElement _pityFill;
         private VisualElement _milestoneList;
         private VisualElement _actionsRow;
         private Button _primaryBtn;
@@ -64,6 +61,7 @@ namespace KhiVanChiTu.Remake
         private float _buttonsArmedAt;
         private bool _isMiniMode;
         private bool _isCustomChoiceModal;
+        private bool _cardAnimDone;
 
         public bool IsBusy => _isWaiting || (_scrim != null && _scrim.style.display == DisplayStyle.Flex);
         public bool IsWaiting => _isWaiting;
@@ -146,20 +144,21 @@ namespace KhiVanChiTu.Remake
             _waitBox.style.display = DisplayStyle.None;
             _card.style.display = DisplayStyle.Flex;
             _firstOwnedBadge.style.display = DisplayStyle.None;
-            _pityBox.style.display = DisplayStyle.None;
             _milestoneList.Clear();
             _detailList.Clear();
             _pactSeal.style.display = DisplayStyle.None;
 
-            ApplyCardFrame(true);
-            _headerLabel.text = $"Hạ Gục Thủ Lĩnh {payload.clearedStageCode}!";
-            _itemTitle.text = payload.canAdvanceNow ? $"Mở Khóa {payload.nextActTitle} ({payload.nextStageCode})" : $"Đã Mở {payload.nextStageCode}";
+            _headerLabel.text = $"Hạ Thủ Lĩnh {payload.clearedStageCode}!";
+            _itemTitle.text = payload.canAdvanceNow ? $"Mở {payload.nextActTitle} ({payload.nextStageCode})" : $"Đã mở {payload.nextStageCode}";
             _qualityPill.text = "BƯỚC NGOẶT";
             _qualityPill.style.display = DisplayStyle.Flex;
             CodexArtLoader.ApplyIconOrPlaceholder(_itemIcon, "Stages/panel_boss_clear_choice", "[Vực Kế]", "RouteMilestones");
-            _primaryLine.text = "Bạn có thể ở lại Ải Boss để săn phôi kiếm hoặc tiến sang Vực mới.";
-            _secondaryLine.text = payload.canAdvanceNow ? $"Vực kế tiếp: {payload.nextActTitle} — {payload.nextStageCode}" : payload.missingRequirementText;
-            _secondaryLine.style.color = payload.canAdvanceNow ? new Color(0.46f, 0.88f, 0.66f) : new Color(0.98f, 0.56f, 0.44f);
+            _primaryLine.text = "Ở lại săn phôi kiếm hoặc sang Vực mới.";
+            _secondaryLine.text = payload.canAdvanceNow ? $"Kế tiếp: {payload.nextActTitle} · {payload.nextStageCode}" : payload.missingRequirementText;
+            bool isLightBoss = GraphicsSettingsService.CurrentLightUiTheme;
+            _secondaryLine.style.color = payload.canAdvanceNow
+                ? (isLightBoss ? new Color(0.08f, 0.48f, 0.32f) : new Color(0.46f, 0.88f, 0.66f))
+                : (isLightBoss ? new Color(0.74f, 0.18f, 0.12f) : new Color(0.98f, 0.56f, 0.44f));
             _quantityLine.style.display = DisplayStyle.None;
             _costLine.style.display = DisplayStyle.None;
             _byproductLine.style.display = DisplayStyle.None;
@@ -187,8 +186,10 @@ namespace KhiVanChiTu.Remake
             advBtn.SetEnabled(payload.canAdvanceNow);
             _actionsRow.Add(advBtn);
 
+            ApplyCardFrame(true);
             _revealOpenTime = Time.unscaledTime;
             _buttonsArmedAt = _revealOpenTime + RemakeVisualTuningSO.Active.modalTouchGuardSec;
+            _cardAnimDone = false;
         }
 
         public void ShowOreWave2Choice()
@@ -202,20 +203,20 @@ namespace KhiVanChiTu.Remake
             _waitBox.style.display = DisplayStyle.None;
             _card.style.display = DisplayStyle.Flex;
             _firstOwnedBadge.style.display = DisplayStyle.None;
-            _pityBox.style.display = DisplayStyle.None;
             _milestoneList.Clear();
             _detailList.Clear();
             _pactSeal.style.display = DisplayStyle.None;
 
-            ApplyCardFrame(true);
-            _headerLabel.text = "Tinh Thiết Động — Hết Đợt 2";
+            _headerLabel.text = "Tinh Thiết Động · Hết Đợt 2";
             _itemTitle.text = "Chọn Hướng Khai Khoáng";
             _qualityPill.text = "QUYẾT ĐỊNH";
             _qualityPill.style.display = DisplayStyle.Flex;
             CodexArtLoader.ApplyIconOrPlaceholder(_itemIcon, "Stages/secret_ore_deep_card", "[Khoáng Động]", "Ore");
-            _primaryLine.text = "Mang quặng ra ngay để nhận trọn thưởng cơ bản an toàn.";
-            _secondaryLine.text = "Đào sâu kích hoạt Đợt 3 Tinh Anh để nhận thêm Quặng & Đá Tẩy Luyện!";
-            _secondaryLine.style.color = new Color(0.96f, 0.78f, 0.38f);
+            _primaryLine.text = "Mang ra: nhận ngay toàn bộ quặng đã đào.";
+            _secondaryLine.text = "Đào sâu: đánh Đợt 3 Tinh Anh để nhận thêm Quặng & Đá Tẩy Luyện.";
+            _secondaryLine.style.color = GraphicsSettingsService.CurrentLightUiTheme
+                ? new Color(0.62f, 0.36f, 0.04f)
+                : new Color(0.96f, 0.78f, 0.38f);
             _quantityLine.style.display = DisplayStyle.None;
             _costLine.style.display = DisplayStyle.None;
             _byproductLine.style.display = DisplayStyle.None;
@@ -242,8 +243,10 @@ namespace KhiVanChiTu.Remake
             digBtn.style.flexGrow = 1;
             _actionsRow.Add(digBtn);
 
+            ApplyCardFrame(true);
             _revealOpenTime = Time.unscaledTime;
             _buttonsArmedAt = _revealOpenTime + RemakeVisualTuningSO.Active.modalTouchGuardSec;
+            _cardAnimDone = false;
         }
 
         public void ResetAndHideAll()
@@ -253,6 +256,7 @@ namespace KhiVanChiTu.Remake
             _activeRecord = null;
             _isWaiting = false;
             _isCustomChoiceModal = false;
+            _cardAnimDone = true;
             if (_scrim != null) _scrim.style.display = DisplayStyle.None;
             if (_waitBox != null) _waitBox.style.display = DisplayStyle.None;
             if (_card != null) _card.style.display = DisplayStyle.None;
@@ -305,12 +309,25 @@ namespace KhiVanChiTu.Remake
 
             if (_card.style.display == DisplayStyle.Flex)
             {
+                if (_cardAnimDone) return;
+
                 float openElapsed = now - _revealOpenTime;
-                float slideDur = RemakeVisualTuningSO.Active.revealPanelSlideInSec;
-                float p = Mathf.Clamp01(openElapsed / Mathf.Max(0.05f, slideDur));
+                float slideDur = Mathf.Max(0.05f, RemakeVisualTuningSO.Active.revealPanelSlideInSec);
+                float p = Mathf.Clamp01(openElapsed / slideDur);
                 float ease = 1f - (1f - p) * (1f - p);
 
                 bool isSuccess = _activeRecord == null || _activeRecord.isSuccess;
+                bool needsShake = _activeRecord != null && !_activeRecord.isSuccess && !reduceFlash && openElapsed < 0.24f;
+
+                if (p >= 1f && !needsShake)
+                {
+                    _card.style.translate = new Translate(0f, 0f);
+                    _card.style.opacity = 1f;
+                    _itemIcon.style.translate = new Translate(0f, 0f);
+                    _cardAnimDone = true;
+                    return;
+                }
+
                 if (isSuccess && !reduceFlash)
                 {
                     _card.style.translate = new Translate(0f, Mathf.Lerp(26f, 0f, ease));
@@ -322,7 +339,7 @@ namespace KhiVanChiTu.Remake
                     _card.style.opacity = ease;
                 }
 
-                if (_activeRecord != null && !_activeRecord.isSuccess && !reduceFlash && openElapsed < 0.24f)
+                if (needsShake)
                 {
                     float shake = Mathf.Sin(openElapsed * 48f) * (1f - openElapsed / 0.24f) * 5f;
                     _itemIcon.style.translate = new Translate(shake, 0f);
@@ -330,13 +347,6 @@ namespace KhiVanChiTu.Remake
                 else
                 {
                     _itemIcon.style.translate = new Translate(0f, 0f);
-                }
-
-                if (_activeRecord != null && _activeRecord.showPityBar && _pityFill != null)
-                {
-                    float pt = Mathf.Clamp01((openElapsed - 0.12f) / 0.55f);
-                    float curPity = Mathf.Lerp(_activeRecord.pityBefore01, _activeRecord.pityAfter01, pt);
-                    _pityFill.style.width = Length.Percent(Mathf.Clamp01(curPity) * 100f);
                 }
             }
         }
@@ -361,6 +371,10 @@ namespace KhiVanChiTu.Remake
             _scrim.style.display = DisplayStyle.Flex;
             _card.style.display = DisplayStyle.None;
             _waitBox.style.display = DisplayStyle.Flex;
+            bool isLightWait = GraphicsSettingsService.CurrentLightUiTheme;
+            _waitBox.style.backgroundColor = isLightWait ? new Color(0.98f, 0.96f, 0.91f, 0.98f) : new Color(0.11f, 0.08f, 0.07f, 0.98f);
+            _waitTitle.style.color = isLightWait ? new Color(0.55f, 0.33f, 0.04f) : new Color(0.96f, 0.84f, 0.50f);
+            _waitPhaseLabel.style.color = isLightWait ? new Color(0.32f, 0.25f, 0.19f) : new Color(0.86f, 0.78f, 0.66f);
             _waitFill.style.width = Length.Percent(0f);
 
             bool isSword = rec.category == RemakeRevealCategory.SwordForge || rec.category == RemakeRevealCategory.SwordQuickMergeBatch;
@@ -376,13 +390,16 @@ namespace KhiVanChiTu.Remake
             _scrim.style.display = DisplayStyle.Flex;
             _waitBox.style.display = DisplayStyle.None;
             _card.style.display = DisplayStyle.Flex;
-            ApplyCardFrame(rec.isSuccess);
+            _cardAnimDone = false;
 
             if (rec.category == RemakeRevealCategory.SwordForge)
                 RemakeAudioService.Instance?.PlayMergeResult(rec.isSuccess);
 
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
             _headerLabel.text = (string.IsNullOrEmpty(rec.headerTitle) ? "Kết Quả" : rec.headerTitle) + suffix;
-            _headerLabel.style.color = rec.isSuccess ? new Color(0.96f, 0.84f, 0.50f) : new Color(0.98f, 0.54f, 0.42f);
+            _headerLabel.style.color = rec.isSuccess
+                ? (isLight ? new Color(0.55f, 0.33f, 0.04f) : new Color(0.96f, 0.84f, 0.50f))
+                : (isLight ? new Color(0.72f, 0.16f, 0.12f) : new Color(0.98f, 0.54f, 0.42f));
 
             _firstOwnedBadge.style.display = rec.isFirstOwned ? DisplayStyle.Flex : DisplayStyle.None;
             _firstOwnedText.text = "★ LẦN ĐẦU SỞ HỮU";
@@ -399,8 +416,12 @@ namespace KhiVanChiTu.Remake
             {
                 _qualityPill.text = rec.qualityBadge;
                 _qualityPill.style.display = DisplayStyle.Flex;
-                _qualityPill.style.backgroundColor = rec.isSuccess ? new Color(0.14f, 0.29f, 0.21f) : new Color(0.32f, 0.14f, 0.12f);
-                _qualityPill.style.color = rec.isSuccess ? new Color(0.58f, 0.94f, 0.72f) : new Color(0.98f, 0.66f, 0.54f);
+                _qualityPill.style.backgroundColor = rec.isSuccess
+                    ? (isLight ? new Color(0.84f, 0.95f, 0.89f) : new Color(0.14f, 0.29f, 0.21f))
+                    : (isLight ? new Color(0.99f, 0.88f, 0.86f) : new Color(0.32f, 0.14f, 0.12f));
+                _qualityPill.style.color = rec.isSuccess
+                    ? (isLight ? new Color(0.06f, 0.40f, 0.26f) : new Color(0.58f, 0.94f, 0.72f))
+                    : (isLight ? new Color(0.68f, 0.14f, 0.10f) : new Color(0.98f, 0.66f, 0.54f));
             }
             else _qualityPill.style.display = DisplayStyle.None;
 
@@ -418,15 +439,12 @@ namespace KhiVanChiTu.Remake
                 {
                     var dl = new Label("• " + rec.detailLines[i])
                     {
-                        style = { fontSize = 11.5f, color = new Color(0.88f, 0.82f, 0.72f), whiteSpace = WhiteSpace.Normal, marginTop = 2 }
+                        style = { fontSize = 11.5f, color = isLight ? new Color(0.24f, 0.18f, 0.13f) : new Color(0.88f, 0.82f, 0.72f), whiteSpace = WhiteSpace.Normal, marginTop = 2 }
                     };
                     _detailList.Add(dl);
                 }
             }
             else _detailList.style.display = DisplayStyle.None;
-
-            // Chuc Phuc (Pity) has been completely removed
-            _pityBox.style.display = DisplayStyle.None;
 
             _milestoneList.Clear();
             if (rec.milestones != null && rec.milestones.Count > 0)
@@ -440,7 +458,7 @@ namespace KhiVanChiTu.Remake
                         style =
                         {
                             flexDirection = FlexDirection.Row, alignItems = Align.Center,
-                            backgroundColor = new Color(0.16f, 0.11f, 0.09f),
+                            backgroundColor = isLight ? new Color(0.96f, 0.92f, 0.84f) : new Color(0.16f, 0.11f, 0.09f),
                             borderTopLeftRadius = 8, borderTopRightRadius = 8, borderBottomLeftRadius = 8, borderBottomRightRadius = 8,
                             borderTopWidth = 1, borderBottomWidth = 1, borderLeftWidth = 1, borderRightWidth = 1,
                             borderTopColor = new Color(0.84f, 0.65f, 0.22f), borderBottomColor = new Color(0.84f, 0.65f, 0.22f),
@@ -452,8 +470,8 @@ namespace KhiVanChiTu.Remake
                     CodexArtLoader.ApplyIconOrPlaceholder(mIcon, m.codexIconKey, "[Mốc]", m.reusedIconKey);
                     row.Add(mIcon);
                     var col = new VisualElement { style = { flexGrow = 1 } };
-                    col.Add(new Label(m.title) { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.96f, 0.80f, 0.38f), whiteSpace = WhiteSpace.Normal } });
-                    col.Add(new Label(m.detail) { style = { fontSize = 11, color = new Color(0.86f, 0.80f, 0.70f), whiteSpace = WhiteSpace.Normal } });
+                    col.Add(new Label(m.title) { style = { fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, color = isLight ? new Color(0.58f, 0.34f, 0.04f) : new Color(0.96f, 0.80f, 0.38f), whiteSpace = WhiteSpace.Normal } });
+                    col.Add(new Label(m.detail) { style = { fontSize = 11, color = isLight ? new Color(0.28f, 0.21f, 0.16f) : new Color(0.86f, 0.80f, 0.70f), whiteSpace = WhiteSpace.Normal } });
                     row.Add(col);
                     _milestoneList.Add(row);
                 }
@@ -509,8 +527,17 @@ namespace KhiVanChiTu.Remake
                 _actionsRow.Add(_primaryBtn);
             }
 
+            ApplyCardFrame(rec.isSuccess);
             _revealOpenTime = Time.unscaledTime;
             _buttonsArmedAt = _revealOpenTime + RemakeVisualTuningSO.Active.modalTouchGuardSec;
+        }
+
+        public bool TryDismissViaEscape()
+        {
+            if (!IsBusy || _isWaiting || _isCustomChoiceModal) return false;
+            if (Time.unscaledTime < _buttonsArmedAt) return true;
+            CloseCurrent();
+            return true;
         }
 
         private void CloseCurrent()
@@ -706,15 +733,6 @@ namespace KhiVanChiTu.Remake
 
             _detailList = new ScrollView(ScrollViewMode.Vertical) { style = { width = Length.Percent(100), maxHeight = 190, marginTop = 6, display = DisplayStyle.None } };
             _card.Add(_detailList);
-
-            _pityBox = new VisualElement { style = { width = Length.Percent(100), marginTop = 8, display = DisplayStyle.None } };
-            _pityLabel = new Label("") { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.78f, 0.38f), marginBottom = 3 } };
-            var pityTrack = new VisualElement { style = { width = Length.Percent(100), height = 10, backgroundColor = new Color(0.08f, 0.05f, 0.05f), borderTopLeftRadius = 4, borderTopRightRadius = 4, borderBottomLeftRadius = 4, borderBottomRightRadius = 4, overflow = Overflow.Hidden } };
-            _pityFill = new VisualElement { style = { width = Length.Percent(0), height = Length.Percent(100), backgroundColor = new Color(0.88f, 0.60f, 0.18f) } };
-            pityTrack.Add(_pityFill);
-            _pityBox.Add(_pityLabel);
-            _pityBox.Add(pityTrack);
-            _card.Add(_pityBox);
 
             _milestoneList = new VisualElement { style = { width = Length.Percent(100), marginTop = 6, display = DisplayStyle.None } };
             _card.Add(_milestoneList);

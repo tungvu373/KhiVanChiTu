@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -45,7 +45,7 @@ async function downloadFile(url, destPath, label) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       console.log(`[KVCT-Boot] Downloading ${label} (attempt ${attempt}/3)...`);
-      const res = await fetch(url, { redirect: 'follow' });
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(60_000) });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const out = createWriteStream(destPath);
       await pipeline(Readable.fromWeb(res.body), out);
@@ -76,23 +76,45 @@ if (!existsSync(SERVER_ENTRY) || !existsSync(WEB_INDEX)) {
   console.log('[KVCT-Boot] Bundle extracted successfully!');
 }
 
-// 1b. Optional WebGL-only update via WEB_UPDATE_URL (never touches /home/container/data/ DB!)
+// 1b. Optional WebGL-only update via WEB_UPDATE_URL (atomic staging swap; never touches /home/container/data/ DB!)
 const webUpdateUrl = envCfg.WEB_UPDATE_URL || process.env.WEB_UPDATE_URL || '';
 const webMarkerPath = join(DATA_DIR, '.web_update_marker');
 if (webUpdateUrl) {
   const prevMarker = existsSync(webMarkerPath) ? (await readFile(webMarkerPath, 'utf8')).trim() : '';
   if (prevMarker !== webUpdateUrl) {
     const tmpWebTar = join(ROOT, '.tmp_kvct_web_update.tar.gz');
+    const stagingDir = join(ROOT, '.tmp_kvct_web_staging');
+    const webDir = join(ROOT, 'web');
+    const prevWebDir = join(ROOT, '.tmp_kvct_web_prev');
     try {
       await downloadFile(webUpdateUrl, tmpWebTar, 'KhiVanChiTu WebGL Update');
-      await rm(join(ROOT, 'web'), { recursive: true, force: true });
-      await runCmd('tar', ['-xzf', tmpWebTar, '-C', ROOT]);
+      await rm(stagingDir, { recursive: true, force: true });
+      await mkdir(stagingDir, { recursive: true });
+      await runCmd('tar', ['-xzf', tmpWebTar, '-C', stagingDir]);
+      const stagedWeb = existsSync(join(stagingDir, 'web', 'index.html'))
+        ? join(stagingDir, 'web')
+        : (existsSync(join(stagingDir, 'index.html')) ? stagingDir : null);
+      if (!stagedWeb) throw new Error('Archive missing web/index.html');
+      await rm(prevWebDir, { recursive: true, force: true });
+      const hadExisting = existsSync(webDir);
+      if (hadExisting) await rename(webDir, prevWebDir);
+      try {
+        await rename(stagedWeb, webDir);
+      } catch (swapErr) {
+        if (hadExisting && existsSync(prevWebDir) && !existsSync(webDir)) {
+          await rename(prevWebDir, webDir).catch(() => {});
+        }
+        throw swapErr;
+      }
+      await rm(prevWebDir, { recursive: true, force: true });
+      await rm(stagingDir, { recursive: true, force: true });
       await unlink(tmpWebTar).catch(() => {});
       await writeFile(webMarkerPath, webUpdateUrl, 'utf8');
-      console.log('[KVCT-Boot] Web update applied cleanly (DB untouched)!');
+      console.log('[KVCT-Boot] Web update applied atomically (DB untouched)!');
     } catch (err) {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
       await unlink(tmpWebTar).catch(() => {});
-      console.error('[KVCT-Boot] Web update failed (keeping existing /web):', err.message);
+      console.error('[KVCT-Boot] Web update failed (existing /web preserved):', err.message);
     }
   }
 }
@@ -202,8 +224,19 @@ const children = new Set();
 
 function spawnSupervised(name, cmd, args, extraEnv = {}, onLine = null) {
   let child = null;
+  let backoffMs = 4000;
+  let startedAt = 0;
+  const scheduleRestart = reason => {
+    if (stopping) return;
+    if (Date.now() - startedAt >= 60_000) backoffMs = 4000;
+    const waitMs = backoffMs;
+    backoffMs = Math.min(30_000, backoffMs * 2);
+    console.log(`[KVCT-Boot] ${name} ${reason}, restarting in ${Math.round(waitMs / 1000)}s...`);
+    setTimeout(start, waitMs);
+  };
   const start = () => {
     if (stopping) return;
+    startedAt = Date.now();
     console.log(`[KVCT-Boot] Starting ${name}...`);
     child = spawn(cmd, args, {
       cwd: name === 'gateway' ? join(ROOT, 'server') : ROOT,
@@ -211,31 +244,44 @@ function spawnSupervised(name, cmd, args, extraEnv = {}, onLine = null) {
       stdio: onLine ? ['ignore', 'pipe', 'pipe'] : 'inherit'
     });
     children.add(child);
-    if (onLine) {
-      const handle = chunk => {
-        const text = chunk.toString('utf8');
-        process.stdout.write(`[${name}] ${text}`);
-        for (const line of text.split(/\r?\n/)) onLine(line);
-      };
-      child.stdout?.on('data', handle);
-      child.stderr?.on('data', handle);
-    }
-    child.once('exit', code => {
+    let restarted = false;
+    const onDown = reason => {
+      if (restarted) return;
+      restarted = true;
       children.delete(child);
-      if (!stopping) {
-        console.log(`[KVCT-Boot] ${name} exited (${code}), restarting in 4s...`);
-        setTimeout(start, 4000);
-      }
-    });
+      scheduleRestart(reason);
+    };
+    if (onLine) {
+      const makeLineHandler = () => {
+        let pending = '';
+        return chunk => {
+          const text = chunk.toString('utf8');
+          process.stdout.write(`[${name}] ${text}`);
+          pending += text;
+          const parts = pending.split(/\r?\n/);
+          pending = parts.pop() || '';
+          for (const line of parts) onLine(line);
+        };
+      };
+      child.stdout?.on('data', makeLineHandler());
+      child.stderr?.on('data', makeLineHandler());
+    }
+    child.once('error', err => onDown(`spawn error (${err.message})`));
+    child.once('exit', code => onDown(`exited (${code})`));
   };
   start();
 }
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
+    if (stopping) return;
     stopping = true;
-    for (const c of children) { try { c.kill('SIGTERM'); } catch {} }
-    setTimeout(() => process.exit(0), 2500);
+    const waits = [];
+    for (const c of children) {
+      waits.push(new Promise(resolve => c.once('exit', resolve)));
+      try { c.kill('SIGTERM'); } catch {}
+    }
+    Promise.race([Promise.allSettled(waits), delay(8000)]).then(() => process.exit(0));
   });
 }
 
@@ -292,12 +338,15 @@ async function runBackupOnce() {
     const keysPath = join(DATA_DIR, 'keys.json');
     if (!pgDump || !existsSync(keysPath)) return;
     const keys = JSON.parse(await readFile(keysPath, 'utf8'));
-    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15);
+    const pgPort = String(process.env.KHIVANTU_PG_PORT || '55432');
+    const stamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 15);
     const outFile = join(BACKUP_DIR, `kvct_${stamp}.sql`);
-    await runCmd(pgDump, ['-h', '127.0.0.1', '-p', '55432', '-U', 'postgres', '-f', outFile, 'postgres'], {
+    const tmpFile = outFile + '.tmp';
+    await runCmd(pgDump, ['-h', '127.0.0.1', '-p', pgPort, '-U', 'postgres', '-f', tmpFile, 'postgres'], {
       env: { ...process.env, ...pgEnvExtra, PGPASSWORD: keys.database }
     });
-    const files = (await readdir(BACKUP_DIR)).filter(f => f.startsWith('kvct_')).sort().reverse();
+    await rename(tmpFile, outFile);
+    const files = (await readdir(BACKUP_DIR)).filter(f => f.startsWith('kvct_') && f.endsWith('.sql')).sort().reverse();
     for (const old of files.slice(24)) await rm(join(BACKUP_DIR, old), { force: true }).catch(() => {});
     console.log(`[KVCT-Backup] Saved ${outFile}`);
   } catch (err) {

@@ -3,7 +3,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
+import { isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
+import { Readable } from 'node:stream';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -120,10 +122,15 @@ async function stop(code) {
   stopping = true;
   for (const socket of liveSockets) socket.destroy();
   for (const server of servers) server.close();
+  try { proxy.close(); } catch {}
   if (processNakama && processNakama.exitCode === null) {
     const exited = new Promise(accept => processNakama.once('exit', accept));
     processNakama.kill();
-    await Promise.race([exited, delay(3000)]);
+    const settled = await Promise.race([exited.then(() => true), delay(3000).then(() => false)]);
+    if (!settled && processNakama.exitCode === null) {
+      try { processNakama.kill('SIGKILL'); } catch {}
+      await Promise.race([exited, delay(500)]);
+    }
   }
   if (pgStarted && pg) await pg.stop().catch(err => console.error(err));
   process.exit(code);
@@ -173,7 +180,7 @@ const isLocal = req => {
 function getClientIp(req) {
   if (publicTunnel && isLoopbackAddr(req.socket.remoteAddress)) {
     const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
-    if (cfIp) return cfIp;
+    if (cfIp && isIP(cfIp)) return cfIp;
   }
   return stripIpv6Prefix(req.socket.remoteAddress) || '127.0.0.1';
 }
@@ -295,7 +302,37 @@ async function serveGame(req, rawPathname, res) {
     ...(encoding ? { 'Content-Encoding': encoding, Vary: 'Accept-Encoding' } : {})
   });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(file).on('error', () => { try { res.destroy(); } catch {} }).pipe(res);
+  const stream = createReadStream(file);
+  res.on('close', () => stream.destroy());
+  stream.on('error', () => { try { res.destroy(); } catch {} }).pipe(res);
+}
+
+function readCappedBodyBuffer(req, maxBytes) {
+  return new Promise((accept, reject) => {
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    req.on('data', chunk => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        settled = true;
+        req.pause();
+        return reject(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      accept(Buffer.concat(chunks));
+    });
+    req.on('error', err => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
 }
 
 function hasUnsafePathSequence(rawPathname) {
@@ -398,27 +435,43 @@ try {
 
         // Structured Auth Gateway (/api/auth/*)
         if (path.startsWith('/api/auth/')) {
-          return await handleAuthRoute(req, res, path, clientIp);
+          return await handleAuthRoute(req, res, path, clientIp, corsHeaders);
         }
 
         // General per-IP rate limit + body cap for proxied Nakama API routes
+        let proxyOpts = undefined;
         if (path.startsWith('/v2/')) {
+          const pathLo = path.toLowerCase();
           const apiLim = limiter.allowRequest(`v2:${clientIp}`, 240, 60_000);
           if (!apiLim.allowed) {
             return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu, vui lòng chờ giây lát.', retryAfterSec: apiLim.retryAfterSec }, corsHeaders);
           }
           const contentLen = Number(req.headers['content-length'] || 0);
-          const maxLen = path === '/v2/rpc/rpc_save_cloud_slots' ? 262144 : 32768;
+          const maxLen = pathLo === '/v2/rpc/rpc_save_cloud_slots' ? 524288 : 32768;
           if (contentLen > maxLen) {
             return sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Gói dữ liệu vượt quá giới hạn cho phép.' }, corsHeaders);
           }
-          // NEVER allow public clients to call server-only rpc_internal_* endpoints
-          if (path.startsWith('/v2/rpc/rpc_internal_')) {
+          // NEVER allow public clients to call server-only rpc_internal_* endpoints (case-insensitive)
+          if (pathLo.startsWith('/v2/rpc/rpc_internal_')) {
             return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Truy cập bị từ chối.' }, corsHeaders);
           }
           // Block raw /v2/storage completely (eliminates DB bloat DoS & storage scraping)
-          if (path.startsWith('/v2/storage')) {
+          if (pathLo.startsWith('/v2/storage')) {
             return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Truy cập trực tiếp storage đã bị tắt.' }, corsHeaders);
+          }
+          // Enforce body size cap even on Transfer-Encoding: chunked uploads (e.g. Cloudflare HTTP/2 -> HTTP/1.1)
+          if (req.headers['transfer-encoding'] && (req.method === 'POST' || req.method === 'PUT')) {
+            try {
+              const buf = await readCappedBodyBuffer(req, maxLen);
+              delete req.headers['transfer-encoding'];
+              req.headers['content-length'] = String(buf.length);
+              proxyOpts = { buffer: Readable.from([buf]) };
+            } catch (e) {
+              if (e?.statusCode === 413) {
+                return sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Gói dữ liệu vượt quá giới hạn cho phép.' }, corsHeaders);
+              }
+              return sendJson(res, 400, { ok: false, code: 'INVALID_BODY', message: 'Gói dữ liệu không hợp lệ.' }, corsHeaders);
+            }
           }
         }
 
@@ -434,14 +487,14 @@ try {
           if (!authLim.allowed) {
             return sendJson(res, 429, { ok: false, code: 'AUTH_RATE_LIMITED', retryAfterSec: authLim.retryAfterSec }, corsHeaders);
           }
-          return proxy.web(req, res);
+          return proxy.web(req, res, proxyOpts);
         }
-        if (path === '/v2/account' && (req.method === 'GET' || req.method === 'PUT')) return proxy.web(req, res);
+        if (path === '/v2/account' && (req.method === 'GET' || req.method === 'PUT')) return proxy.web(req, res, proxyOpts);
         // Leaderboards are READ-ONLY over REST (authoritative writes go strictly through rpc_submit_leaderboards)
-        if (path.startsWith('/v2/leaderboard/') && req.method === 'GET') return proxy.web(req, res);
-        if (path.startsWith('/v2/friend') && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) return proxy.web(req, res);
-        if (path.startsWith('/v2/rpc/') && (req.method === 'POST' || (!publicTunnel && req.method === 'GET'))) return proxy.web(req, res);
-        if (!publicTunnel && path.startsWith('/v2/channel/') && (req.method === 'GET' || req.method === 'POST')) return proxy.web(req, res);
+        if (path.startsWith('/v2/leaderboard/') && req.method === 'GET') return proxy.web(req, res, proxyOpts);
+        if (path.startsWith('/v2/friend') && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) return proxy.web(req, res, proxyOpts);
+        if (path.startsWith('/v2/rpc/') && (req.method === 'POST' || (!publicTunnel && req.method === 'GET'))) return proxy.web(req, res, proxyOpts);
+        if (!publicTunnel && path.startsWith('/v2/channel/') && (req.method === 'GET' || req.method === 'POST')) return proxy.web(req, res, proxyOpts);
 
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
         if (!publicTunnel && path === '/') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.html'] }), res.end()) : send(res, 200, contentTypes['.html'], page);

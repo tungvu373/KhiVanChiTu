@@ -6,12 +6,12 @@
         <ui:VisualElement name="menu-bg-slot" class="full-screen art-slot art-slot-cover" style="opacity: 0.72;" />
 
         <!-- Top Quick Graphics / Theme / FPS Corner -->
-        <ui:VisualElement style="position: absolute; top: 14px; right: 14px; flex-direction: row; align-items: center;">
+        <ui:VisualElement name="menu-top-bar" style="position: absolute; top: 14px; right: 14px; flex-direction: row; align-items: center;">
             <ui:VisualElement class="pill-light" style="margin-right: 6px;">
                 <ui:Label name="menu-fps-label" text="60 FPS" class="text-muted fps-good" />
             </ui:VisualElement>
             <ui:Button name="btn-menu-theme" text="Tối" class="btn-compact" style="padding: 5px 10px; font-size: 11px; min-height: 36px; margin-right: 6px;" />
-            <ui:Button name="btn-menu-preset" text="Đồ Họa: Trung" class="btn-compact" style="padding: 5px 10px; font-size: 11px; min-height: 36px;" />
+            <ui:Button name="btn-menu-preset" text="Trung" class="btn-compact" style="padding: 5px 10px; font-size: 11px; min-height: 36px;" />
         </ui:VisualElement>
 
         <!-- Center Scrollable Login Portal Card (Portrait 1-col / PC Landscape 2-col) -->
@@ -25,23 +25,23 @@
                             <ui:VisualElement name="menu-avatar-frame" picking-mode="Ignore" class="full-screen art-slot" />
                         </ui:VisualElement>
                         <ui:Label text="KHÍ VẬN CHI TỬ" class="text-title" style="font-size: 32px; letter-spacing: 1px; margin-top: 6px; -unity-text-align: middle-center; white-space: normal;" />
-                        <ui:Label text="Cổng Đăng Nhập Tiên Giới" class="font-ornament text-gold" style="font-size: 22px; margin-top: -1px; margin-bottom: 2px; -unity-text-align: middle-center; white-space: normal;" />
-                        <ui:Label name="auth-server-status" text="Lưu Trữ Đám Mây · Đồng Bộ 3 Ô Nhân Vật" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 6px; -unity-text-align: middle-center; white-space: normal;" />
-                        <ui:Button name="btn-auth-retry-connect" text="Thử kết nối lại máy chủ" class="btn-compact" style="display: none; height: 32px; font-size: 11px; padding-left: 12px; padding-right: 12px; margin-bottom: 6px;" />
-                        <ui:Button name="btn-menu-gpu-guide" text="GPU trình duyệt đang tắt · Xem hướng dẫn bật 60 FPS" class="btn-compact" style="display: none; min-height: 34px; font-size: 11px; padding: 5px 10px; margin-bottom: 8px; white-space: normal; border-color: #D98632;" />
+                        <ui:Label text="Tiên Đạo Nhập Môn" class="font-ornament text-gold" style="font-size: 21px; margin-top: -1px; margin-bottom: 2px; -unity-text-align: middle-center; white-space: nowrap;" />
+                        <ui:Label name="auth-server-status" text="Đồng bộ 3 nhân vật" class="text-muted" style="font-size: 11.5px; margin-top: 0; margin-bottom: 6px; -unity-text-align: middle-center; white-space: normal;" />
+                        <ui:Button name="btn-auth-retry-connect" text="Kết nối lại" class="btn-compact" style="display: none; height: 32px; font-size: 11px; padding-left: 12px; padding-right: 12px; margin-bottom: 6px;" />
+                        <ui:Button name="btn-menu-gpu-guide" text="Bật GPU → 60 FPS" class="btn-compact" style="display: none; min-height: 34px; font-size: 11px; padding: 5px 10px; margin-bottom: 8px; white-space: normal; border-color: #D98632;" />
                     </ui:VisualElement>
 
                     <!-- AUTH & SESSION FORM COLUMN -->
                     <ui:VisualElement class="menu-form-col">
                         <!-- Already Signed-In Quick Resume Card -->
                         <ui:VisualElement name="auth-signedin-box" class="card-light" style="width: 100%; display: none; margin-bottom: 10px; padding: 10px;">
-                            <ui:Label name="auth-signedin-title" text="Đã Đăng Nhập: Đạo Hữu" class="text-section" style="font-size: 15.5px;" />
-                            <ui:Label name="auth-signedin-sub" text="Dữ liệu 3 ô nhân vật đồng bộ tự động." class="text-muted" style="font-size: 11.5px; margin-top: 2px; white-space: normal;" />
+                            <ui:Label name="auth-signedin-title" text="Đã đăng nhập" class="text-section" style="font-size: 15.5px;" />
+                            <ui:Label name="auth-signedin-sub" text="Đồng bộ tự động 3 ô nhân vật" class="text-muted" style="font-size: 11.5px; margin-top: 2px; white-space: normal;" />
                             <ui:VisualElement style="flex-direction: row; margin-top: 8px;">
-                                <ui:Button name="btn-open-charselect" text="VÀO CHỌN NHÂN VẬT" class="btn-primary" style="flex-grow: 1; height: 44px; font-size: 13px; margin-right: 6px;" />
+                                <ui:Button name="btn-open-charselect" text="CHỌN NHÂN VẬT" class="btn-primary" style="flex-grow: 1; height: 44px; font-size: 13px; margin-right: 6px;" />
                                 <ui:Button name="btn-auth-logout" text="Đăng Xuất" class="btn-secondary" style="height: 44px; font-size: 11.5px; padding-left: 10px; padding-right: 10px;" />
                             </ui:VisualElement>
-                            <ui:Button name="btn-play-continue" text="TIẾP TỤC NHANH" class="btn-secondary" style="width: 100%; height: 40px; font-size: 12px; display: none; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
+                            <ui:Button name="btn-play-continue" text="VÀO NHANH" class="btn-secondary" style="width: 100%; height: 40px; font-size: 12px; display: none; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" />
                         </ui:VisualElement>
 
                         <!-- Login / Register / Forgot Password Form Panel -->
@@ -54,31 +54,31 @@
                             </ui:VisualElement>
 
                             <!-- Username / Identifier -->
-                            <ui:Label name="lbl-auth-username" text="Tên Tài Khoản hoặc Email:" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:Label name="lbl-auth-username" text="Tài khoản / Email" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
                             <ui:TextField name="input-auth-username" value="" max-length="120" style="width: 100%; height: 38px; margin-bottom: 6px; font-size: 13px;" />
 
                             <!-- Email (Register Only) -->
                             <ui:VisualElement name="wrap-auth-email" style="display: none; margin-bottom: 6px;">
-                                <ui:Label text="Email Khôi Phục (dùng khi quên mật khẩu):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                                <ui:Label text="Email khôi phục" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
                                 <ui:TextField name="input-auth-email" value="" max-length="120" style="width: 100%; height: 38px; font-size: 13px;" />
                             </ui:VisualElement>
 
                             <!-- OTP / Recovery Code Row (Forgot Password Only) -->
                             <ui:VisualElement name="wrap-auth-otp" style="display: none; margin-bottom: 6px;">
                                 <ui:VisualElement style="flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                                    <ui:Label text="Mã OTP 6 số hoặc Mã Khôi Phục (KVCT-...):" class="text-muted" style="font-size: 11px; flex-shrink: 1; white-space: normal;" />
-                                    <ui:Button name="btn-auth-send-otp" text="Gửi Mã OTP" class="btn-compact" style="height: 32px; font-size: 11px; margin-left: 6px; flex-shrink: 0;" />
+                                    <ui:Label text="Mã OTP / Mã khôi phục" class="text-muted" style="font-size: 11px; flex-shrink: 1; white-space: normal;" />
+                                    <ui:Button name="btn-auth-send-otp" text="Gửi OTP" class="btn-compact" style="height: 32px; font-size: 11px; margin-left: 6px; flex-shrink: 0;" />
                                 </ui:VisualElement>
                                 <ui:TextField name="input-auth-otp" value="" max-length="24" style="width: 100%; height: 38px; font-size: 13px;" />
                             </ui:VisualElement>
 
                             <!-- Password -->
-                            <ui:Label name="lbl-auth-password" text="Mật Khẩu (6–64 ký tự):" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                            <ui:Label name="lbl-auth-password" text="Mật khẩu" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
                             <ui:TextField name="input-auth-password" value="" max-length="64" password="true" style="width: 100%; height: 38px; margin-bottom: 6px; font-size: 13px;" />
 
                             <!-- Confirm Password (Register & Reset) -->
                             <ui:VisualElement name="wrap-auth-confirm" style="display: none; margin-bottom: 6px;">
-                                <ui:Label text="Nhập Lại Mật Khẩu:" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
+                                <ui:Label text="Nhập lại mật khẩu" class="text-muted" style="font-size: 11px; margin-bottom: 3px;" />
                                 <ui:TextField name="input-auth-confirm" value="" max-length="64" password="true" style="width: 100%; height: 38px; font-size: 13px;" />
                             </ui:VisualElement>
 
@@ -86,17 +86,17 @@
                             <ui:Label name="auth-feedback-label" text="" class="text-danger" style="font-size: 11.5px; min-height: 18px; margin-bottom: 6px; white-space: normal;" />
 
                             <!-- Submit & Guest Buttons -->
-                            <ui:Button name="btn-auth-submit" text="ĐĂNG NHẬP &amp; ĐỒNG BỘ" class="btn-primary" style="width: 100%; height: 44px; font-size: 13.5px; margin-bottom: 6px;" />
-                            <ui:Button name="btn-auth-guest" text="CHƠI NHANH (KHÁCH · LƯU TRÊN MÁY)" class="btn-secondary" style="width: 100%; height: 42px; font-size: 12px;" />
+                            <ui:Button name="btn-auth-submit" text="ĐĂNG NHẬP" class="btn-primary" style="width: 100%; height: 44px; font-size: 13.5px; margin-bottom: 6px;" />
+                            <ui:Button name="btn-auth-guest" text="CHƠI KHÁCH" class="btn-secondary" style="width: 100%; height: 42px; font-size: 12px;" />
                         </ui:VisualElement>
 
                         <!-- Graphics Preset Selector -->
                         <ui:VisualElement style="width: 100%;">
-                            <ui:Label text="Cấu Hình Đồ Họa 3D:" class="text-muted" style="font-size: 11px; margin-bottom: 4px;" />
+                            <ui:Label text="Đồ Họa 3D" class="text-muted" style="font-size: 11px; margin-bottom: 4px;" />
                             <ui:VisualElement style="flex-direction: row; justify-content: space-between;">
-                                <ui:Button name="btn-gfx-low" text="Thấp (Mượt)" class="btn-secondary" style="flex-grow: 1; height: 38px; margin-right: 4px; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
-                                <ui:Button name="btn-gfx-med" text="Trung Bình" class="btn-secondary" style="flex-grow: 1; height: 38px; margin-right: 4px; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
-                                <ui:Button name="btn-gfx-high" text="Cao (Sắc Nét)" class="btn-secondary" style="flex-grow: 1; height: 38px; font-size: 11px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
+                                <ui:Button name="btn-gfx-low" text="Thấp" class="btn-secondary" style="flex-grow: 1; height: 38px; margin-right: 4px; font-size: 11.5px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
+                                <ui:Button name="btn-gfx-med" text="Trung" class="btn-secondary" style="flex-grow: 1; height: 38px; margin-right: 4px; font-size: 11.5px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
+                                <ui:Button name="btn-gfx-high" text="Cao" class="btn-secondary" style="flex-grow: 1; height: 38px; font-size: 11.5px; min-width: 72px; padding-left: 6px; padding-right: 6px;" />
                             </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:VisualElement>
@@ -107,9 +107,40 @@
             <ui:VisualElement name="menu-startup-spinner-overlay" picking-mode="Position" class="startup-spinner-overlay" style="display: none;">
                 <ui:VisualElement class="startup-spinner-card">
                     <ui:VisualElement name="menu-startup-spinner-ring" picking-mode="Ignore" class="startup-spinner-ring" />
-                    <ui:Label name="menu-startup-spinner-title" text="Đang Kết Nối Tiên Giới..." class="font-ui-semibold text-gold" style="font-size: 15px; margin-top: 12px; -unity-text-align: middle-center;" />
-                    <ui:Label name="menu-startup-spinner-sub" text="Đang kiểm tra phiên tài khoản &amp; nạp dữ liệu Đám Mây..." class="text-muted" style="font-size: 11.5px; margin-top: 4px; -unity-text-align: middle-center; white-space: normal;" />
+                    <ui:Label name="menu-startup-spinner-title" text="Đang kết nối..." class="font-ui-semibold text-gold" style="font-size: 15px; margin-top: 12px; -unity-text-align: middle-center;" />
+                    <ui:Label name="menu-startup-spinner-sub" text="Đang đồng bộ tài khoản..." class="text-muted" style="font-size: 11.5px; margin-top: 4px; -unity-text-align: middle-center; white-space: normal;" />
                 </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- FIRST-LOAD STUDENT NON-COMMERCIAL DISCLAIMER, WELCOME MESSAGE & STARTER GIFTCODES MODAL -->
+        <ui:VisualElement name="menu-welcome-notice-overlay" picking-mode="Position" class="welcome-notice-overlay" style="display: none;">
+            <ui:VisualElement name="menu-welcome-notice-card" class="panel-light welcome-notice-card">
+                <ui:Label text="KHÍ VẬN CHI TỬ" class="text-title" style="font-size: 22px; letter-spacing: 1px; -unity-text-align: middle-center; white-space: normal;" />
+                <ui:Label text="Thông Báo Dự Án &amp; Quà Khởi Đầu" class="font-ornament text-gold" style="font-size: 15.5px; margin-top: -2px; margin-bottom: 7px; -unity-text-align: middle-center; white-space: normal;" />
+
+                <ui:ScrollView mode="Vertical" horizontal-scroller-visibility="Hidden" style="width: 100%; flex-shrink: 1; margin-bottom: 8px;">
+                    <!-- 1. Student & Non-Commercial Disclaimer -->
+                    <ui:VisualElement name="welcome-disclaimer-box" class="welcome-disclaimer-box">
+                        <ui:Label text="SẢN PHẨM SINH VIÊN · PHI THƯƠNG MẠI" class="welcome-badge-tag" />
+                        <ui:Label name="lbl-welcome-disclaimer" text="Trò chơi này là sản phẩm học tập và nghiên cứu của sinh viên, hoàn toàn không có mục đích thương mại, không thu phí và không mua bán nạp tiền." class="welcome-body-text" />
+                    </ui:VisualElement>
+
+                    <!-- 2. Welcome Greeting -->
+                    <ui:VisualElement name="welcome-greeting-box" class="welcome-greeting-box">
+                        <ui:Label text="CHÀO MỪNG ĐẠO HỮU NHẬP MÔN" class="welcome-badge-tag" />
+                        <ui:Label name="lbl-welcome-greeting" text="Chào mừng bạn đến với thế giới tu tiên Khí Vận Chi Tử! Chúc đạo hữu có những phút giây ngự kiếm trảm yêu thật vui vẻ, sớm đột phá cảnh giới và chinh phục Đại Thừa." class="welcome-body-text" />
+                    </ui:VisualElement>
+
+                    <!-- 3. Starter Giftcodes -->
+                    <ui:VisualElement name="welcome-giftcode-box" class="welcome-giftcode-box">
+                        <ui:Label text="QUÀ TẶNG GIFTCODE KHỞI ĐẦU" class="welcome-badge-tag" />
+                        <ui:Label text="Vào game → mở Cài Đặt → mục Nhập Giftcode để nhận quà:" class="welcome-body-text" style="font-size: 11px; margin-bottom: 2px;" />
+                        <ui:VisualElement name="welcome-giftcode-list" style="width: 100%;" />
+                    </ui:VisualElement>
+                </ui:ScrollView>
+
+                <ui:Button name="btn-welcome-start" text="BẮT ĐẦU" class="btn-primary" style="width: 100%; height: 46px; font-size: 14.5px; letter-spacing: 1px;" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

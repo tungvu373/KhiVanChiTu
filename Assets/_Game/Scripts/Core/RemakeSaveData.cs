@@ -224,6 +224,7 @@ namespace KhiVanChiTu.Remake
         public List<string> ownedLegacyRelicIds = new List<string>();
         public List<string> legacyExchangeIds = new List<string>();
         public List<int> legacyExchangeCounts = new List<int>();
+        public List<string> redeemedGiftCodes = new List<string>();
 
         // V5 Sword Riding (Ngu Kiem - unlocks at Truc Co / realmIndex >= 1, Lv.1..50, 5 Tiers)
         public bool swordRidingUnlocked = false;
@@ -317,8 +318,8 @@ namespace KhiVanChiTu.Remake
             save.swordInventoryLevels.Clear();
             save.swordInventoryLevels.AddRange(new[] { 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6 });
             Array.Clear(save.swordPityByLevel, 0, save.swordPityByLevel.Length);
-            save.inventoryUnlockedSlots = 20;
-            save.inventoryPage2Unlocked = false;
+            save.inventoryUnlockedSlots = 60;
+            save.inventoryPage2Unlocked = true;
             save.legacyTokens = 16;
             save.companionEggCount = 1;
             save.swordRidingUnlocked = true;
@@ -433,12 +434,111 @@ namespace KhiVanChiTu.Remake
             save.codexPillsMask = 0b10000111;
             save.pvpDailyRemaining = 5;
             save.swordPrestigePoints = 450;
-            save.unlockedFramesMask = 0b111;
+            save.unlockedFramesMask = CultivationTable.FreeAvatarFramesMask | 0b111;
             save.totalKills = 50;
             save.mainQuestIndex = 6;
+            save.mainQuestProgress = 1;
             save.claimedPioneerMilestonesMask = 0;
 
             return save;
+        }
+
+        public static RemakeSaveData CreateDebugUnlimitedSave(bool isTouchPlatform, RemakeGraphicsSettingsData preserveGraphics = null)
+        {
+            var save = CreateFullTestSave(isTouchPlatform, preserveGraphics);
+            save.daoName = "Kiếm Đế Debug";
+            save.realmIndex = 7; // Dai Thua Dinh Phong (T10) -> unlocks 100% ALL features including PvP Arena + ready for Do Kiep!
+            save.subStage = 10;
+            save.tuVi = CultivationTable.GetRequiredTuVi(7, 10);
+            save.consecutiveBreakthroughFails = 0;
+            save.highestUnlockedLinearStage = 119;
+            save.inventoryUnlockedSlots = CultivationTable.InventoryMaxSlots;
+            save.inventoryPage2Unlocked = true;
+
+            save.equippedSwordLevels.Clear();
+            save.equippedSwordLevels.AddRange(new[] { 10, 10, 10, 9, 9, 9, 8, 8 });
+            save.swordInventoryLevels.Clear();
+            save.swordInventoryLevels.AddRange(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 8, 7 });
+            save.codexSwordsMask = 0x3FF; // Lv.1..10
+            save.codexBossesMask = 0x7;
+            save.codexPillsMask = 0xFF;
+            save.unlockedCompanionsMask = 0x1F;
+            save.unlockedFramesMask = 0x7FFFFFFF;
+            save.equipSlotEnhanceLevels = new[] { 30, 30, 30, 30, 30, 30 };
+            save.loiPhatLevel = 20;
+            save.yinYangLevel = 20;
+            save.swordRainLevel = 20;
+            save.palmLevel = 20;
+            save.swordRidingUnlocked = true;
+            save.swordRidingLevel = 30;
+            save.swordRidingActive = true;
+
+            ApplyDebugUnlimitedTopUp(save);
+            return save;
+        }
+
+        public static void ApplyDebugUnlimitedTopUp(RemakeSaveData save)
+        {
+            if (save == null) return;
+
+            const double UnlimitedLtFloor = 900_000_000_000.0;
+            const double UnlimitedLtMax = 999_999_999_999.0;
+            if (save.linhThach < UnlimitedLtFloor) save.linhThach = UnlimitedLtMax;
+            if (save.coDuyen < 900_000_000) save.coDuyen = 999_999_999;
+            if (save.ore < 900_000) save.ore = 999_999;
+            if (save.herbDust < 900_000) save.herbDust = 999_999;
+            if (save.fairyDust < 900_000) save.fairyDust = 999_999;
+            if (save.daoPoints < 9_000) save.daoPoints = 9_999;
+            if (save.forgeTalismanCount < 9_000) save.forgeTalismanCount = 9_999;
+            if (save.reforgeStoneCount < 9_000) save.reforgeStoneCount = 9_999;
+            if (save.skillScrollCount < 9_000) save.skillScrollCount = 9_999;
+            if (save.calmIncenseCount < 9_000) save.calmIncenseCount = 9_999;
+            if (save.legacyTokens < 9_000) save.legacyTokens = 9_999;
+            if (save.companionEggCount < 90) save.companionEggCount = 99;
+            if (save.swordPrestigePoints < 90_000) save.swordPrestigePoints = 99_999;
+
+            if (save.herbsByTier == null || save.herbsByTier.Length != 6)
+                save.herbsByTier = new int[6];
+            for (int i = 0; i < save.herbsByTier.Length; i++)
+                if (save.herbsByTier[i] < 9_000) save.herbsByTier[i] = 9_999;
+
+            if (save.pills == null)
+                save.pills = new List<RemakePillStackEntry>();
+            RemakePillQuality[] realQualities =
+            {
+                RemakePillQuality.HaPham,
+                RemakePillQuality.TrungPham,
+                RemakePillQuality.ThuongPham,
+                RemakePillQuality.CucPham
+            };
+            for (int r = 0; r <= 7; r++)
+            {
+                for (int qIdx = 0; qIdx < realQualities.Length; qIdx++)
+                {
+                    var q = realQualities[qIdx];
+                    RemakePillStackEntry stack = null;
+                    for (int k = 0; k < save.pills.Count; k++)
+                    {
+                        if (save.pills[k] != null && save.pills[k].realmTarget == r && save.pills[k].quality == q)
+                        {
+                            stack = save.pills[k];
+                            break;
+                        }
+                    }
+                    if (stack == null)
+                        save.pills.Add(new RemakePillStackEntry { realmTarget = r, quality = q, count = 999 });
+                    else if (stack.count < 900)
+                        stack.count = 999;
+                }
+            }
+
+            if (save.pvpDailyRemaining < 999) save.pvpDailyRemaining = 999;
+            if (save.secretRealmDailyRemaining < 999) save.secretRealmDailyRemaining = 999;
+            save.injurySeclusionEndUtcSeconds = 0;
+            save.inventoryUnlockedSlots = CultivationTable.InventoryMaxSlots;
+            save.inventoryPage2Unlocked = true;
+            if (save.shopPurchasedIds != null && save.shopPurchasedIds.Count > 0) save.shopPurchasedIds.Clear();
+            if (save.shopPurchasedCounts != null && save.shopPurchasedCounts.Count > 0) save.shopPurchasedCounts.Clear();
         }
     }
 }

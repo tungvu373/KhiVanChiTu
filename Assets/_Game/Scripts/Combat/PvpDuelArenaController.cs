@@ -69,10 +69,19 @@ namespace KhiVanChiTu.Remake
         private bool _skipRequested;
         private float _shakeTimer;
         private float _shakeAmp;
+        private Vector3 _cameraSmoothPos;
         private Vector3 _dynamicFocusPos = Vector3.zero;
         private float _dynamicZoomOffset = 0f;
         private Coroutine _duelRoutine;
         private Material _swordTrailMat;
+        private bool _ownsSwordTrailMat;
+
+        // Reusable scratch buffers to eliminate per-turn List/Vector3[] heap allocations
+        private readonly List<DuelSwordSlot> _scratchLeftPick = new List<DuelSwordSlot>(8);
+        private readonly List<DuelSwordSlot> _scratchRightPick = new List<DuelSwordSlot>(8);
+        private readonly Vector3[] _scratchLStarts = new Vector3[8];
+        private readonly Vector3[] _scratchRStarts = new Vector3[8];
+        private readonly Vector3[] _scratchClashPts = new Vector3[8];
 
         private static readonly Quaternion BladeForwardFlip = Quaternion.Euler(0f, 180f, 0f);
 
@@ -157,6 +166,12 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            if (_ownsSwordTrailMat && _swordTrailMat != null)
+            {
+                Destroy(_swordTrailMat);
+                _swordTrailMat = null;
+                _ownsSwordTrailMat = false;
+            }
             if (Instance == this) Instance = null;
         }
 
@@ -209,6 +224,7 @@ namespace KhiVanChiTu.Remake
         {
             if (duelCamera == null) return;
             ComputeDesiredCameraPose(out Vector3 pos, out Quaternion rot, out float fov);
+            _cameraSmoothPos = pos;
             duelCamera.transform.SetPositionAndRotation(pos, rot);
             duelCamera.fieldOfView = fov;
         }
@@ -260,7 +276,8 @@ namespace KhiVanChiTu.Remake
             }
 
             float lerpK = 1f - Mathf.Exp(-7.5f * dt);
-            duelCamera.transform.position = Vector3.Lerp(duelCamera.transform.position, desiredPos, lerpK) + jitter;
+            _cameraSmoothPos = Vector3.Lerp(_cameraSmoothPos, desiredPos, lerpK);
+            duelCamera.transform.position = _cameraSmoothPos + jitter;
             duelCamera.transform.rotation = Quaternion.Slerp(duelCamera.transform.rotation, desiredRot, lerpK);
             duelCamera.fieldOfView = Mathf.Lerp(duelCamera.fieldOfView, desiredFov, lerpK);
         }
@@ -270,6 +287,7 @@ namespace KhiVanChiTu.Remake
             if (report == null) return;
             ActiveReport = report;
             _skipRequested = false;
+            PlaybackSpeed = 1f;
             IsDuelRunning = true;
             _dynamicFocusPos = Vector3.zero;
             _dynamicZoomOffset = 0f;
@@ -410,13 +428,19 @@ namespace KhiVanChiTu.Remake
 
             var swGo = new GameObject("PvpRightHandSword_3D");
             swGo.transform.SetParent(rightHand, false);
-            float boneScale = Mathf.Max(0.0001f, rightHand.lossyScale.x);
+            float boneScale = ComputeStaticHandBoneScale(rightHand, visualRoot.transform);
             float inv = 1f / boneScale;
             float maxAxis = Mathf.Max(0.1f, Mathf.Max(swMesh.bounds.size.x, Mathf.Max(swMesh.bounds.size.y, swMesh.bounds.size.z)));
-            float targetLen = 1.25f;
-            swGo.transform.localScale = Vector3.one * ((targetLen / maxAxis) * inv);
-            swGo.transform.localPosition = new Vector3(0.02f, 0.08f, 0.03f) * inv;
-            swGo.transform.localRotation = Quaternion.Euler(86f, 180f, 0f); // Blade tip extending cleanly out of fist!
+            float targetLen = 1.38f;
+            float localUniform = Mathf.Clamp((targetLen / maxAxis) * inv, 0.001f, 3.0f);
+            Vector3 swordScale = new Vector3(localUniform * 1.15f, localUniform * 1.15f, localUniform);
+            swGo.transform.localScale = swordScale;
+            float hiltLocalZ = Mathf.Lerp(swMesh.bounds.max.z, swMesh.bounds.min.z, 0.09f);
+            Vector3 bladeDirInHand = new Vector3(-0.96f, 0.24f, 0.12f).normalized;
+            Quaternion gripRot = Quaternion.LookRotation(-bladeDirInHand, Vector3.forward);
+            Vector3 palmCenter = new Vector3(-0.010f * inv, 0.105f * inv, 0.032f * inv);
+            swGo.transform.localRotation = gripRot;
+            swGo.transform.localPosition = palmCenter - gripRot * new Vector3(0f, 0f, hiltLocalZ * swordScale.z);
 
             swGo.AddComponent<MeshFilter>().sharedMesh = swMesh;
             var mr = swGo.AddComponent<MeshRenderer>();
@@ -436,12 +460,42 @@ namespace KhiVanChiTu.Remake
             return tr;
         }
 
+        private static float ComputeStaticHandBoneScale(Transform handBone, Transform visualRoot)
+        {
+            if (handBone == null) return 1.25f;
+            float accum = CharacterRigSocketUtility.ComputeBoneScaleRelativeToRoot(handBone, visualRoot);
+            if (visualRoot != null)
+            {
+                Vector3 vr = visualRoot.localScale;
+                float vMag = Mathf.Max(Mathf.Abs(vr.x), Mathf.Max(Mathf.Abs(vr.y), Mathf.Abs(vr.z)));
+                if (vMag > 0.05f) accum *= vMag;
+            }
+            return Mathf.Clamp(accum, 0.005f, 500f);
+        }
+
         private void EnsureTrailMaterial()
         {
             if (_swordTrailMat != null) return;
-            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var bank = RemakeStylizedVfxBankSO.Load();
+            if (bank != null && bank.matSoftStreak != null)
+            {
+                _swordTrailMat = bank.matSoftStreak;
+                _ownsSwordTrailMat = false;
+                return;
+            }
+            Shader sh = Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle")
+                ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                ?? Shader.Find("Sprites/Default");
             _swordTrailMat = new Material(sh) { name = "Mat_PvpSwordTrail" };
+            _ownsSwordTrailMat = true;
             if (_swordTrailMat.HasProperty("_BaseColor")) _swordTrailMat.SetColor("_BaseColor", new Color(1f, 0.90f, 0.45f, 0.9f));
+            if (_swordTrailMat.HasProperty("_Surface")) _swordTrailMat.SetFloat("_Surface", 1f);
+            if (_swordTrailMat.HasProperty("_Blend")) _swordTrailMat.SetFloat("_Blend", 0f);
+            if (_swordTrailMat.HasProperty("_SrcBlend")) _swordTrailMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (_swordTrailMat.HasProperty("_DstBlend")) _swordTrailMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            if (_swordTrailMat.HasProperty("_ZWrite")) _swordTrailMat.SetFloat("_ZWrite", 0f);
+            _swordTrailMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _swordTrailMat.renderQueue = (int)RenderQueue.Transparent;
         }
 
         private static void AnimateIdleOrbitSwords(List<DuelSwordSlot> swords, Transform owner, float time)
@@ -583,7 +637,7 @@ namespace KhiVanChiTu.Remake
                         RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 2.1f, "VẠN KIẾM!", new Color(1.00f, 0.84f, 0.24f), 1.38f, bypassThrottle: true);
                         vfx?.TriggerHitStop(0.075f);
                         TriggerShake(0.28f, 0.30f);
-                    });
+                    }, playbackSpeed: PlaybackSpeed);
 
                     // Wait cleanly through staggered portal waves + porcupine impales until Colossal Great-Sword lands!
                     yield return WaitScaled(1.15f);
@@ -662,7 +716,7 @@ namespace KhiVanChiTu.Remake
                 if (_skipRequested) break;
 
                 // PHASE 4: SURVIVING FLYING SWORDS FOLLOW-UP ASSIST STRIKE!
-                if (act.assistSwordCount > 0 && !defenderDead)
+                if (act.assistSwordCount > 0 && (!defenderDead || act.assistSwordDamage > 0))
                 {
                     var atkSwords = act.attackerIsPlayer ? _leftSwords : _rightSwords;
                     yield return PlaySurvivingSwordAssistRoutine(atkSwords, defHome, act.assistSwordCount);
@@ -681,10 +735,12 @@ namespace KhiVanChiTu.Remake
             }
 
             // Guarantee final pose & live sword counts even if skipped
-            if (leftFighterRoot != null) leftFighterRoot.position = _leftHomePos;
-            if (rightFighterRoot != null) rightFighterRoot.position = _rightHomePos;
-            if (_leftHandTrail != null) _leftHandTrail.emitting = false;
-            if (_rightHandTrail != null) _rightHandTrail.emitting = false;
+            if (leftFighterRoot != null) leftFighterRoot.SetPositionAndRotation(_leftHomePos, _leftHomeRot);
+            if (rightFighterRoot != null) rightFighterRoot.SetPositionAndRotation(_rightHomePos, _rightHomeRot);
+            if (_leftHandTrail != null) { _leftHandTrail.emitting = false; _leftHandTrail.Clear(); }
+            if (_rightHandTrail != null) { _rightHandTrail.emitting = false; _rightHandTrail.Clear(); }
+            SyncFinalSwordVisibility(_leftSwords, report.playerSwordsRemaining);
+            SyncFinalSwordVisibility(_rightSwords, report.opponentSwordsRemaining);
             CrossFadeSafe(report.playerWon ? _rightAnim : _leftAnim, "Die", 0.06f, forceRestart: true);
             CrossFadeSafe(report.playerWon ? _leftAnim : _rightAnim, "Idle", 0.08f);
 
@@ -698,55 +754,67 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator PlaySwordClashRoutine(int pairs, int pDestroyed, int oDestroyed)
         {
-            var leftPick = PickAliveSwords(_leftSwords, pairs);
-            var rightPick = PickAliveSwords(_rightSwords, pairs);
+            int maxCap = Mathf.Clamp(pairs, 0, _scratchLStarts.Length);
+            PickAliveSwordsInto(_leftSwords, maxCap, _scratchLeftPick);
+            PickAliveSwordsInto(_rightSwords, maxCap, _scratchRightPick);
+            var leftPick = _scratchLeftPick;
+            var rightPick = _scratchRightPick;
             int actualPairs = Mathf.Min(leftPick.Count, rightPick.Count);
             if (actualPairs <= 0) yield break;
-
-            var lStarts = new Vector3[actualPairs];
-            var rStarts = new Vector3[actualPairs];
-            var clashPts = new Vector3[actualPairs];
 
             for (int k = 0; k < actualPairs; k++)
             {
                 leftPick[k].busyInAction = true;
                 rightPick[k].busyInAction = true;
-                lStarts[k] = leftPick[k].tr.position;
-                rStarts[k] = rightPick[k].tr.position;
+                _scratchLStarts[k] = leftPick[k].tr.position;
+                _scratchRStarts[k] = rightPick[k].tr.position;
                 float zOff = actualPairs == 1 ? 0f : (k == 0 ? -0.65f : 0.65f);
-                clashPts[k] = new Vector3(0f, 1.45f + k * 0.25f, zOff);
+                _scratchClashPts[k] = new Vector3(0f, 1.45f + k * 0.25f, zOff);
                 if (leftPick[k].trail != null) { leftPick[k].trail.Clear(); leftPick[k].trail.emitting = true; }
                 if (rightPick[k].trail != null) { rightPick[k].trail.Clear(); rightPick[k].trail.emitting = true; }
             }
 
-            // Dart inward to center arena
-            float dur = 0.24f / Mathf.Max(0.5f, PlaybackSpeed);
+            // Dart inward to center arena (respects live mid-step 1x <-> 2x PlaybackSpeed toggle!)
+            const float baseDur = 0.24f;
             float el = 0f;
-            while (el < dur && !_skipRequested)
+            while (el < baseDur && !_skipRequested)
             {
-                el += Time.deltaTime;
-                float u = Mathf.Clamp01(el / dur);
+                el += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
+                float u = Mathf.Clamp01(el / baseDur);
                 float ease = u * u;
                 for (int k = 0; k < actualPairs; k++)
                 {
-                    Vector3 lPos = Vector3.Lerp(lStarts[k], clashPts[k] + Vector3.left * 0.28f, ease);
-                    Vector3 rPos = Vector3.Lerp(rStarts[k], clashPts[k] + Vector3.right * 0.28f, ease);
-                    leftPick[k].tr.SetPositionAndRotation(lPos, Quaternion.LookRotation((clashPts[k] - lStarts[k]).normalized, Vector3.up) * BladeForwardFlip);
-                    rightPick[k].tr.SetPositionAndRotation(rPos, Quaternion.LookRotation((clashPts[k] - rStarts[k]).normalized, Vector3.up) * BladeForwardFlip);
+                    Vector3 lPos = Vector3.Lerp(_scratchLStarts[k], _scratchClashPts[k] + Vector3.left * 0.28f, ease);
+                    Vector3 rPos = Vector3.Lerp(_scratchRStarts[k], _scratchClashPts[k] + Vector3.right * 0.28f, ease);
+                    Vector3 lDir = _scratchClashPts[k] - _scratchLStarts[k];
+                    Vector3 rDir = _scratchClashPts[k] - _scratchRStarts[k];
+                    leftPick[k].tr.SetPositionAndRotation(lPos, Quaternion.LookRotation(lDir.sqrMagnitude > 0.0001f ? lDir.normalized : Vector3.right, Vector3.up) * BladeForwardFlip);
+                    rightPick[k].tr.SetPositionAndRotation(rPos, Quaternion.LookRotation(rDir.sqrMagnitude > 0.0001f ? rDir.normalized : Vector3.left, Vector3.up) * BladeForwardFlip);
                 }
                 yield return null;
+            }
+            if (_skipRequested)
+            {
+                for (int k = 0; k < actualPairs; k++)
+                {
+                    if (leftPick[k].trail != null) { leftPick[k].trail.emitting = false; leftPick[k].trail.Clear(); }
+                    if (rightPick[k].trail != null) { rightPick[k].trail.emitting = false; rightPick[k].trail.Clear(); }
+                    leftPick[k].busyInAction = false;
+                    rightPick[k].busyInAction = false;
+                }
+                yield break;
             }
 
             // Clash Spark Impact + Shatter Destroyed Blades!
             var vfx = RemakeVfxPool.Instance;
             RemakeAudioService.Instance?.PlaySwordHit();
             vfx?.TriggerHitStop(0.042f);
-            RemakeCombatFeelController.Instance?.RequestImpactCallout(clashPts[0] + Vector3.up * 0.65f, "KENG!", new Color(0.95f, 0.92f, 0.45f), 1.18f, bypassThrottle: true);
+            RemakeCombatFeelController.Instance?.RequestImpactCallout(_scratchClashPts[0] + Vector3.up * 0.65f, "KENG!", new Color(0.95f, 0.92f, 0.45f), 1.18f, bypassThrottle: true);
             TriggerShake(0.12f, 0.14f);
             for (int k = 0; k < actualPairs; k++)
             {
-                vfx?.SpawnSwordHit(clashPts[k], true);
-                vfx?.SpawnDomeBurst(clashPts[k], 0.15f, 1.35f, 0.25f,
+                vfx?.SpawnSwordHit(_scratchClashPts[k], true);
+                vfx?.SpawnDomeBurst(_scratchClashPts[k], 0.15f, 1.35f, 0.25f,
                     new Color(1.6f, 1.9f, 2.4f, 0.62f),
                     new Color(2.5f, 2.2f, 1.1f, 0.92f));
             }
@@ -757,14 +825,14 @@ namespace KhiVanChiTu.Remake
                 leftPick[d].alive = false;
                 if (leftPick[d].trail != null) leftPick[d].trail.emitting = false;
                 if (leftPick[d].tr != null) leftPick[d].tr.gameObject.SetActive(false);
-                vfx?.SpawnComboFinisherExplosion(clashPts[Mathf.Min(d, actualPairs - 1)], leftPick[d].level);
+                vfx?.SpawnComboFinisherExplosion(_scratchClashPts[Mathf.Min(d, actualPairs - 1)], leftPick[d].level);
             }
             for (int d = 0; d < oDestroyed && d < rightPick.Count; d++)
             {
                 rightPick[d].alive = false;
                 if (rightPick[d].trail != null) rightPick[d].trail.emitting = false;
                 if (rightPick[d].tr != null) rightPick[d].tr.gameObject.SetActive(false);
-                vfx?.SpawnComboFinisherExplosion(clashPts[Mathf.Min(d, actualPairs - 1)], rightPick[d].level);
+                vfx?.SpawnComboFinisherExplosion(_scratchClashPts[Mathf.Min(d, actualPairs - 1)], rightPick[d].level);
             }
 
             yield return WaitScaled(0.24f);
@@ -781,33 +849,43 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator PlaySurvivingSwordAssistRoutine(List<DuelSwordSlot> attackerSwords, Vector3 defenderPos, int assistCount)
         {
-            var strikers = PickAliveSwords(attackerSwords, Mathf.Clamp(assistCount, 1, 4));
+            PickAliveSwordsInto(attackerSwords, Mathf.Clamp(assistCount, 1, 4), _scratchLeftPick);
+            var strikers = _scratchLeftPick;
             if (strikers.Count == 0) yield break;
 
-            var starts = new Vector3[strikers.Count];
             for (int k = 0; k < strikers.Count; k++)
             {
                 strikers[k].busyInAction = true;
-                starts[k] = strikers[k].tr.position;
+                _scratchLStarts[k] = strikers[k].tr.position;
                 if (strikers[k].trail != null) { strikers[k].trail.Clear(); strikers[k].trail.emitting = true; }
             }
 
             Vector3 targetPt = defenderPos + Vector3.up * 1.05f;
-            float dur = 0.24f / Mathf.Max(0.5f, PlaybackSpeed);
+            const float baseDur = 0.24f;
             float el = 0f;
-            while (el < dur && !_skipRequested)
+            while (el < baseDur && !_skipRequested)
             {
-                el += Time.deltaTime;
-                float u = Mathf.Clamp01(el / dur);
+                el += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
+                float u = Mathf.Clamp01(el / baseDur);
                 for (int k = 0; k < strikers.Count; k++)
                 {
                     float arcLift = Mathf.Sin(u * Mathf.PI) * (0.85f + k * 0.28f);
-                    Vector3 pos = Vector3.Lerp(starts[k], targetPt, u * u) + Vector3.up * arcLift;
-                    Vector3 dir = (targetPt - pos).normalized;
-                    if (dir.sqrMagnitude < 0.001f) dir = (targetPt - starts[k]).normalized;
-                    strikers[k].tr.SetPositionAndRotation(pos, Quaternion.LookRotation(dir, Vector3.up) * BladeForwardFlip);
+                    Vector3 pos = Vector3.Lerp(_scratchLStarts[k], targetPt, u * u) + Vector3.up * arcLift;
+                    Vector3 dir = targetPt - pos;
+                    if (dir.sqrMagnitude < 0.0001f) dir = targetPt - _scratchLStarts[k];
+                    Vector3 safeDir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Vector3.forward;
+                    strikers[k].tr.SetPositionAndRotation(pos, Quaternion.LookRotation(safeDir, Vector3.up) * BladeForwardFlip);
                 }
                 yield return null;
+            }
+            if (_skipRequested)
+            {
+                for (int k = 0; k < strikers.Count; k++)
+                {
+                    if (strikers[k].trail != null) { strikers[k].trail.emitting = false; strikers[k].trail.Clear(); }
+                    strikers[k].busyInAction = false;
+                }
+                yield break;
             }
 
             RemakeVfxPool.Instance?.SpawnSwordHit(targetPt, true);
@@ -825,13 +903,26 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private static List<DuelSwordSlot> PickAliveSwords(List<DuelSwordSlot> list, int count)
+        private static void SyncFinalSwordVisibility(List<DuelSwordSlot> list, int remaining)
         {
-            var res = new List<DuelSwordSlot>(count);
-            for (int i = list.Count - 1; i >= 0 && res.Count < count; i--)
+            int targetAlive = Mathf.Max(0, remaining);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var sw = list[i];
+                if (sw == null) continue;
+                sw.busyInAction = false;
+                sw.alive = i < targetAlive;
+                if (sw.trail != null) { sw.trail.emitting = false; sw.trail.Clear(); }
+                if (sw.tr != null) sw.tr.gameObject.SetActive(sw.alive);
+            }
+        }
+
+        private static void PickAliveSwordsInto(List<DuelSwordSlot> list, int count, List<DuelSwordSlot> destination)
+        {
+            destination.Clear();
+            for (int i = list.Count - 1; i >= 0 && destination.Count < count; i--)
                 if (list[i].alive && !list[i].busyInAction && list[i].tr != null)
-                    res.Add(list[i]);
-            return res;
+                    destination.Add(list[i]);
         }
 
         private void EmitTurnImpactFeedback(PvpBattleReport report, PvpTurnAction act, Vector3 hitWorldPos)
@@ -860,12 +951,12 @@ namespace KhiVanChiTu.Remake
             Quaternion leanBackRot = baseRot * Quaternion.Euler(heavyHit ? -22f : -12f, 0f, 0f);
 
             // @vibeggvn Exponential ease-out knockback + squash-stretch + skid dust trail!
-            float outDur = (heavyHit ? 0.16f : 0.12f) / Mathf.Max(0.5f, PlaybackSpeed);
+            float outDur = heavyHit ? 0.16f : 0.12f;
             float el = 0f;
             int dustTick = 0;
             while (el < outDur && !_skipRequested)
             {
-                el += Time.deltaTime;
+                el += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
                 float u = Mathf.Clamp01(el / outDur);
                 float easeOut = 1f - Mathf.Pow(1f - u, 3f);
                 defRoot.position = Vector3.Lerp(defHome, recoilPos, easeOut);
@@ -885,11 +976,11 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                float backDur = 0.20f / Mathf.Max(0.5f, PlaybackSpeed);
+                const float backDur = 0.20f;
                 el = 0f;
                 while (el < backDur && !_skipRequested)
                 {
-                    el += Time.deltaTime;
+                    el += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
                     float u = Mathf.Clamp01(el / backDur);
                     float smooth = u * u * (3f - 2f * u);
                     defRoot.position = Vector3.Lerp(recoilPos, defHome, smooth);
@@ -911,11 +1002,11 @@ namespace KhiVanChiTu.Remake
         private IEnumerator MoveSmoothRoutine(Transform t, Vector3 from, Vector3 to, float baseSec)
         {
             if (t == null) yield break;
-            float dur = Mathf.Max(0.04f, baseSec / Mathf.Max(0.5f, PlaybackSpeed));
+            float dur = Mathf.Max(0.04f, baseSec);
             float elapsed = 0f;
             while (elapsed < dur && !_skipRequested)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
                 float u = Mathf.Clamp01(elapsed / dur);
                 float smooth = u * u * (3f - 2f * u);
                 t.position = Vector3.Lerp(from, to, smooth);
@@ -926,11 +1017,11 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator WaitScaled(float baseSec)
         {
-            float dur = Mathf.Max(0.03f, baseSec / Mathf.Max(0.5f, PlaybackSpeed));
+            float dur = Mathf.Max(0.03f, baseSec);
             float elapsed = 0f;
             while (elapsed < dur && !_skipRequested)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.deltaTime * Mathf.Max(0.5f, PlaybackSpeed);
                 yield return null;
             }
         }

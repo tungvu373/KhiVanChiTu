@@ -72,6 +72,8 @@ namespace KhiVanChiTu.Remake
     public sealed class DaoVanGraphLayer : VisualElement
     {
         private IReadOnlyList<DaoVanNodeSpec> _nodes;
+        private readonly Dictionary<string, DaoVanNodeSpec> _nodeById = new Dictionary<string, DaoVanNodeSpec>(StringComparer.Ordinal);
+        private int _cachedNodesCount = -1;
         private Func<string, int> _levelLookup;
         private Func<DaoVanNodeSpec, bool> _visibilityLookup;
         private Vector2 _panOffset;
@@ -85,7 +87,22 @@ namespace KhiVanChiTu.Remake
 
         public void Bind(IReadOnlyList<DaoVanNodeSpec> nodes, Func<string, int> levelLookup, Vector2 pan, float zoom, Func<DaoVanNodeSpec, bool> visibilityLookup = null)
         {
+            bool nodesChanged = !ReferenceEquals(_nodes, nodes) || (nodes != null ? nodes.Count : -1) != _cachedNodesCount;
             _nodes = nodes;
+            if (nodesChanged)
+            {
+                _nodeById.Clear();
+                _cachedNodesCount = nodes != null ? nodes.Count : -1;
+                if (nodes != null)
+                {
+                    for (int i = 0; i < nodes.Count; i++)
+                    {
+                        var n = nodes[i];
+                        if (n != null && !string.IsNullOrEmpty(n.id))
+                            _nodeById[n.id] = n;
+                    }
+                }
+            }
             _levelLookup = levelLookup;
             _visibilityLookup = visibilityLookup;
             _panOffset = pan;
@@ -135,9 +152,8 @@ namespace KhiVanChiTu.Remake
 
         private DaoVanNodeSpec FindParent(string id)
         {
-            for (int i = 0; i < _nodes.Count; i++)
-                if (_nodes[i].id == id) return _nodes[i];
-            return null;
+            if (string.IsNullOrEmpty(id)) return null;
+            return _nodeById.TryGetValue(id, out var found) ? found : null;
         }
     }
 
@@ -154,6 +170,8 @@ namespace KhiVanChiTu.Remake
         private float _phase;
         private float _phaseOffset;
         private IVisualElementScheduledItem _ticker;
+        private bool _staticPaintedInEco;
+        private int _reduceFlashTickDivider;
 
         public ShimmerBorderOverlay(Color primaryGlow, Color secondaryGlow, bool isMythic = false)
         {
@@ -176,13 +194,36 @@ namespace KhiVanChiTu.Remake
         private void StartTicker()
         {
             if (_ticker != null) return;
+            _staticPaintedInEco = false;
             _ticker = schedule.Execute(() =>
             {
-                if (panel == null || resolvedStyle.display == DisplayStyle.None) return;
+                if (panel == null ||
+                    resolvedStyle.display == DisplayStyle.None ||
+                    resolvedStyle.visibility == Visibility.Hidden ||
+                    resolvedStyle.opacity <= 0.01f)
+                    return;
+
+                var budget = RenderQualityBudget.ResolveCurrent();
+                if (budget.isAfkDim || budget.isSoftwareUltraLow || budget.isMinimalVfx)
+                {
+                    // Static high-tier frame once under eco/software GPU budgets (0 ongoing Painter2D tessellations).
+                    if (!_staticPaintedInEco)
+                    {
+                        _staticPaintedInEco = true;
+                        _phase = _phaseOffset;
+                        MarkDirtyRepaint();
+                    }
+                    return;
+                }
+                _staticPaintedInEco = false;
+
                 bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
+                if (reduceFlash && ((++_reduceFlashTickDivider & 1) != 0))
+                    return;
+
                 _phase = Mathf.Repeat(Time.unscaledTime * (reduceFlash ? 0.18f : (_isMythic ? 0.56f : 0.40f)) + _phaseOffset, 1f);
                 MarkDirtyRepaint();
-            }).Every(40); // Smooth ~25 FPS shimmer, negligible WebGL CPU cost
+            }).Every(66); // Smooth ~15 FPS shimmer (~40% fewer Painter2D repaints on WebGL)
         }
 
         private void StopTicker()

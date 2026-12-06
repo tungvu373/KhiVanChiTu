@@ -85,6 +85,7 @@ namespace KhiVanChiTu.Remake
         {
             if (Time.timeScale != 1f) Time.timeScale = 1f;
             PvpDuelArenaController.Instance?.AbortAndFlushForTransition();
+            EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             RemakeWanJianGateVfx.Instance?.StopAllImmediately();
             RemakeCombatFeelController.Instance?.ClearAllForTransition();
             RemakeVfxPool.Instance?.ClearTransientEffects();
@@ -131,6 +132,8 @@ namespace KhiVanChiTu.Remake
         }
 
         private int _pendingActSwitch = -1;
+        private bool _pendingReturnToMenu;
+        private bool _pendingReturnSkipSave;
 
         public void SwitchWorldAct(int actIndex)
         {
@@ -157,6 +160,9 @@ namespace KhiVanChiTu.Remake
                 {
                     RemakeArenaController.Instance?.ResetForStageChange();
                     GameplayEngine.Instance?.NotifyArenaReady();
+                }, () =>
+                {
+                    // Start PvP playback AFTER the loading curtain drops so Turn 1 is never hidden!
                     if (targetSceneName == WorldPvpArenaScene && PvpDuelArenaController.Instance != null && GameplayEngine.Instance?.PendingPvpBattleReport != null)
                         PvpDuelArenaController.Instance.BeginDuelPlayback(GameplayEngine.Instance.PendingPvpBattleReport);
                 });
@@ -174,8 +180,11 @@ namespace KhiVanChiTu.Remake
         {
             if (IsTransitioning)
             {
-                applyStageReset?.Invoke();
-                onComplete?.Invoke();
+                if (IsInGame)
+                {
+                    applyStageReset?.Invoke();
+                    onComplete?.Invoke();
+                }
                 return false;
             }
             if (!Application.isPlaying || !isActiveAndEnabled)
@@ -225,6 +234,13 @@ namespace KhiVanChiTu.Remake
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;
             onComplete?.Invoke();
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
         }
 
         public void ReturnToCampaignWorld()
@@ -233,9 +249,18 @@ namespace KhiVanChiTu.Remake
             SwitchToArenaScene(GetWorldSceneForAct(act), ActStageDatabaseSO.GetActLabel(act));
         }
 
-        public void ReturnToMainMenu()
+        public void ReturnToMainMenu(bool skipSave = false, bool forceQueue = false)
         {
-            if (!IsTransitioning) StartCoroutine(ReturnToMainMenuRoutine());
+            if (IsTransitioning)
+            {
+                if (forceQueue)
+                {
+                    _pendingReturnToMenu = true;
+                    _pendingReturnSkipSave = skipSave;
+                }
+                return;
+            }
+            StartCoroutine(ReturnToMainMenuRoutine(skipSave));
         }
 
         private IEnumerator LoadMainMenuRoutine()
@@ -263,7 +288,9 @@ namespace KhiVanChiTu.Remake
         private IEnumerator OpenCharacterSelectRoutine()
         {
             IsTransitioning = true;
-            if (IsInGame) SaveService.Save();
+            if (IsInGame && SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                SaveService.Save();
+            GameplayEngine.Instance?.FinalizeActivePvpOnAbandon();
             IsInGame = false;
             FlushAllCombatAndVfxForTransition();
             OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang mở Động Phủ Chọn Nhân Vật...");
@@ -284,29 +311,38 @@ namespace KhiVanChiTu.Remake
             }
 
             SetActiveSceneByName(CharacterSelectScene);
+            RemakeAudioService.Instance?.RestoreBaseAmbience();
             RemakeAudioService.Instance?.PlayMenuMusic();
             RemakeAudioService.Instance?.SetAmbienceZone(RemakeAmbienceZone.MenuMountain);
             GraphicsSettingsService.Instance?.ApplyFromSave();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
         }
 
         private IEnumerator TransitionToGameplayRoutine(string worldSceneName)
         {
             IsTransitioning = true;
-            OnLoadingOverlayChanged?.Invoke(true, 0.1f, "Đang thu dọn sảnh chính...");
+            string actLabel = ActStageDatabaseSO.GetActLabel(SaveService.Current != null ? SaveService.Current.activeAct : 0);
+            OnLoadingOverlayChanged?.Invoke(true, 0.1f, "Đang chuẩn bị tiến vào...");
 
             yield return UnloadAllInstancesOfScene(MainMenuScene);
             yield return UnloadAllInstancesOfScene(CharacterSelectScene);
             CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
-            OnLoadingOverlayChanged?.Invoke(true, 0.35f, "Đang mở Đồng Cỏ Thanh Vân...");
+            OnLoadingOverlayChanged?.Invoke(true, 0.35f, $"Đang mở {actLabel}...");
             if (!IsSceneLoaded(worldSceneName))
             {
                 yield return LoadSceneAdditiveAsync(worldSceneName, p =>
-                    OnLoadingOverlayChanged?.Invoke(true, 0.35f + p * 0.40f, "Đang tải Đấu Trường Vực 1..."));
+                    OnLoadingOverlayChanged?.Invoke(true, 0.35f + p * 0.40f, $"Đang tải {actLabel}..."));
             }
             ActiveWorldSceneName = worldSceneName;
             SetActiveSceneByName(worldSceneName);
@@ -326,7 +362,25 @@ namespace KhiVanChiTu.Remake
             GameplayEngine.Instance?.NotifyArenaReady();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
+            CompleteTransitionAndDrainPending();
+        }
+
+        private void CompleteTransitionAndDrainPending()
+        {
             IsTransitioning = false;
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
+            else if (_pendingActSwitch >= 0)
+            {
+                int queuedAct = _pendingActSwitch;
+                _pendingActSwitch = -1;
+                SwitchWorldAct(queuedAct);
+            }
         }
 
         private IEnumerator SwitchWorldSceneRoutine(string nextWorldSceneName, string displayTitle, Action onFailed = null)
@@ -344,7 +398,8 @@ namespace KhiVanChiTu.Remake
             string prevWorldScene = ActiveWorldSceneName;
             if (!string.IsNullOrEmpty(prevWorldScene) && IsSceneLoaded(prevWorldScene))
             {
-                yield return SceneManager.UnloadSceneAsync(prevWorldScene);
+                yield return UnloadAllInstancesOfScene(prevWorldScene);
+                CodexArtLoader.ReleaseSceneBackgrounds();
                 yield return Resources.UnloadUnusedAssets();
             }
 
@@ -365,7 +420,7 @@ namespace KhiVanChiTu.Remake
                     ApplyWorldAudioForScene(prevWorldScene);
                 }
                 OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
-                IsTransitioning = false;
+                CompleteTransitionAndDrainPending();
                 onFailed?.Invoke();
                 yield break;
             }
@@ -396,22 +451,18 @@ namespace KhiVanChiTu.Remake
             OnLoadingOverlayChanged?.Invoke(true, 1f, title);
             yield return null;
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
-            IsTransitioning = false;
-            if (_pendingActSwitch >= 0)
-            {
-                int queuedAct = _pendingActSwitch;
-                _pendingActSwitch = -1;
-                SwitchWorldAct(queuedAct);
-            }
+            CompleteTransitionAndDrainPending();
         }
 
-        private IEnumerator ReturnToMainMenuRoutine()
+        private IEnumerator ReturnToMainMenuRoutine(bool skipSave = false)
         {
             IsTransitioning = true;
-            SaveService.Save();
+            GameplayEngine.Instance?.FinalizeActivePvpOnAbandon();
+            if (!skipSave && IsInGame && SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                SaveService.Save();
             IsInGame = false;
             FlushAllCombatAndVfxForTransition();
-            OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang lưu Tu Vi & rời Đấu Trường...");
+            OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang lưu & trở về Sơn Môn...");
 
             yield return UnloadAllInstancesOfScene(UiOverlayScene);
             yield return UnloadAllInstancesOfScene(CharacterSelectScene);
@@ -419,6 +470,7 @@ namespace KhiVanChiTu.Remake
                 yield return UnloadAllInstancesOfScene(ActiveWorldSceneName);
             ActiveWorldSceneName = null;
 
+            CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
             if (!IsSceneLoaded(MainMenuScene))
@@ -430,6 +482,7 @@ namespace KhiVanChiTu.Remake
             RemakeAudioService.Instance?.RestoreBaseAmbience();
             RemakeAudioService.Instance?.PlayMenuMusic();
             RemakeAudioService.Instance?.SetAmbienceZone(RemakeAmbienceZone.MenuMountain);
+            GraphicsSettingsService.Instance?.ApplyFromSave();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;

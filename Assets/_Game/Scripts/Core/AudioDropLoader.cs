@@ -11,15 +11,61 @@ namespace KhiVanChiTu.Remake
     public static class AudioDropLoader
     {
         private const string RootPrefix = "AudioDrop/";
-        private static readonly Dictionary<string, AudioClip> Cache = new Dictionary<string, AudioClip>();
+        private static readonly Dictionary<string, AudioClip> Cache = new Dictionary<string, AudioClip>(64);
+        private static readonly Dictionary<string, AudioClip> SfxCache = new Dictionary<string, AudioClip>(32);
+        private static readonly Dictionary<string, AudioClip> BgmCache = new Dictionary<string, AudioClip>(8);
+        private static readonly Dictionary<MonsterCueKey, AudioClip> MonsterCueCache = new Dictionary<MonsterCueKey, AudioClip>(32);
+        private static readonly Dictionary<VoiceKey, AudioClip> VoiceCache = new Dictionary<VoiceKey, AudioClip>(40);
+
+        private readonly struct MonsterCueKey : System.IEquatable<MonsterCueKey>
+        {
+            public readonly RemakeMonsterAudioFamily Family;
+            public readonly string EventSuffix;
+
+            public MonsterCueKey(RemakeMonsterAudioFamily family, string eventSuffix)
+            {
+                Family = family;
+                EventSuffix = eventSuffix ?? string.Empty;
+            }
+
+            public bool Equals(MonsterCueKey other) =>
+                Family == other.Family && string.Equals(EventSuffix, other.EventSuffix, System.StringComparison.Ordinal);
+
+            public override bool Equals(object obj) => obj is MonsterCueKey other && Equals(other);
+
+            public override int GetHashCode() => ((int)Family * 397) ^ EventSuffix.GetHashCode();
+        }
+
+        private readonly struct VoiceKey : System.IEquatable<VoiceKey>
+        {
+            public readonly RemakeVoiceLineId Line;
+            public readonly RemakeCharacterGender Gender;
+
+            public VoiceKey(RemakeVoiceLineId line, RemakeCharacterGender gender)
+            {
+                Line = line;
+                Gender = gender;
+            }
+
+            public bool Equals(VoiceKey other) => Line == other.Line && Gender == other.Gender;
+            public override bool Equals(object obj) => obj is VoiceKey other && Equals(other);
+            public override int GetHashCode() => ((int)Line * 7) ^ (int)Gender;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCacheOnReload()
         {
-            Cache.Clear();
+            InvalidateCache();
         }
 
-        public static void InvalidateCache() => Cache.Clear();
+        public static void InvalidateCache()
+        {
+            Cache.Clear();
+            SfxCache.Clear();
+            BgmCache.Clear();
+            MonsterCueCache.Clear();
+            VoiceCache.Clear();
+        }
 
         public static AudioClip LoadByKey(string relativeKey)
         {
@@ -97,12 +143,22 @@ namespace KhiVanChiTu.Remake
 
         public static AudioClip LoadVoice(RemakeVoiceLineId line, RemakeCharacterGender gender)
         {
-            return LoadByKey(GetVoiceKey(line, gender))
+            var key = new VoiceKey(line, gender);
+            if (VoiceCache.TryGetValue(key, out AudioClip cached))
+                return cached;
+
+            AudioClip resolved = LoadByKey(GetVoiceKey(line, gender))
                 ?? LoadByKey(GetVoiceLegacyKey(line, gender));
+            VoiceCache[key] = resolved;
+            return resolved;
         }
 
         public static AudioClip LoadMonsterCue(RemakeMonsterAudioFamily family, string eventSuffix)
         {
+            var key = new MonsterCueKey(family, eventSuffix);
+            if (MonsterCueCache.TryGetValue(key, out AudioClip cached))
+                return cached;
+
             string fam = family switch
             {
                 RemakeMonsterAudioFamily.Beast => "beast",
@@ -113,29 +169,38 @@ namespace KhiVanChiTu.Remake
                 _ => "beast"
             };
 
+            AudioClip resolved = null;
             if (!string.IsNullOrEmpty(eventSuffix))
-            {
-                AudioClip exact = LoadByKey($"Monsters/mob_{fam}_{eventSuffix}");
-                if (exact != null) return exact;
-            }
-            if (family == RemakeMonsterAudioFamily.Boss)
-            {
-                AudioClip bossRoar = LoadByKey("Monsters/mob_boss_roar");
-                if (bossRoar != null) return bossRoar;
-            }
-            return LoadByKey($"Monsters/mob_{fam}_pack");
+                resolved = LoadByKey($"Monsters/mob_{fam}_{eventSuffix}");
+            if (resolved == null && family == RemakeMonsterAudioFamily.Boss)
+                resolved = LoadByKey("Monsters/mob_boss_roar");
+            if (resolved == null)
+                resolved = LoadByKey($"Monsters/mob_{fam}_pack");
+
+            MonsterCueCache[key] = resolved;
+            return resolved;
         }
 
         public static AudioClip LoadSfx(string sfxKeyWithoutPrefix)
         {
             if (string.IsNullOrEmpty(sfxKeyWithoutPrefix)) return null;
-            return LoadByKey("SFX/" + sfxKeyWithoutPrefix);
+            if (SfxCache.TryGetValue(sfxKeyWithoutPrefix, out AudioClip cached))
+                return cached;
+
+            AudioClip loaded = LoadByKey("SFX/" + sfxKeyWithoutPrefix);
+            SfxCache[sfxKeyWithoutPrefix] = loaded;
+            return loaded;
         }
 
         public static AudioClip LoadBgmOverride(string bgmKeyWithoutPrefix)
         {
             if (string.IsNullOrEmpty(bgmKeyWithoutPrefix)) return null;
-            return LoadByKey("BGM/" + bgmKeyWithoutPrefix);
+            if (BgmCache.TryGetValue(bgmKeyWithoutPrefix, out AudioClip cached))
+                return cached;
+
+            AudioClip loaded = LoadByKey("BGM/" + bgmKeyWithoutPrefix);
+            BgmCache[bgmKeyWithoutPrefix] = loaded;
+            return loaded;
         }
     }
 }

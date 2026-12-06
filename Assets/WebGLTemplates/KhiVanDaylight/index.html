@@ -1128,7 +1128,8 @@
             if (!url || !bodyJson || typeof fetch !== "function") return;
             var headers = { "Content-Type": "application/json" };
             if (bearerToken) headers["Authorization"] = "Bearer " + bearerToken;
-            fetch(url, { method: "POST", headers: headers, body: bodyJson, keepalive: true }).catch(function () { });
+            var canKeepalive = bodyJson.length <= 60000;
+            fetch(url, { method: "POST", headers: headers, body: bodyJson, keepalive: canKeepalive }).catch(function () { });
           } catch (e) { }
         },
         downloadTextFile: function (filename, content) {

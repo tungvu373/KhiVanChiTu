@@ -118,17 +118,40 @@ namespace KhiVanChiTu.Remake
             string lastText = null;
             float lastClipW = -1f;
             float cachedOverflowPx = 0f;
+            bool isScrolling = false;
             IVisualElementScheduledItem item = null;
 
-            item = clip.schedule.Execute(() =>
+            void ResetTransform()
+            {
+                offsetX = 0f;
+                phase = 0;
+                phaseTimer = 0f;
+                lbl.style.translate = new Translate(0f, 0f);
+            }
+
+            void ReevaluateOverflow()
             {
                 if (clip.panel == null || clip.resolvedStyle.display == DisplayStyle.None)
+                {
+                    if (isScrolling)
+                    {
+                        isScrolling = false;
+                        item?.Pause();
+                    }
                     return;
+                }
 
                 string curText = lbl.text ?? "";
                 float clipW = clip.contentRect.width;
                 if (float.IsNaN(clipW) || clipW < 8f || string.IsNullOrEmpty(curText))
+                {
+                    if (isScrolling)
+                    {
+                        isScrolling = false;
+                        item?.Pause();
+                    }
                     return;
+                }
 
                 bool textChanged = !string.Equals(curText, lastText, StringComparison.Ordinal);
                 bool widthChanged = Mathf.Abs(clipW - lastClipW) > 1.0f;
@@ -136,31 +159,57 @@ namespace KhiVanChiTu.Remake
                 {
                     lastText = curText;
                     lastClipW = clipW;
-                    Vector2 measured = lbl.MeasureTextSize(curText, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
-                    cachedOverflowPx = measured.x - clipW;
-                    if (textChanged)
+                    float textW = lbl.contentRect.width;
+                    if (float.IsNaN(textW) || textW <= 0f || textChanged)
                     {
-                        phase = 0;
-                        phaseTimer = 0f;
-                        offsetX = 0f;
-                        lbl.style.translate = new Translate(0f, 0f);
+                        Vector2 measured = lbl.MeasureTextSize(curText, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                        textW = measured.x;
                     }
+                    cachedOverflowPx = textW - clipW;
+                    if (textChanged) ResetTransform();
                 }
 
-                float overflowPx = cachedOverflowPx;
-                if (overflowPx <= 2f)
+                if (cachedOverflowPx <= 2f)
                 {
-                    if (offsetX != 0f)
+                    if (offsetX != 0f) ResetTransform();
+                    if (isScrolling)
                     {
-                        offsetX = 0f;
-                        phase = 0;
-                        phaseTimer = 0f;
-                        lbl.style.translate = new Translate(0f, 0f);
+                        isScrolling = false;
+                        item?.Pause();
                     }
+                }
+                else if (!isScrolling)
+                {
+                    isScrolling = true;
+                    item?.Resume();
+                }
+            }
+
+            item = clip.schedule.Execute(() =>
+            {
+                if (clip.panel == null || clip.resolvedStyle.display == DisplayStyle.None)
+                {
+                    isScrolling = false;
+                    item?.Pause();
                     return;
                 }
 
-                float maxScroll = overflowPx + 10f;
+                string curText = lbl.text ?? "";
+                float clipW = clip.contentRect.width;
+                if (float.IsNaN(clipW) || clipW < 8f || string.IsNullOrEmpty(curText))
+                {
+                    isScrolling = false;
+                    item?.Pause();
+                    return;
+                }
+
+                if (!string.Equals(curText, lastText, StringComparison.Ordinal) || Mathf.Abs(clipW - lastClipW) > 1.0f)
+                {
+                    ReevaluateOverflow();
+                    if (!isScrolling) return;
+                }
+
+                float maxScroll = cachedOverflowPx + 10f;
                 if (phase == 0)
                 {
                     phaseTimer += stepSec;
@@ -186,16 +235,25 @@ namespace KhiVanChiTu.Remake
                     phaseTimer += stepSec;
                     if (phaseTimer >= pauseEndSec)
                     {
-                        phase = 0;
-                        phaseTimer = 0f;
-                        offsetX = 0f;
-                        lbl.style.translate = new Translate(0f, 0f);
+                        ResetTransform();
                     }
                 }
             }).Every(33);
+            item.Pause();
 
-            clip.RegisterCallback<DetachFromPanelEvent>(_ => item?.Pause());
-            clip.RegisterCallback<AttachToPanelEvent>(_ => item?.Resume());
+            // Event-driven overflow detection: 0 callbacks/sec when text fits cleanly!
+            clip.RegisterCallback<GeometryChangedEvent>(_ => ReevaluateOverflow());
+            lbl.RegisterCallback<GeometryChangedEvent>(_ => ReevaluateOverflow());
+            clip.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                isScrolling = false;
+                item?.Pause();
+            });
+            clip.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                lastClipW = -1f;
+                clip.schedule.Execute(ReevaluateOverflow).StartingIn(16);
+            });
         }
     }
 }

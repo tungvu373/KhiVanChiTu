@@ -355,6 +355,8 @@ namespace KhiVanChiTu.Remake
             public readonly Matrix4x4[] matrices = new Matrix4x4[MaxPoolCapacity];
             public readonly Vector4[] colors = new Vector4[MaxPoolCapacity];
             public int drawCount;
+            public int nonBakedCount;
+            public Mesh flashSampleMesh;
 
             // Zero-GC per-frame instancing buckets (up to 6 walk + 4 attack = 10 frames)
             public const int MaxBakedFrames = 10;
@@ -408,6 +410,7 @@ namespace KhiVanChiTu.Remake
         private float _popupThrottleTimer;
         private int _popupsThisWindow;
         private int _separationCursor;
+        private int _waveGeneration;
 
         private Action _onAllWaveUnitsCleared;
 
@@ -429,14 +432,20 @@ namespace KhiVanChiTu.Remake
             return Mathf.Clamp(target, 1, _maxConcurrentAlive);
         }
 
-        public static string GetEliteAffixLabel(RemakeEliteAffix affix) => affix switch
+        public static string GetEliteAffixLabel(RemakeEliteAffix affix)
         {
-            RemakeEliteAffix.StoneArmor => "Hộ Giáp Nham Thạch",
-            RemakeEliteAffix.Berserk => "Cuồng Bạo",
-            RemakeEliteAffix.LifeLeech => "Hấp Linh",
-            RemakeEliteAffix.VenomNova => "Lôi Độc",
-            _ => "Tinh Anh"
-        };
+            var cfg = RemakeGameDatabaseSO.Active?.monsters?.GetEliteAffix(affix);
+            if (cfg != null && !string.IsNullOrEmpty(cfg.displayName))
+                return cfg.displayName;
+            return affix switch
+            {
+                RemakeEliteAffix.StoneArmor => "Hộ Giáp Nham Thạch",
+                RemakeEliteAffix.Berserk => "Cuồng Bạo",
+                RemakeEliteAffix.LifeLeech => "Hấp Linh",
+                RemakeEliteAffix.VenomNova => "Lôi Độc",
+                _ => "Tinh Anh"
+            };
+        }
 
         /// <summary>
         /// Pure math helper for Elite StoneArmor mitigation vs player's Armor Penetration (from Ngự Kiếm / Phá Giáp).
@@ -445,7 +454,9 @@ namespace KhiVanChiTu.Remake
         public static double ApplyEliteAffixMitigation(double rawDamage, RemakeEliteAffix affix, float playerArmorPen)
         {
             if (affix != RemakeEliteAffix.StoneArmor) return Math.Max(1.0, Math.Round(rawDamage));
-            float effectiveMit = Mathf.Clamp(0.50f - Mathf.Clamp01(playerArmorPen) * 0.80f, 0.05f, 0.50f);
+            var cfg = RemakeGameDatabaseSO.Active?.monsters?.GetEliteAffix(RemakeEliteAffix.StoneArmor);
+            float baseMit = cfg != null && cfg.damageMitigation > 0f ? cfg.damageMitigation : 0.50f;
+            float effectiveMit = Mathf.Clamp(baseMit - Mathf.Clamp01(playerArmorPen) * 0.80f, 0.05f, baseMit);
             return Math.Max(1.0, Math.Round(rawDamage * (1.0 - effectiveMit)));
         }
 
@@ -478,17 +489,44 @@ namespace KhiVanChiTu.Remake
                         Destroy(_batches[i].material);
                 }
             }
+            if (_shadowMesh != null) Destroy(_shadowMesh);
             if (_shadowMat != null) Destroy(_shadowMat);
             if (_eliteRingMat != null) Destroy(_eliteRingMat);
             if (_whiteFlashMat != null) Destroy(_whiteFlashMat);
         }
 
+        private static Mesh CreateFlatDiscMesh(int segments = 10)
+        {
+            var mesh = new Mesh { name = "HordeFlatDiscShadow" };
+            int vertCount = segments + 1;
+            var verts = new Vector3[vertCount];
+            var norms = new Vector3[vertCount];
+            var tris = new int[segments * 3];
+            verts[0] = Vector3.zero;
+            norms[0] = Vector3.up;
+            float step = Mathf.PI * 2f / segments;
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i * step;
+                verts[i + 1] = new Vector3(Mathf.Cos(a) * 0.5f, 0f, Mathf.Sin(a) * 0.5f);
+                norms[i + 1] = Vector3.up;
+                int next = (i + 1) % segments;
+                // Winding order facing +Y (Unity left-handed clockwise when looking down -Y)
+                tris[i * 3] = 0;
+                tris[i * 3 + 1] = next + 1;
+                tris[i * 3 + 2] = i + 1;
+            }
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private void CreateShadowResources()
         {
-            var tmp = RemakeRenderPrimitive.Create(PrimitiveType.Cylinder);
-            var mf = tmp.GetComponent<MeshFilter>();
-            _shadowMesh = mf != null ? mf.sharedMesh : null;
-            Destroy(tmp);
+            // Lightweight 10-tri flat disc instead of 88-tri Unity Cylinder (88% fewer shadow/ring triangles on WebGL)
+            _shadowMesh = CreateFlatDiscMesh(10);
 
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             _shadowMat = new Material(unlit)
@@ -706,6 +744,7 @@ namespace KhiVanChiTu.Remake
 
         public void ClearAll()
         {
+            _waveGeneration++;
             for (int i = 0; i < MaxPoolCapacity; i++)
             {
                 _units[i].alive = false;
@@ -856,32 +895,45 @@ namespace KhiVanChiTu.Remake
 
             var engine = GameplayEngine.Instance;
             float frostRadSq = frostAuraRadius * frostAuraRadius;
+            var monsterDb = RemakeGameDatabaseSO.Active?.monsters;
+            var berserkCfg = monsterDb != null ? monsterDb.GetEliteAffix(RemakeEliteAffix.Berserk) : null;
+            float berserkThresh = berserkCfg != null ? berserkCfg.berserkHpThreshold : 0.40f;
+            float berserkMult = berserkCfg != null ? berserkCfg.berserkStatMultiplier : 1.45f;
+            var leechCfg = monsterDb != null ? monsterDb.GetEliteAffix(RemakeEliteAffix.LifeLeech) : null;
+            float leechRatio = leechCfg != null ? leechCfg.lifeLeechMaxHpRatio : 0.08f;
+            float knockDecay = combatPaused ? 0f : (1f - Mathf.Exp(-11.5f * dt));
 
             for (int i = 0; i < MaxPoolCapacity; i++)
             {
                 ref HordeUnit u = ref _units[i];
                 if (u.dying)
                 {
-                    u.deathTimer -= dt;
-                    if (u.deathTimer <= 0f) u.dying = false;
+                    if (!combatPaused)
+                    {
+                        u.deathTimer -= dt;
+                        if (u.deathTimer <= 0f) u.dying = false;
+                    }
                     continue;
                 }
                 if (!u.alive) continue;
+
+                if (combatPaused) continue;
 
                 if (u.flashTimer > 0f) u.flashTimer -= dt;
                 if (u.freezeTimer > 0f) u.freezeTimer -= dt;
                 if (u.slowTimer > 0f) u.slowTimer -= dt;
 
                 // Apply knockback decay (exponential ease-out + ground skid dust puff!)
-                if (u.knockVel.sqrMagnitude > 0.01f)
+                float knockSq = u.knockVel.sqrMagnitude;
+                if (knockSq > 0.01f)
                 {
                     u.pos += u.knockVel * dt;
-                    if (u.knockVel.sqrMagnitude > 14f && (i & 3) == 0)
+                    if (knockSq > 14f && (i & 3) == 0)
                         RemakeVfxPool.Instance?.SpawnFootstepMote(u.pos);
-                    u.knockVel = Vector3.Lerp(u.knockVel, Vector3.zero, 1f - Mathf.Exp(-11.5f * dt));
+                    u.knockVel = Vector3.Lerp(u.knockVel, Vector3.zero, knockDecay);
                 }
 
-                if (!combatPaused && u.freezeTimer <= 0f)
+                if (u.freezeTimer <= 0f)
                 {
                     Vector3 toPlayer = playerPos - u.pos;
                     toPlayer.y = 0f;
@@ -889,8 +941,8 @@ namespace KhiVanChiTu.Remake
 
                     // Formation #1 Frost Zone continuous slow check + Horde Surge + Berserk Elite
                     float speedMult = _hordeSurgeActive ? Mathf.Max(1f, _pacing.surgeSpeedMult) : 1f;
-                    bool berserkActive = u.isElite && u.affix == RemakeEliteAffix.Berserk && u.curHp <= u.maxHp * 0.40;
-                    if (berserkActive) speedMult *= 1.45f;
+                    bool berserkActive = u.isElite && u.affix == RemakeEliteAffix.Berserk && u.curHp <= u.maxHp * berserkThresh;
+                    if (berserkActive) speedMult *= berserkMult;
                     if (frostAuraRadius > 0.1f && distSq <= frostRadSq)
                         speedMult = Mathf.Min(speedMult, frostSlowFactor);
                     if (u.slowTimer > 0f)
@@ -916,10 +968,10 @@ namespace KhiVanChiTu.Remake
                             u.attackAnimTimer = 0.44f;
                             _normalAttackCooldown = 1f / MaxHordeAttacksPerSecond;
                             double surgeMult = _hordeSurgeActive ? Math.Max(1.0, _pacing.surgeDmgMult) : 1.0;
-                            double dealt = u.damage * surgeMult * (berserkActive ? 1.45 : 1.0);
+                            double dealt = u.damage * surgeMult * (berserkActive ? berserkMult : 1.0);
                             bool hitLanded = engine != null && engine.OnPlayerDamaged(dealt);
                             if (hitLanded && u.isElite && u.affix == RemakeEliteAffix.LifeLeech)
-                                u.curHp = Math.Min(u.maxHp, u.curHp + u.maxHp * 0.08);
+                                u.curHp = Math.Min(u.maxHp, u.curHp + u.maxHp * leechRatio);
                         }
                     }
                 }
@@ -938,10 +990,10 @@ namespace KhiVanChiTu.Remake
                     const float minSep = 1.05f;
                     if (d2 > 0.0001f && d2 < minSep * minSep)
                     {
-                        float invD = 1f / Mathf.Sqrt(d2);
-                        float push = (minSep - 1f / invD) * 2.4f;
-                        sep.x += dx * invD * push;
-                        sep.y += dz * invD * push;
+                        float d = Mathf.Sqrt(d2);
+                        float pushOverD = (minSep - d) * 2.4f / d;
+                        sep.x += dx * pushOverD;
+                        sep.y += dz * pushOverD;
                     }
                 }
                 u.pos.x += sep.x * dt;
@@ -954,7 +1006,8 @@ namespace KhiVanChiTu.Remake
                 float bob = u.freezeTimer > 0f ? 0f : Mathf.Abs(Mathf.Sin(u.animPhase)) * 0.10f;
                 u.pos.y = u.hoverHeight + bob;
             }
-            _separationCursor = (_separationCursor + 3) % MaxPoolCapacity;
+            if (!combatPaused)
+                _separationCursor = (_separationCursor + 3) % MaxPoolCapacity;
 
             RenderInstancedBatches();
         }
@@ -967,7 +1020,9 @@ namespace KhiVanChiTu.Remake
             {
                 if (_batches[b] == null) continue;
                 _batches[b].drawCount = 0;
+                _batches[b].nonBakedCount = 0;
                 _batches[b].flashCount = 0;
+                _batches[b].flashSampleMesh = null;
                 for (int f = 0; f < SpeciesRenderBatch.MaxBakedFrames; f++)
                     _batches[b].frameCounts[f] = 0;
             }
@@ -1002,9 +1057,10 @@ namespace KhiVanChiTu.Remake
                         // @vibeggvn volume-conserving impact squash-and-stretch on hit!
                         scaleVec = new Vector3(scale * 1.22f, scale * 0.80f, scale * 1.18f);
                     }
-                    if (u.knockVel.sqrMagnitude > 0.36f)
+                    float knockSq = u.knockVel.sqrMagnitude;
+                    if (knockSq > 0.36f)
                     {
-                        knockLeanPitch = -Mathf.Clamp(u.knockVel.magnitude * 3.8f, 0f, 24f);
+                        knockLeanPitch = -Mathf.Clamp(Mathf.Sqrt(knockSq) * 3.8f, 0f, 24f);
                     }
                 }
 
@@ -1015,6 +1071,21 @@ namespace KhiVanChiTu.Remake
                 if (isFlashing && _whiteFlashMat != null && batch.flashCount < MaxPoolCapacity)
                 {
                     batch.flashMatrices[batch.flashCount++] = trs;
+                    if (batch.HasBakedFrames)
+                    {
+                        int wLenF = Mathf.Min(6, batch.walkFrames.Length);
+                        int aLenF = batch.attackFrames != null ? Mathf.Min(4, batch.attackFrames.Length) : 0;
+                        if (u.attackAnimTimer > 0f && aLenF > 0)
+                        {
+                            float atkNormF = 1f - Mathf.Clamp01(u.attackAnimTimer / 0.44f);
+                            batch.flashSampleMesh = batch.attackFrames[Mathf.Clamp(Mathf.FloorToInt(atkNormF * aLenF), 0, aLenF - 1)];
+                        }
+                        else
+                        {
+                            float cycF = Mathf.Repeat(u.animPhase * 0.22f, 1f);
+                            batch.flashSampleMesh = batch.walkFrames[Mathf.Clamp(Mathf.FloorToInt(cycF * wLenF), 0, wLenF - 1)];
+                        }
+                    }
                     batch.drawCount++;
                 }
                 else if (batch.HasBakedFrames)
@@ -1043,8 +1114,10 @@ namespace KhiVanChiTu.Remake
                 }
                 else
                 {
-                    int idx = batch.drawCount++;
-                    batch.matrices[idx] = trs;
+                    int idx = batch.nonBakedCount++;
+                    if (idx < batch.matrices.Length)
+                        batch.matrices[idx] = trs;
+                    batch.drawCount++;
                 }
 
                 if (u.alive && u.isElite && eliteRingCount < _eliteRingMatrices.Length)
@@ -1087,17 +1160,17 @@ namespace KhiVanChiTu.Remake
                             Graphics.DrawMeshInstanced(batch.attackFrames[f], 0, batch.material, batch.frameMatrices[wLen + f], c, null, ShadowCastingMode.Off, false);
                     }
                 }
-                else if (batch.mesh != null)
+                else if (batch.mesh != null && batch.nonBakedCount > 0)
                 {
                     Graphics.DrawMeshInstanced(
-                        batch.mesh, 0, batch.material, batch.matrices, batch.drawCount,
+                        batch.mesh, 0, batch.material, batch.matrices, batch.nonBakedCount,
                         null, ShadowCastingMode.Off, false);
                 }
 
-                // Draw pure-white 3-frame hit-flash units with 1 instanced draw call!
+                // Draw pure-white 3-frame hit-flash units with 1 instanced draw call (matching live animation frame)!
                 if (batch.flashCount > 0 && _whiteFlashMat != null)
                 {
-                    Mesh flashMesh = batch.HasBakedFrames && batch.walkFrames[0] != null ? batch.walkFrames[0] : batch.mesh;
+                    Mesh flashMesh = batch.HasBakedFrames ? (batch.flashSampleMesh ?? batch.walkFrames[0]) : batch.mesh;
                     if (flashMesh != null)
                         Graphics.DrawMeshInstanced(flashMesh, 0, _whiteFlashMat, batch.flashMatrices, batch.flashCount, null, ShadowCastingMode.Off, false);
                 }
@@ -1259,15 +1332,21 @@ namespace KhiVanChiTu.Remake
             u.deathTimer = 0.35f;
             AliveCount = Mathf.Max(0, AliveCount - 1);
 
+            var engine = GameplayEngine.Instance;
+            RemakeArenaMode modeBefore = engine != null ? engine.ActiveArenaMode : RemakeArenaMode.Campaign;
+
             if (wasElite && affix == RemakeEliteAffix.VenomNova)
             {
-                // Elite VenomNova explodes r=3.2m AoE ring on death!
-                RemakeVfxPool.Instance?.SpawnFrostNovaRing(deathPos, 3.2f);
+                var novaCfg = RemakeGameDatabaseSO.Active?.monsters?.GetEliteAffix(RemakeEliteAffix.VenomNova);
+                float novaRad = novaCfg != null ? novaCfg.venomNovaRadius : 3.2f;
+                float novaDmgMult = novaCfg != null ? novaCfg.venomNovaDamageMult : 1.6f;
+                // Elite VenomNova explodes AoE ring on death!
+                RemakeVfxPool.Instance?.SpawnDomeBurst(deathPos, 0.35f, novaRad, 0.42f, new Color(0.28f, 0.96f, 0.36f, 0.72f), new Color(0.82f, 1.0f, 0.32f, 0.92f));
                 if (RemakeArenaController.Instance != null)
                 {
                     Vector3 pPos = RemakeArenaController.Instance.PlayerWorldPosition;
-                    if (Vector3.SqrMagnitude(new Vector3(pPos.x - deathPos.x, 0f, pPos.z - deathPos.z)) <= 3.2f * 3.2f)
-                        GameplayEngine.Instance?.OnPlayerDamaged(unitDmg * 1.6);
+                    if (Vector3.SqrMagnitude(new Vector3(pPos.x - deathPos.x, 0f, pPos.z - deathPos.z)) <= novaRad * novaRad)
+                        engine?.OnPlayerDamaged(unitDmg * novaDmgMult);
                 }
             }
 
@@ -1277,7 +1356,10 @@ namespace KhiVanChiTu.Remake
                 RemakeVfxPool.Instance?.SpawnDeathDissolve(deathPos + Vector3.up * 0.45f, wasElite);
             }
 
-            var engine = GameplayEngine.Instance;
+            // If VenomNova killed the player or aborted the challenge mode, do NOT process this challenge kill as a Campaign kill!
+            if (engine != null && (engine.IsRespawning || engine.ActiveArenaMode != modeBefore))
+                return;
+
             engine?.OnMonsterKilled(def, false, deathPos, wasElite);
 
             if (!_infiniteTimedMode && TotalRemainingInWave <= 0)
@@ -1292,6 +1374,7 @@ namespace KhiVanChiTu.Remake
         {
             if (AliveCount <= 0) return 0;
             int hits = 0;
+            int startWaveGen = _waveGeneration;
             float radSq = radius * radius;
             float minDot = Mathf.Cos(coneDeg * 0.5f * Mathf.Deg2Rad);
             Vector3 flatFwd = Vector3.ProjectOnPlane(forward, Vector3.up).normalized;
@@ -1303,8 +1386,10 @@ namespace KhiVanChiTu.Remake
             {
                 for (int i = 0; i < MaxPoolCapacity; i++)
                 {
+                    if (_waveGeneration != startWaveGen) break;
                     if (!_units[i].alive) continue;
-                    Vector3 toM = _units[i].pos - origin;
+                    Vector3 hitPos = _units[i].pos;
+                    Vector3 toM = hitPos - origin;
                     toM.y = 0f;
                     float d2 = toM.sqrMagnitude;
                     if (d2 > radSq) continue;
@@ -1312,7 +1397,7 @@ namespace KhiVanChiTu.Remake
 
                     Vector3 pushDir = d2 > 0.001f ? toM.normalized : flatFwd;
                     ApplySingleHit(i, dmg, isCrit, pushDir, knockback);
-                    if (hits < 4) RemakeVfxPool.Instance?.SpawnSwordHit(_units[i].pos + Vector3.up * 0.8f, isCrit, pushDir);
+                    if (hits < 4) RemakeVfxPool.Instance?.SpawnSwordHit(hitPos + Vector3.up * 0.8f, isCrit, pushDir);
                     hits++;
                 }
             }
@@ -1327,6 +1412,7 @@ namespace KhiVanChiTu.Remake
         {
             if (AliveCount <= 0) return 0;
             int hits = 0;
+            int startWaveGen = _waveGeneration;
             float radSq = radius * radius;
             float inSq = innerRadius * innerRadius;
             var engine = GameplayEngine.Instance;
@@ -1335,6 +1421,7 @@ namespace KhiVanChiTu.Remake
             {
                 for (int i = 0; i < MaxPoolCapacity; i++)
                 {
+                    if (_waveGeneration != startWaveGen) break;
                     if (!_units[i].alive) continue;
                     Vector3 diff = _units[i].pos - center;
                     diff.y = 0f;
@@ -1361,6 +1448,7 @@ namespace KhiVanChiTu.Remake
         {
             if (AliveCount <= 0) return 0;
             int hits = 0;
+            int startWaveGen = _waveGeneration;
             Vector3 cur = origin;
             float rangeSq = bounceRange * bounceRange;
             ulong hitLo = 0;
@@ -1372,6 +1460,7 @@ namespace KhiVanChiTu.Remake
             {
                 for (int step = 0; step < maxBounces; step++)
                 {
+                    if (_waveGeneration != startWaveGen) break;
                     int bestIdx = -1;
                     float bestD2 = rangeSq;
                     for (int i = 0; i < MaxPoolCapacity; i++)
@@ -1390,10 +1479,11 @@ namespace KhiVanChiTu.Remake
                     if (bestIdx < 0) break;
                     if (bestIdx < 64) hitLo |= (1UL << bestIdx);
                     else hitHi |= (1UL << (bestIdx - 64));
-                    Vector3 nextPos = _units[bestIdx].pos + Vector3.up * 0.85f;
+                    Vector3 unitPos = _units[bestIdx].pos;
+                    Vector3 nextPos = unitPos + Vector3.up * 0.85f;
                     RemakeVfxPool.Instance?.SpawnChainLightningArc(cur + Vector3.up * 0.85f, nextPos);
                     ApplySingleHit(bestIdx, dmg, true, (nextPos - cur).normalized, 0.5f);
-                    cur = _units[bestIdx].pos;
+                    cur = unitPos;
                     hits++;
                 }
             }

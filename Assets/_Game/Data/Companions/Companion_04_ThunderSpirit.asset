@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7fc5dee6957f2a64297beb9fc1da496d, type: 3}
+  m_Name: Companion_04_ThunderSpirit
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.CompanionDefinitionSO
+  companionId: 4
+  displayName: "C\u1EEDu Ti\xEAu L\xF4i Linh"
+  codexIconKey: Companions/pet_thunder_spirit
+  description: "+18% S\xE1t Th\u01B0\u01A1ng Ki\u1EBFm & +20% Ph\xE1 Khi\xEAn Th\u1EE7 L\u0129nh"
+  requiredRealmIndex: 4
+  swordDamagePct: 0.18
+  swordSpeedPct: 0
+  critChancePct: 0
+  maxHpPct: 0
+  damageReductionPct: 0
+  tuViPct: 0
+  linhThachPct: 0
+  bossShieldBreakPct: 0.2
+  breakthroughPenaltyReduction: 0
+  autoCollectKyNgo: 0

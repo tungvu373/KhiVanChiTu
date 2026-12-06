@@ -13,7 +13,7 @@ local COLLECTION_USER_META     = "khivan_user_meta"
 
 local CHAT_RATE_LIMIT_MS       = 2500
 local DM_RATE_LIMIT_MS         = 1500
-local MAX_SLOT_BYTES           = 65536
+local MAX_SLOT_BYTES           = 131072
 local SNAPSHOT_INTERVAL_MS     = 30 * 60 * 1000
 local MAX_ROLLING_SNAPSHOTS    = 5
 local TRASH_RETENTION_MS       = 7 * 24 * 60 * 60 * 1000
@@ -154,9 +154,8 @@ local function fold_vietnamese_ascii(s)
     -- Strip NFD combining marks (U+0300..U+036F -> UTF-8 \204[\128-\191] and \205[\128-\175])
     out = string.gsub(out, "\204[\128-\191]", "")
     out = string.gsub(out, "\205[\128-\175]", "")
-    for k, v in pairs(VN_MAP) do
-        out = string.gsub(out, k, v)
-    end
+    -- Single-pass UTF-8 codepoint table lookup (replaces 134 sequential string.gsub scans!)
+    out = string.gsub(out, "[\194-\244][\128-\191]+", VN_MAP)
     return string.lower(out)
 end
 
@@ -219,11 +218,16 @@ local RESERVED_NAMES = {
 local BAD_SET = {}
 for _, w in ipairs(BAD_WORDS_EXACT) do BAD_SET[w] = true end
 
+local BAD_VN_SET = {}
+for _, vw in ipairs(BAD_WORDS_VN_ACCENTED) do BAD_VN_SET[vw] = true end
+
 local function contains_bad_word(text)
     local clean = strip_invisible_and_controls(text)
     if clean == "" then return false end
-    for _, vw in ipairs(BAD_WORDS_VN_ACCENTED) do
-        if string.find(clean, vw, 1, true) then return true end
+    -- Match accented Vietnamese profanity on whole word tokens so normal words ("đụng", "đục", "đĩa", "lồng") are never blocked
+    local vn_spaced = string.gsub(clean, "[%s%.,%!%?%;%:%(%)[%]%{%}%-%_%*%+%~%|%/%\\%\"%'`]+", " ")
+    for tok in string.gmatch(vn_spaced, "%S+") do
+        if BAD_VN_SET[tok] then return true end
     end
     local ascii = fold_vietnamese_ascii(clean)
     local norm = string.gsub(ascii, "0", "o")
@@ -571,6 +575,9 @@ local function rpc_internal_link_guest(context, payload)
     end
 
     -- Step 2: Update Nakama username (rollback email link if username collision)
+    local old_acc = nil
+    pcall(function() old_acc = nk.account_get_id(uid) end)
+    local old_uname = (old_acc and old_acc.user and old_acc.user.username) or nil
     local renamed = pcall(function()
         nk.account_update_id(uid, nil, uname)
     end)
@@ -579,10 +586,14 @@ local function rpc_internal_link_guest(context, payload)
         return nk.json_encode({ ok = false, code = "AUTH_USERNAME_TAKEN", field = "username", message = "Tên tài khoản này đã có người sử dụng!" })
     end
 
-    -- Step 3: Reserve account + email metadata (rollback on race)
+    -- Step 3: Reserve account + email metadata (rollback username, auth records & email link on race)
+    local wrote_acc = false
+    local wrote_email = false
     local meta_ok = pcall(function()
         write_storage(COLLECTION_AUTH, "acc_" .. uname, { ownerId = uid, username = uname, createdAt = nk.time() }, SYSTEM_USER_ID, 0, "*")
+        wrote_acc = true
         write_storage(COLLECTION_EMAIL, "email_" .. email, { ownerId = uid, username = uname, email = email, createdAt = nk.time() }, SYSTEM_USER_ID, 0, "*")
+        wrote_email = true
         write_storage(COLLECTION_USER_META, "meta", {
             username = uname,
             email = email,
@@ -594,6 +605,15 @@ local function rpc_internal_link_guest(context, payload)
         }, uid, 0)
     end)
     if not meta_ok then
+        if wrote_email then
+            pcall(function() nk.storage_delete({{ collection = COLLECTION_EMAIL, key = "email_" .. email, user_id = SYSTEM_USER_ID }}) end)
+        end
+        if wrote_acc then
+            pcall(function() nk.storage_delete({{ collection = COLLECTION_AUTH, key = "acc_" .. uname, user_id = SYSTEM_USER_ID }}) end)
+        end
+        if old_uname and old_uname ~= "" then
+            pcall(function() nk.account_update_id(uid, nil, old_uname) end)
+        end
         pcall(function() nk.unlink_email(uid, email) end)
         return nk.json_encode({ ok = false, code = "AUTH_USERNAME_TAKEN", field = "username", message = "Tên tài khoản hoặc Email vừa có người khác đăng ký!" })
     end
@@ -624,12 +644,17 @@ local function rpc_internal_set_otp(context, payload)
     if not ok or type(req) ~= "table" or not is_valid_uuid(req.userId) then
         return nk.json_encode({ ok = false })
     end
-    local meta = read_storage(COLLECTION_USER_META, "meta", req.userId) or {}
-    meta.otpSalt = tostring(req.otpSalt or "")
-    meta.otpHash = tostring(req.otpHash or "")
-    meta.otpExpiresAtMs = tonumber(req.expiresAtMs) or (nk.time() + 600000)
-    meta.otpAttemptsLeft = 5
-    write_storage(COLLECTION_USER_META, "meta", meta, req.userId, 0)
+    local otp_salt = tostring(req.otpSalt or "")
+    local otp_hash = tostring(req.otpHash or "")
+    local otp_exp = tonumber(req.expiresAtMs) or (nk.time() + 600000)
+    update_storage_atomic(COLLECTION_USER_META, "meta", req.userId, 0, function(meta)
+        local m = meta or {}
+        m.otpSalt = otp_salt
+        m.otpHash = otp_hash
+        m.otpExpiresAtMs = otp_exp
+        m.otpAttemptsLeft = 5
+        return m, true, nil
+    end)
     return nk.json_encode({ ok = true })
 end
 
@@ -640,6 +665,19 @@ local function update_user_email_password(uid, new_email, new_password)
     if target_email == "" then
         local uname = (row and row.username) or uid
         target_email = string.lower(uname) .. "@kvct.local"
+    end
+    -- Guard BEFORE unlinking old email so a duplicate target email can never lock out the account
+    if target_email ~= old_email then
+        local existing_owner = read_storage(COLLECTION_EMAIL, "email_" .. target_email, SYSTEM_USER_ID)
+        if existing_owner and existing_owner.ownerId and existing_owner.ownerId ~= uid then
+            return false, target_email, old_email
+        end
+        local sql_ok, sql_rows = pcall(function()
+            return nk.sql_query("SELECT id FROM users WHERE email = $1 LIMIT 1", { target_email })
+        end)
+        if sql_ok and sql_rows and #sql_rows > 0 and sql_rows[1].id ~= uid then
+            return false, target_email, old_email
+        end
     end
     if old_email ~= "" then
         pcall(function() nk.unlink_email(uid, old_email) end)
@@ -737,10 +775,12 @@ local function rpc_internal_change_password(context, payload)
         return nk.json_encode({ ok = false, code = "AUTH_CHANGE_FAILED", message = "Không thể cập nhật mật khẩu." })
     end
     pcall(function() nk.session_logout(uid) end)
-    local meta = read_storage(COLLECTION_USER_META, "meta", uid) or {}
-    meta.minSessionEpoch = (tonumber(meta.minSessionEpoch) or 1) + 1
-    meta.updatedAtMs = nk.time()
-    write_storage(COLLECTION_USER_META, "meta", meta, uid, 0)
+    update_storage_atomic(COLLECTION_USER_META, "meta", uid, 0, function(meta)
+        local m = meta or {}
+        m.minSessionEpoch = (tonumber(m.minSessionEpoch) or 1) + 1
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
     return nk.json_encode({ ok = true })
 end
 
@@ -765,27 +805,45 @@ local function rpc_internal_update_email(context, payload)
         return nk.json_encode({ ok = false, code = "AUTH_EMAIL_TAKEN", field = "email", message = "Email này đã được gắn cho tài khoản khác!" })
     end
 
+    local meta = read_storage(COLLECTION_USER_META, "meta", uid) or {}
+    local reserved_new = false
+    if not existingEm then
+        local reserve_ok = pcall(function()
+            write_storage(COLLECTION_EMAIL, "email_" .. new_email, {
+                ownerId = uid,
+                username = meta.username or "",
+                email = new_email,
+                createdAt = nk.time()
+            }, SYSTEM_USER_ID, 0, "*")
+        end)
+        if not reserve_ok then
+            return nk.json_encode({ ok = false, code = "AUTH_EMAIL_TAKEN", field = "email", message = "Email này vừa được tài khoản khác sử dụng!" })
+        end
+        reserved_new = true
+    end
+
     local updated, _, old_email = update_user_email_password(uid, new_email, pw)
     if not updated then
+        if reserved_new then
+            pcall(function()
+                nk.storage_delete({{ collection = COLLECTION_EMAIL, key = "email_" .. new_email, user_id = SYSTEM_USER_ID }})
+            end)
+        end
         return nk.json_encode({ ok = false, code = "AUTH_EMAIL_TAKEN", field = "email", message = "Không thể cập nhật Email này." })
     end
 
-    local meta = read_storage(COLLECTION_USER_META, "meta", uid) or {}
     if old_email and old_email ~= "" and old_email ~= new_email then
         pcall(function()
             nk.storage_delete({{ collection = COLLECTION_EMAIL, key = "email_" .. old_email, user_id = SYSTEM_USER_ID }})
         end)
     end
-    write_storage(COLLECTION_EMAIL, "email_" .. new_email, {
-        ownerId = uid,
-        username = meta.username or "",
-        email = new_email,
-        createdAt = nk.time()
-    }, SYSTEM_USER_ID, 0)
-    meta.email = new_email
-    meta.hasRealEmail = true
-    meta.updatedAtMs = nk.time()
-    write_storage(COLLECTION_USER_META, "meta", meta, uid, 0)
+    update_storage_atomic(COLLECTION_USER_META, "meta", uid, 0, function(cur_meta)
+        local m = cur_meta or {}
+        m.email = new_email
+        m.hasRealEmail = true
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
     return nk.json_encode({ ok = true, email = new_email })
 end
 
@@ -797,11 +855,15 @@ local function rpc_internal_rotate_recovery_code(context, payload)
     if not ok or type(req) ~= "table" or not is_valid_uuid(req.userId) then
         return nk.json_encode({ ok = false })
     end
-    local meta = read_storage(COLLECTION_USER_META, "meta", req.userId) or {}
-    meta.recoverySalt = tostring(req.recoverySalt or "")
-    meta.recoveryHash = tostring(req.recoveryHash or "")
-    meta.updatedAtMs = nk.time()
-    write_storage(COLLECTION_USER_META, "meta", meta, req.userId, 0)
+    local r_salt = tostring(req.recoverySalt or "")
+    local r_hash = tostring(req.recoveryHash or "")
+    update_storage_atomic(COLLECTION_USER_META, "meta", req.userId, 0, function(meta)
+        local m = meta or {}
+        m.recoverySalt = r_salt
+        m.recoveryHash = r_hash
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
     return nk.json_encode({ ok = true })
 end
 
@@ -814,10 +876,12 @@ local function rpc_internal_logout_all(context, payload)
         return nk.json_encode({ ok = false })
     end
     pcall(function() nk.session_logout(req.userId) end)
-    local meta = read_storage(COLLECTION_USER_META, "meta", req.userId) or {}
-    meta.minSessionEpoch = (tonumber(meta.minSessionEpoch) or 1) + 1
-    meta.updatedAtMs = nk.time()
-    write_storage(COLLECTION_USER_META, "meta", meta, req.userId, 0)
+    update_storage_atomic(COLLECTION_USER_META, "meta", req.userId, 0, function(meta)
+        local m = meta or {}
+        m.minSessionEpoch = (tonumber(m.minSessionEpoch) or 1) + 1
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
     return nk.json_encode({ ok = true })
 end
 
@@ -862,6 +926,10 @@ local function rpc_register_account_meta(context, payload)
     local acc_key = "acc_" .. uname
     local existing = read_storage(COLLECTION_AUTH, acc_key, SYSTEM_USER_ID)
     if existing and existing.ownerId and existing.ownerId ~= context.user_id then
+        return nk.json_encode({ ok = false, error = "Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập." })
+    end
+    local sql_user = lookup_user_sql(uname)
+    if sql_user and sql_user.id ~= context.user_id then
         return nk.json_encode({ ok = false, error = "Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập." })
     end
     if req.checkOnly == true then
@@ -1177,7 +1245,16 @@ local function rpc_save_cloud_slots(context, payload)
     end
 
     -- LAYER 3B: OCC CONFLICT CHECK — another device pushed a newer cloudSeq
-    if prev and expected_seq ~= nil and prev_seq > expected_seq and not force_overwrite then
+    local req_nonce = utf8_truncate(tostring(req.sessionNonce or ""), 48)
+    local same_session_continuation = prev ~= nil
+        and req_nonce ~= ""
+        and prev.lastSessionNonce ~= nil
+        and prev.lastSessionNonce ~= ""
+        and req_nonce == prev.lastSessionNonce
+        and expected_seq ~= nil
+        and (expected_seq + 1 == prev_seq)
+
+    if prev and expected_seq ~= nil and prev_seq > expected_seq and not force_overwrite and not same_session_continuation then
         return nk.json_encode({
             ok = false,
             code = "CLOUD_CONFLICT",
@@ -1194,26 +1271,6 @@ local function rpc_save_cloud_slots(context, payload)
         })
     end
 
-    -- LAYER 4: Snapshots & 7-Day Soft-Delete Trash before applying destructive changes
-    local had_deletion = false
-    if prev and type(prev.slots) == "table" then
-        for i = 1, 3 do
-            local prev_s = prev.slots[i] or { json = "" }
-            local inc_s = incoming_slots[i]
-            if prev_s.json and prev_s.json ~= "" and inc_s.json == "" and inc_s.deletedAtMs > 0 then
-                had_deletion = true
-                archive_deleted_slot(context.user_id, i - 1, prev_s.json, now_ms)
-            end
-        end
-        if force_overwrite then
-            push_rolling_snapshot(context.user_id, prev, "before_overwrite", now_ms)
-        elseif had_deletion then
-            push_rolling_snapshot(context.user_id, prev, "before_delete", now_ms)
-        else
-            push_rolling_snapshot(context.user_id, prev, "auto", now_ms)
-        end
-    end
-
     local next_seq = prev_seq + 1
     local device_label = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.deviceLabel or ""))), 40)
     local record = {
@@ -1221,10 +1278,11 @@ local function rpc_save_cloud_slots(context, payload)
         activeSlot = math.max(0, math.min(2, math.floor(tonumber(req.activeSlot) or 0))),
         updatedAtMs = now_ms,
         lastDevice = device_label,
-        lastSessionNonce = utf8_truncate(tostring(req.sessionNonce or ""), 48),
+        lastSessionNonce = req_nonce,
         slots = incoming_slots
     }
 
+    -- Commit OCC primary write FIRST so a concurrent CLOUD_CONFLICT never writes orphan trash or snapshots!
     local write_ok = pcall(function()
         write_storage(COLLECTION_CLOUD, "slots_v2", record, context.user_id, 1, prev_ver or "*")
     end)
@@ -1240,6 +1298,26 @@ local function rpc_save_cloud_slots(context, payload)
             activeSlot = (fresh and fresh.activeSlot) or 0,
             slots = (fresh and fresh.slots) or incoming_slots
         })
+    end
+
+    -- LAYER 4: Snapshots & 7-Day Soft-Delete Trash AFTER primary OCC commit succeeds
+    local had_deletion = false
+    if prev and type(prev.slots) == "table" then
+        for i = 1, 3 do
+            local prev_s = prev.slots[i] or { json = "" }
+            local inc_s = incoming_slots[i]
+            if prev_s.json and prev_s.json ~= "" and inc_s.json == "" and inc_s.deletedAtMs > 0 then
+                had_deletion = true
+                pcall(archive_deleted_slot, context.user_id, i - 1, prev_s.json, now_ms)
+            end
+        end
+        if force_overwrite then
+            pcall(push_rolling_snapshot, context.user_id, prev, "before_overwrite", now_ms)
+        elseif had_deletion then
+            pcall(push_rolling_snapshot, context.user_id, prev, "before_delete", now_ms)
+        else
+            pcall(push_rolling_snapshot, context.user_id, prev, "auto", now_ms)
+        end
     end
 
     local clean_card = sanitize_public_profile(req.publicProfile, context.user_id, now_ms)
@@ -1333,7 +1411,6 @@ local function rpc_restore_cloud_backup(context, payload)
         return nk.json_encode({ ok = false, error = "snapshot_not_found" })
     end
     local prev, prev_ver = read_cloud_v2_or_migrate(context.user_id)
-    if prev then push_rolling_snapshot(context.user_id, prev, "before_restore", now_ms) end
     local next_seq = ((prev and tonumber(prev.cloudSeq)) or 0) + 1
     local restored = {
         cloudSeq = next_seq,
@@ -1343,7 +1420,13 @@ local function rpc_restore_cloud_backup(context, payload)
         lastSessionNonce = "",
         slots = target.slots
     }
-    write_storage(COLLECTION_CLOUD, "slots_v2", restored, context.user_id, 1, prev_ver or "*")
+    local write_ok = pcall(function()
+        write_storage(COLLECTION_CLOUD, "slots_v2", restored, context.user_id, 1, prev_ver or "*")
+    end)
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "restore_conflict", message = "Dữ liệu đang được cập nhật từ thiết bị khác — vui lòng thử khôi phục lại!" })
+    end
+    if prev then pcall(push_rolling_snapshot, context.user_id, prev, "before_restore", now_ms) end
     return nk.json_encode({ ok = true, cloudSeq = next_seq, updatedAtMs = now_ms, slots = restored.slots, activeSlot = restored.activeSlot })
 end
 
@@ -1390,7 +1473,6 @@ local function rpc_restore_deleted_slot(context, payload)
     if not target_idx then
         return nk.json_encode({ ok = false, error = "all_slots_occupied", message = "Cả 3 ô nhân vật đều đang có người — hãy chọn ô cần thay thế." })
     end
-    if prev then push_rolling_snapshot(context.user_id, prev, "before_trash_restore", now_ms) end
     slots[target_idx] = {
         rev = (tonumber(slots[target_idx].rev) or 0) + 1,
         deletedAtMs = 0,
@@ -1405,8 +1487,14 @@ local function rpc_restore_deleted_slot(context, payload)
         lastSessionNonce = "",
         slots = slots
     }
-    write_storage(COLLECTION_CLOUD, "slots_v2", rec, context.user_id, 1, prev_ver or "*")
-    write_storage(COLLECTION_CLOUD_TRASH, "deleted_slots", { items = remaining }, context.user_id, 0)
+    local write_ok = pcall(function()
+        write_storage(COLLECTION_CLOUD, "slots_v2", rec, context.user_id, 1, prev_ver or "*")
+    end)
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "restore_conflict", message = "Dữ liệu đang được cập nhật từ thiết bị khác — vui lòng thử lại!" })
+    end
+    if prev then pcall(push_rolling_snapshot, context.user_id, prev, "before_trash_restore", now_ms) end
+    pcall(write_storage, COLLECTION_CLOUD_TRASH, "deleted_slots", { items = remaining }, context.user_id, 0)
     return nk.json_encode({ ok = true, cloudSeq = next_seq, restoredSlotIndex = target_idx - 1, slots = slots })
 end
 
@@ -1522,16 +1610,24 @@ end
 -- 7. WORLD CHAT, DIRECT MESSAGES (MUTUAL FRIEND CHECK) & HO PHAP
 -- =========================================================
 local function resolve_authoritative_sender_name(user_id, fallback_raw, username)
-    -- Prefer server-claimed DaoName for this user if present
-    for s = 0, 2 do
-        local rec = read_storage(COLLECTION_NAMES, "slot_name_" .. tostring(s), user_id)
-        if rec and rec.daoName and rec.daoName ~= "" then
-            return strip_rich_text_tags(rec.daoName)
+    -- Prefer the currently active character slot's server-claimed DaoName (fixes multi-slot players always showing Slot 0!)
+    local cloud_doc = read_storage(COLLECTION_CLOUD, "slots_v2", user_id)
+    local active_slot = cloud_doc and tonumber(cloud_doc.activeSlot)
+    if active_slot and active_slot >= 0 and active_slot <= 2 then
+        local active_rec = read_storage(COLLECTION_NAMES, "slot_name_" .. tostring(math.floor(active_slot)), user_id)
+        if active_rec and active_rec.daoName and active_rec.daoName ~= "" then
+            return strip_rich_text_tags(active_rec.daoName)
         end
     end
     local card = read_storage(COLLECTION_PROFILE, "card", user_id)
     if card and card.daoName and card.daoName ~= "" and not contains_bad_word(card.daoName) then
         return utf8_truncate(strip_rich_text_tags(card.daoName), 24)
+    end
+    for s = 0, 2 do
+        local rec = read_storage(COLLECTION_NAMES, "slot_name_" .. tostring(s), user_id)
+        if rec and rec.daoName and rec.daoName ~= "" then
+            return strip_rich_text_tags(rec.daoName)
+        end
     end
     local sender = trim_collapse_spaces(strip_rich_text_tags(tostring(fallback_raw or username or "Đạo Hữu")))
     if sender == "" or contains_bad_word(sender) then
@@ -1608,10 +1704,20 @@ local function rpc_post_world_chat(context, payload)
 end
 
 local function rpc_get_world_chat(context, payload)
+    local since_id = ""
+    if payload and payload ~= "" and payload ~= "{}" then
+        local ok, req = pcall(nk.json_decode, payload)
+        if ok and type(req) == "table" and type(req.sinceId) == "string" then
+            since_id = req.sinceId
+        end
+    end
     local data = read_storage(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID)
     local items = data and data.items or nil
     if type(items) ~= "table" or #items == 0 then
         return '{"ok":true,"items":[]}'
+    end
+    if since_id ~= "" and items[#items] and items[#items].id == since_id then
+        return '{"ok":true,"unchanged":true,"items":[]}'
     end
     return nk.json_encode({ ok = true, items = items })
 end
@@ -1641,12 +1747,12 @@ local function rpc_post_dm(context, payload)
 
     local allowed, now_ms = check_and_mark_chat_cooldown(context.user_id, DM_RATE_LIMIT_MS)
     if not allowed then
-        return nk.json_encode({ ok = false, error = "rate_limited" })
+        return nk.json_encode({ ok = false, error = "rate_limited", message = "Xin chờ 1.5 giây giữa mỗi tin nhắn riêng!" })
     end
 
     local cleaned, blocked, reason = sanitize_chat_message(req.message)
     if blocked then
-        return nk.json_encode({ ok = false, error = reason or "profanity_blocked" })
+        return nk.json_encode({ ok = false, error = reason or "profanity_blocked", message = "Tin nhắn chứa ngôn từ không phù hợp hoặc lặp ký tự!" })
     end
 
     local sender = resolve_authoritative_sender_name(context.user_id, req.daoName, context.username)
@@ -1663,7 +1769,7 @@ local function rpc_post_dm(context, payload)
         return { items = items }, true, nil
     end)
     if not write_ok then
-        return nk.json_encode({ ok = false, error = "dm_write_conflict" })
+        return nk.json_encode({ ok = false, error = "dm_write_conflict", message = "Hộp thư đang bận, vui lòng thử lại!" })
     end
     return nk.json_encode({ ok = true, items = saved.items or {} })
 end
@@ -1747,17 +1853,10 @@ local function rpc_assist_hophap(context, payload)
         return nk.json_encode({ ok = false, error = "not_friends", message = "Chỉ có thể Hộ Pháp cho Đạo Hữu đã kết bạn!" })
     end
 
-    -- Enforce daily assist cap per helper (UTC day)
+    -- Check daily assist cap (read-only first), then update target atomically, then commit daily increment so failed assists never burn quota!
     local today_key = os.date("!%Y%m%d", math.floor(nk.time() / 1000))
-    local cap_ok = update_storage_atomic(COLLECTION_SOCIAL, "hophap_daily", context.user_id, 0, function(d)
-        local cur = (d and d.day == today_key) and d or { day = today_key, used = 0 }
-        if cur.used >= MAX_HOPHAP_DAILY_ASSISTS then
-            return cur, false, "daily_cap_reached"
-        end
-        cur.used = cur.used + 1
-        return cur, true, cur.used
-    end)
-    if not cap_ok then
+    local pre_daily = read_storage(COLLECTION_SOCIAL, "hophap_daily", context.user_id)
+    if pre_daily and pre_daily.day == today_key and (tonumber(pre_daily.used) or 0) >= MAX_HOPHAP_DAILY_ASSISTS then
         return nk.json_encode({ ok = false, error = "daily_cap_reached", message = "Đã hết lượt Hộ Pháp hôm nay!" })
     end
 
@@ -1781,6 +1880,13 @@ local function rpc_assist_hophap(context, payload)
         end
         return nk.json_encode({ ok = false, error = tostring(err_or_cnt or "assist_conflict") })
     end
+
+    -- Commit daily assist quota after target accepted
+    update_storage_atomic(COLLECTION_SOCIAL, "hophap_daily", context.user_id, 0, function(d)
+        local cur = (d and d.day == today_key) and d or { day = today_key, used = 0 }
+        cur.used = (tonumber(cur.used) or 0) + 1
+        return cur, true, cur.used
+    end)
     return nk.json_encode({ ok = true, count = (saved and saved.count) or tonumber(err_or_cnt) or 1 })
 end
 
@@ -1825,9 +1931,15 @@ local function rpc_send_duel_invite(context, payload)
     end
 
     local now_ms = nk.time()
+    local prev_out = read_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, SYSTEM_USER_ID)
+    if prev_out and (now_ms - (tonumber(prev_out.createdAtMs) or 0)) < 3000 then
+        return nk.json_encode({ ok = false, error = "duel_cooldown", message = "Xin chờ 3 giây giữa các lời mời tỷ thí!" })
+    end
     local invite_id = "duel_" .. tostring(now_ms) .. "_" .. string.sub(context.user_id, 1, 8)
     local snap_json = tostring(req.challengerSnapshotJson or "")
-    if #snap_json > 4096 then snap_json = string.sub(snap_json, 1, 4096) end
+    if #snap_json > 4096 then
+        return nk.json_encode({ ok = false, error = "snapshot_too_large", message = "Dữ liệu chỉ số tỷ thí vượt giới hạn." })
+    end
 
     local rec = {
         inviteId = invite_id,
@@ -1864,8 +1976,21 @@ local function rpc_poll_duel_invites(context, payload)
         return nk.json_encode({ ok = false, error = "unauthorized" })
     end
     local now_ms = nk.time()
-    local incoming = read_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, SYSTEM_USER_ID)
-    local outgoing = read_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, SYSTEM_USER_ID)
+    local in_key = "duel_in_" .. context.user_id
+    local out_key = "duel_out_" .. context.user_id
+    local objs = nk.storage_read({
+        { collection = COLLECTION_SOCIAL, key = in_key, user_id = SYSTEM_USER_ID },
+        { collection = COLLECTION_SOCIAL, key = out_key, user_id = SYSTEM_USER_ID }
+    })
+    local incoming = nil
+    local outgoing = nil
+    if objs then
+        for _, o in ipairs(objs) do
+            if o.key == in_key then incoming = o.value
+            elseif o.key == out_key then outgoing = o.value
+            end
+        end
+    end
 
     local in_out = nil
     if incoming and type(incoming) == "table" and incoming.inviteId then
@@ -1884,10 +2009,14 @@ local function rpc_poll_duel_invites(context, payload)
             write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, outgoing, SYSTEM_USER_ID, 0)
             out_res = outgoing
         elseif outgoing.status == "pending" or outgoing.status == "accepted" or outgoing.status == "declined" then
-            out_res = outgoing
+            -- Shallow copy BEFORE mutating outgoing.status = "consumed" (fixes P0-3 Lua reference mutation bug!)
+            local reply_status = outgoing.status
+            out_res = {}
+            for k, v in pairs(outgoing) do out_res[k] = v end
+            out_res.status = reply_status
             out_res.remainingMs = math.max(0, exp - now_ms)
-            -- Once challenger consumes terminal status (accepted/declined/expired), mark delivered so it never fires twice
-            if outgoing.status ~= "pending" then
+            -- Once challenger consumes terminal status (accepted/declined), mark delivered so it never fires twice
+            if reply_status ~= "pending" then
                 outgoing.status = "consumed"
                 write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, outgoing, SYSTEM_USER_ID, 0)
             end
@@ -1921,49 +2050,68 @@ local function rpc_respond_duel_invite(context, payload)
             out_rec.status = "consumed"
             write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, out_rec, SYSTEM_USER_ID, 0)
             if out_rec.targetUserId then
-                local t_in = read_storage(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, SYSTEM_USER_ID)
-                if t_in and t_in.inviteId == invite_id and t_in.status == "pending" then
-                    t_in.status = "cancelled"
-                    write_storage(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, t_in, SYSTEM_USER_ID, 0)
-                end
+                update_storage_atomic(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, SYSTEM_USER_ID, 0, function(t_in)
+                    if t_in and t_in.inviteId == invite_id and t_in.status == "pending" then
+                        t_in.status = "cancelled"
+                        return t_in, true, nil
+                    end
+                    return t_in, false, nil
+                end)
             end
         end
         return nk.json_encode({ ok = true, status = "cancelled" })
     end
 
-    local rec = read_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, SYSTEM_USER_ID)
-    if not rec or rec.inviteId ~= invite_id then
-        return nk.json_encode({ ok = false, error = "invite_not_found", message = "Lời mời tỷ thí đã hết hạn hoặc bị hủy!" })
-    end
-    if rec.status ~= "pending" or (tonumber(rec.expiresAtMs) or 0) <= now_ms then
-        return nk.json_encode({ ok = false, error = "invite_expired", message = "Lời mời tỷ thí đã quá thời gian 20 giây!" })
-    end
-
-    if not accept then
-        rec.status = "declined"
-        write_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
-        if rec.challengerId then
-            write_storage(COLLECTION_SOCIAL, "duel_out_" .. rec.challengerId, rec, SYSTEM_USER_ID, 0)
-        end
-        return nk.json_encode({ ok = true, status = "declined" })
-    end
-
     local def_snap = tostring(req.defenderSnapshotJson or "")
-    if #def_snap > 4096 then def_snap = string.sub(def_snap, 1, 4096) end
-    local shared_seed = (now_ms % 2147483000) + math.random(1, 99999)
-    rec.status = "accepted"
-    rec.defenderSnapshotJson = def_snap
-    rec.sharedSeed = shared_seed
-    write_storage(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
-    if rec.challengerId then
-        write_storage(COLLECTION_SOCIAL, "duel_out_" .. rec.challengerId, rec, SYSTEM_USER_ID, 0)
+    if accept and #def_snap > 4096 then
+        return nk.json_encode({ ok = false, error = "snapshot_too_large", message = "Dữ liệu chỉ số tỷ thí vượt giới hạn." })
+    end
+    local shared_seed = accept and ((now_ms % 2000000000) + math.random(1, 99999)) or 0
+    local err_code = nil
+    local err_msg = nil
+    local committed_rec = nil
+
+    local write_ok = update_storage_atomic(COLLECTION_SOCIAL, "duel_in_" .. context.user_id, SYSTEM_USER_ID, 0, function(rec)
+        if not rec or rec.inviteId ~= invite_id then
+            err_code = "invite_not_found"
+            err_msg = "Lời mời tỷ thí đã hết hạn hoặc bị hủy!"
+            return rec, false, nil
+        end
+        if rec.status ~= "pending" or (tonumber(rec.expiresAtMs) or 0) <= now_ms then
+            err_code = "invite_expired"
+            err_msg = "Lời mời tỷ thí đã quá thời gian 20 giây!"
+            return rec, false, nil
+        end
+        if not accept then
+            rec.status = "declined"
+        else
+            rec.status = "accepted"
+            rec.defenderSnapshotJson = def_snap
+            rec.sharedSeed = shared_seed
+        end
+        committed_rec = rec
+        return rec, true, nil
+    end)
+
+    if err_code then
+        return nk.json_encode({ ok = false, error = err_code, message = err_msg })
+    end
+    if not write_ok or not committed_rec then
+        return nk.json_encode({ ok = false, error = "invite_conflict", message = "Lời mời tỷ thí vừa thay đổi trạng thái!" })
+    end
+
+    if committed_rec.challengerId then
+        write_storage(COLLECTION_SOCIAL, "duel_out_" .. committed_rec.challengerId, committed_rec, SYSTEM_USER_ID, 0)
+    end
+    if not accept then
+        return nk.json_encode({ ok = true, status = "declined" })
     end
     return nk.json_encode({
         ok = true,
         status = "accepted",
-        inviteId = rec.inviteId,
+        inviteId = committed_rec.inviteId,
         sharedSeed = shared_seed,
-        challengerSnapshotJson = rec.challengerSnapshotJson,
+        challengerSnapshotJson = committed_rec.challengerSnapshotJson,
         defenderSnapshotJson = def_snap
     })
 end

@@ -130,6 +130,7 @@ namespace KhiVanChiTu.Remake
 
             for (int iter = 0; iter < 3; iter++)
             {
+                bool adjusted = false;
                 for (int i = 0; i < SolidObstacles.Length; i++)
                 {
                     CircleObstacle ob = SolidObstacles[i];
@@ -150,11 +151,12 @@ namespace KhiVanChiTu.Remake
                         float push = minDist / d;
                         x = ob.x + dx * push;
                         z = ob.z + dz * push;
+                        adjusted = true;
                     }
                 }
 
-                if (z > maxZ) z = maxZ;
-                if (z < minZ) z = minZ;
+                if (z > maxZ) { z = maxZ; adjusted = true; }
+                if (z < minZ) { z = minZ; adjusted = true; }
                 float rSq = x * x + z * z;
                 if (rSq > maxRSq)
                 {
@@ -162,7 +164,9 @@ namespace KhiVanChiTu.Remake
                     float inv = maxR / r;
                     x *= inv;
                     z *= inv;
+                    adjusted = true;
                 }
+                if (!adjusted) break;
             }
 
             return new Vector3(x, pos.y, z);

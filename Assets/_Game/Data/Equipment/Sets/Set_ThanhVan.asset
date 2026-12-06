@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e38828728d6fcbc4cac52390fe1bf504, type: 3}
+  m_Name: Set_ThanhVan
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.EquipmentSetDefinitionSO
+  setId: 1
+  displayName: "B\u1ED9 Thanh V\xE2n (Ki\u1EBFm \xDD)"
+  codexIconKey: Equipment/set_thanh_van
+  summaryDesc: "2 m\xF3n: +15% ST Ki\u1EBFm \xB7 4 m\xF3n: +30% ST Ki\u1EBFm \xB7 6 m\xF3n: +60% ST Ki\u1EBFm"
+  swordDamagePct2: 0.15
+  damageReductionPct2: 0
+  maxHpPct2: 0
+  tuViPct2: 0
+  swordDamagePct4: 0.3
+  damageReductionPct4: 0
+  maxHpPct4: 0
+  tuViPct4: 0
+  alchemyQualityBonus4: 0
+  swordDamagePct6: 0.6
+  damageReductionPct6: 0
+  maxHpPct6: 0
+  tuViPct6: 0

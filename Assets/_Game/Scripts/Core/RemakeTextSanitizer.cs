@@ -43,7 +43,7 @@ namespace KhiVanChiTu.Remake
 
         private static readonly string[] MalePrefixes =
         {
-            "Thanh Vân", "Huyền Thiên", "Lăng Tiêu", "Thái Hư", "Kiếm Trần", "Vân Tiêu", " Mặc Vũ", "Thiên Hành", "Bạch Ngọc", "Cửu Tiêu"
+            "Thanh Vân", "Huyền Thiên", "Lăng Tiêu", "Thái Hư", "Kiếm Trần", "Vân Tiêu", "Mặc Vũ", "Thiên Hành", "Bạch Ngọc", "Cửu Tiêu"
         };
 
         private static readonly string[] MaleSuffixes =
@@ -307,18 +307,18 @@ namespace KhiVanChiTu.Remake
             {
                 char c = cleanName[i];
                 if (c == ' ') continue;
-                if (char.IsLetter(c))
+                if (IsAsciiOrVietnameseLetter(c))
                 {
                     letterCount++;
                     allDigits = false;
                 }
-                else if (char.IsDigit(c))
+                else if (c >= '0' && c <= '9')
                 {
                     // allowed in combination with letters
                 }
                 else
                 {
-                    error = "Đạo hiệu không được chứa ký tự đặc biệt hoặc biểu tượng lạ.";
+                    error = "Đạo hiệu chỉ hỗ trợ chữ Tiếng Việt, chữ cái không dấu và số.";
                     return false;
                 }
             }
@@ -356,14 +356,26 @@ namespace KhiVanChiTu.Remake
             return true;
         }
 
+        private static readonly HashSet<string> AccentedVnBadWordSet = new HashSet<string>(AccentedVnBadWords, StringComparer.Ordinal);
+
+        private static bool IsAsciiOrVietnameseLetter(char c)
+        {
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
+            if (!char.IsLetter(c)) return false;
+            string folded = FoldVietnameseToAsciiLower(c.ToString());
+            return folded.Length == 1 && folded[0] >= 'a' && folded[0] <= 'z';
+        }
+
         public static bool ContainsProfanity(string text)
         {
             string clean = StripInvisibleAndControls(text);
             if (string.IsNullOrWhiteSpace(clean)) return false;
             string lowerNorm = clean.Normalize(NormalizationForm.FormC).ToLowerInvariant();
-            for (int i = 0; i < AccentedVnBadWords.Length; i++)
+            // Match accented Vietnamese profanity on whole word tokens so normal words ("đụng", "đục", "đĩa", "lồng") are never blocked!
+            string[] vnTokens = Regex.Split(lowerNorm, @"[^\p{L}\p{Nd}]+");
+            for (int i = 0; i < vnTokens.Length; i++)
             {
-                if (lowerNorm.Contains(AccentedVnBadWords[i]))
+                if (vnTokens[i].Length > 0 && AccentedVnBadWordSet.Contains(vnTokens[i]))
                     return true;
             }
             string ascii = FoldVietnameseToAsciiLower(clean)

@@ -86,6 +86,9 @@ namespace KhiVanChiTu.Remake
         private Material _ambientPollenMat;
         private MaterialPropertyBlock _mpb;
         private int _lastAppliedStageNum = -1;
+        private GameplayEngine _subscribedEngine;
+        private float _lastPollenRate = -1f;
+        private bool _atmosphereDirty = true;
 
         private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
         private static readonly int EmissionColorPropId = Shader.PropertyToID("_EmissionColor");
@@ -124,18 +127,33 @@ namespace KhiVanChiTu.Remake
 
         private void OnEnable()
         {
-            if (GameplayEngine.Instance != null)
-                GameplayEngine.Instance.OnStageChanged += RefreshStageAtmosphereFromSave;
+            EnsureEngineSubscription();
         }
 
         private void OnDisable()
         {
-            if (GameplayEngine.Instance != null)
-                GameplayEngine.Instance.OnStageChanged -= RefreshStageAtmosphereFromSave;
+            SetCursorLookLocked(false);
+            if (_subscribedEngine != null)
+            {
+                _subscribedEngine.OnStageChanged -= RefreshStageAtmosphereFromSave;
+                _subscribedEngine = null;
+            }
+        }
+
+        private void EnsureEngineSubscription()
+        {
+            var eng = GameplayEngine.Instance;
+            if (eng == _subscribedEngine) return;
+            if (_subscribedEngine != null)
+                _subscribedEngine.OnStageChanged -= RefreshStageAtmosphereFromSave;
+            _subscribedEngine = eng;
+            if (_subscribedEngine != null)
+                _subscribedEngine.OnStageChanged += RefreshStageAtmosphereFromSave;
         }
 
         private void OnDestroy()
         {
+            SetCursorLookLocked(false);
             if (_ambientPollenMat != null) Destroy(_ambientPollenMat);
             if (Instance == this) Instance = null;
         }
@@ -232,13 +250,30 @@ namespace KhiVanChiTu.Remake
                 theme == WorldThemePreset.SecretHerbGarden ||
                 theme == WorldThemePreset.SecretOreCavern)
             {
-                label = theme == WorldThemePreset.SecretSwordTomb ? "Cổ Kiếm Mộ · Kiếm Khí Ngút Trời"
-                      : theme == WorldThemePreset.SecretHerbGarden ? "Linh Dược Viên · Thanh Phong Thảo Hương"
-                      : "Tinh Thiết Động · Địa Mạch Linh Quang";
-                sky = RenderSettings.ambientSkyColor;
-                eq = RenderSettings.ambientEquatorColor;
-                ground = RenderSettings.ambientGroundColor;
-                fog = RenderSettings.fogColor;
+                if (theme == WorldThemePreset.SecretSwordTomb)
+                {
+                    label = "Cổ Kiếm Mộ · Kiếm Khí Ngút Trời";
+                    sky = new Color(0.76f, 0.90f, 0.96f, 1f);
+                    eq = new Color(0.92f, 0.89f, 0.76f, 1f);
+                    ground = new Color(0.74f, 0.80f, 0.78f, 1f);
+                    fog = new Color(0.88f, 0.94f, 0.94f, 1f);
+                }
+                else if (theme == WorldThemePreset.SecretHerbGarden)
+                {
+                    label = "Linh Dược Viên · Thanh Phong Thảo Hương";
+                    sky = new Color(0.60f, 0.90f, 0.98f, 1f);
+                    eq = new Color(0.68f, 0.95f, 0.76f, 1f);
+                    ground = new Color(0.76f, 0.88f, 0.72f, 1f);
+                    fog = new Color(0.80f, 0.96f, 0.90f, 1f);
+                }
+                else
+                {
+                    label = "Tinh Thiết Động · Địa Mạch Linh Quang";
+                    sky = new Color(0.72f, 0.92f, 1.00f, 1f);
+                    eq = new Color(0.92f, 0.86f, 0.72f, 1f);
+                    ground = new Color(0.78f, 0.80f, 0.82f, 1f);
+                    fog = new Color(0.84f, 0.93f, 0.98f, 1f);
+                }
                 sunColor = new Color(1f, 0.96f, 0.88f, 1f);
                 sunIntensity = 1.25f;
                 lanternGlow = 0.95f;
@@ -326,6 +361,7 @@ namespace KhiVanChiTu.Remake
                 out _targetSunRot);
 
             ActiveAtmosphereLabel = lbl;
+            _atmosphereDirty = true;
             ApplyStagePropVariant(stageNum);
             ApplyLanternEmission(_targetLanternGlow);
         }
@@ -359,6 +395,7 @@ namespace KhiVanChiTu.Remake
         public void TriggerBossEntranceDim()
         {
             _bossEntranceDimTimer = 0.85f;
+            _atmosphereDirty = true;
         }
 
         private void ApplyArenaReadabilityTint()
@@ -441,17 +478,28 @@ namespace KhiVanChiTu.Remake
                                 (BootOverlayController.Instance != null && BootOverlayController.Instance.IsMiniModeActive);
             float baseRate = RemakeVisualTuningSO.Active != null ? RemakeVisualTuningSO.Active.ambientPollenRateFull : 4.5f;
             float scale = gfx != null ? gfx.VfxEmitScale : 1f;
+            float desiredRate = pauseAmbient ? 0f : baseRate * scale;
+            if (Mathf.Abs(desiredRate - _lastPollenRate) < 0.01f) return;
+            _lastPollenRate = desiredRate;
             var em = _ambientPollenPs.emission;
-            em.rateOverTime = pauseAmbient ? 0f : baseRate * scale;
+            em.rateOverTime = desiredRate;
+        }
+
+        private static bool ColorApproxEqual(Color a, Color b)
+        {
+            return Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.002f;
         }
 
         private void LateUpdate()
         {
+            EnsureEngineSubscription();
             if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
                 UpdateResponsiveCameraFov();
             float dt = Time.deltaTime;
             UpdateCameraPose(dt);
             SyncAmbientPollenEmission();
+
+            if (!_atmosphereDirty || dt <= 0f) return;
 
             // Smooth atmosphere transition across Stages X-1..X-10 + Tribulation Storm + Boss Entrance Dim
             float atmosLerp = 1f - Mathf.Exp(-2.2f * dt);
@@ -460,11 +508,15 @@ namespace KhiVanChiTu.Remake
             _baseGroundColor = Color.Lerp(_baseGroundColor, _targetGroundColor, atmosLerp);
             _baseFogColor = Color.Lerp(_baseFogColor, _targetFogColor, atmosLerp);
 
+            bool sunConverged = true;
             if (sunLight != null)
             {
                 sunLight.color = Color.Lerp(sunLight.color, _targetSunColor, atmosLerp);
                 sunLight.intensity = Mathf.Lerp(sunLight.intensity, _targetSunIntensity, atmosLerp);
                 sunLight.transform.rotation = Quaternion.Slerp(sunLight.transform.rotation, _targetSunRot, atmosLerp);
+                sunConverged = ColorApproxEqual(sunLight.color, _targetSunColor)
+                    && Mathf.Abs(sunLight.intensity - _targetSunIntensity) < 0.002f
+                    && Quaternion.Angle(sunLight.transform.rotation, _targetSunRot) < 0.05f;
             }
 
             float targetStorm = _stormActive ? 1f : 0f;
@@ -507,6 +559,19 @@ namespace KhiVanChiTu.Remake
             RenderSettings.ambientGroundColor = gnd;
             RenderSettings.fogColor = fog;
             if (arenaCamera != null) arenaCamera.backgroundColor = fog;
+
+            // Stop mutating directional light + 4 RenderSettings every frame once steady-state is reached!
+            if (sunConverged
+                && _skyFlashTimer <= 0f
+                && _bossEntranceDimTimer <= 0f
+                && Mathf.Abs(_stormBlend - targetStorm) < 0.001f
+                && ColorApproxEqual(_baseSkyColor, _targetSkyColor)
+                && ColorApproxEqual(_baseEqColor, _targetEqColor)
+                && ColorApproxEqual(_baseGroundColor, _targetGroundColor)
+                && ColorApproxEqual(_baseFogColor, _targetFogColor))
+            {
+                _atmosphereDirty = false;
+            }
         }
 
         public bool TryToggleCombatCamera()
@@ -557,7 +622,9 @@ namespace KhiVanChiTu.Remake
 
         private void PollGam202ThirdPersonInput()
         {
-            if (!IsRearCombatView)
+            if (!IsRearCombatView ||
+                BootOverlayController.IsTextInputFocused() ||
+                (SceneFlowController.Instance != null && (!SceneFlowController.Instance.IsInGame || SceneFlowController.Instance.IsTransitioning)))
             {
                 if (IsCursorLookLocked) SetCursorLookLocked(false);
                 return;
@@ -638,8 +705,9 @@ namespace KhiVanChiTu.Remake
 
             var arena = RemakeArenaController.Instance;
             Vector3 rawPlayerPos = arena != null ? arena.PlayerWorldPosition : Vector3.zero;
-            // SmoothDamp follow keeps overview camera ultra silky as player runs & dashes across 14m arena!
-            _smoothedFollowTarget = Vector3.SmoothDamp(_smoothedFollowTarget, rawPlayerPos, ref _followVel, 0.14f, 40f, Mathf.Max(0.0001f, dt));
+            // SmoothDamp follow keeps overview camera ultra silky (guarded against dt == 0 when paused!)
+            if (dt > 0.0001f)
+                _smoothedFollowTarget = Vector3.SmoothDamp(_smoothedFollowTarget, rawPlayerPos, ref _followVel, 0.14f, 40f, dt);
 
             // In Linear Multi-Stage maps (Z = 0..72+), track Z 1:1 so camera stays centered over every stage A -> B -> C -> Boss!
             float zTrack = RemakeArenaBounds.IsLinearMode ? 1.0f : 0.82f;
@@ -665,7 +733,7 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            if (_trauma > 0f)
+            if (_trauma > 0f && dt > 0f)
             {
                 _trauma = Mathf.Max(0f, _trauma - dt * 1.45f);
                 float shake = _trauma * _trauma;
@@ -688,7 +756,14 @@ namespace KhiVanChiTu.Remake
             _trauma = Mathf.Clamp01(_trauma + amount * scale);
         }
 
-        public void SetTribulationStormMode(bool active) => _stormActive = active;
+        public void SetTribulationStormMode(bool active)
+        {
+            if (_stormActive != active)
+            {
+                _stormActive = active;
+                _atmosphereDirty = true;
+            }
+        }
 
         public void TriggerTribulationSkyFlash(float intensity, Color flashTint)
         {
@@ -699,6 +774,7 @@ namespace KhiVanChiTu.Remake
             }
             _skyFlashTimer = Mathf.Lerp(0.14f, 0.24f, Mathf.Clamp01(intensity));
             _skyFlashTint = Color.Lerp(Color.white, flashTint, 0.45f);
+            _atmosphereDirty = true;
         }
 
         private void UpdateResponsiveCameraFov()
@@ -803,23 +879,30 @@ namespace KhiVanChiTu.Remake
                 _ => Resources.Load<Texture2D>("BakedMaps/tex_grass_meadow_seamless")
                     ?? CodexArtLoader.LoadCodexTexture("Map/tex_grass_meadow_albedo")
             };
+            var mpb = new MaterialPropertyBlock();
+            int propBaseMap = Shader.PropertyToID("_BaseMap");
+            int propMainTex = Shader.PropertyToID("_MainTex");
+
+            void ApplyTexMpb(Renderer rend, Texture2D tex)
+            {
+                if (rend == null || tex == null) return;
+                rend.GetPropertyBlock(mpb);
+                mpb.SetTexture(propBaseMap, tex);
+                mpb.SetTexture(propMainTex, tex);
+                rend.SetPropertyBlock(mpb);
+            }
+
             if (groundTex != null && grassChunkRenderers != null)
             {
                 for (int i = 0; i < grassChunkRenderers.Length; i++)
-                {
-                    if (grassChunkRenderers[i] != null && grassChunkRenderers[i].sharedMaterial != null)
-                        grassChunkRenderers[i].sharedMaterial.mainTexture = groundTex;
-                }
+                    ApplyTexMpb(grassChunkRenderers[i], groundTex);
             }
 
             Texture2D dirtTex = CodexArtLoader.LoadCodexTexture("Map/tex_dirt_patch_albedo");
             if (dirtTex != null && dirtPatchRenderers != null)
             {
                 for (int i = 0; i < dirtPatchRenderers.Length; i++)
-                {
-                    if (dirtPatchRenderers[i] != null && dirtPatchRenderers[i].sharedMaterial != null)
-                        dirtPatchRenderers[i].sharedMaterial.mainTexture = dirtTex;
-                }
+                    ApplyTexMpb(dirtPatchRenderers[i], dirtTex);
             }
 
             Texture2D skyTex = worldTheme switch
@@ -837,10 +920,7 @@ namespace KhiVanChiTu.Remake
             if (skyTex == null)
                 skyTex = Resources.Load<Texture2D>("BakedMaps/tex_sky_daylight_seamless")
                     ?? CodexArtLoader.LoadCodexTexture("Map/tex_sky_daylight_panorama");
-            if (skyTex != null && skyDomeRenderer != null && skyDomeRenderer.sharedMaterial != null)
-            {
-                skyDomeRenderer.sharedMaterial.mainTexture = skyTex;
-            }
+            ApplyTexMpb(skyDomeRenderer, skyTex);
 
             string propKey = worldTheme switch
             {
@@ -857,9 +937,9 @@ namespace KhiVanChiTu.Remake
                 {
                     for (int i = 0; i < codexPropRenderers.Length; i++)
                     {
-                        if (codexPropRenderers[i] != null && codexPropRenderers[i].sharedMaterial != null)
+                        if (codexPropRenderers[i] != null)
                         {
-                            codexPropRenderers[i].sharedMaterial.mainTexture = propTex;
+                            ApplyTexMpb(codexPropRenderers[i], propTex);
                             codexPropRenderers[i].gameObject.SetActive(true);
                         }
                     }

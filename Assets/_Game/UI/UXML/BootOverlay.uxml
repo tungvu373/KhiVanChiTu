@@ -3,8 +3,8 @@
 
     <!-- AFK Tinh Toa Dim Veil -->
     <ui:VisualElement name="afk-dim-veil" picking-mode="Ignore" class="full-screen" style="display: none; background-color: rgba(12, 8, 8, 0.45); align-items: center; justify-content: flex-end; padding-bottom: 92px;">
-        <ui:VisualElement picking-mode="Ignore" class="pill-light" style="padding: 8px 16px;">
-            <ui:Label picking-mode="Ignore" text="Chế Độ Tĩnh Tọa AFK (15 FPS) — Đang cày 24/7 tiết kiệm pin" class="text-section" />
+        <ui:VisualElement picking-mode="Ignore" class="pill-light" style="padding: 8px 16px; max-width: 90%;">
+            <ui:Label picking-mode="Ignore" text="Tĩnh Tọa · 15 FPS · Đang tự cày" class="text-section" style="white-space: normal; -unity-text-align: middle-center;" />
         </ui:VisualElement>
     </ui:VisualElement>
 
@@ -27,14 +27,14 @@
             <ui:VisualElement name="loading-spinner-ring" class="startup-spinner-ring" style="margin-top: 12px; margin-bottom: 6px; width: 38px; height: 38px; border-radius: 19px;" />
             <ui:Label name="loading-status-label" text="Đang tải cảnh giới..." class="text-muted" style="margin-top: 4px; font-size: 12.5px; white-space: normal; -unity-text-align: middle-center;" />
             <ui:VisualElement style="width: 100%; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 10px;">
-                <ui:Label text="Tiến độ chuyển cảnh" class="text-muted" style="font-size: 10.5px; margin: 0; padding: 0;" />
+                <ui:Label text="Tiến độ" class="text-muted" style="font-size: 10.5px; margin: 0; padding: 0;" />
                 <ui:Label name="loading-pct-label" text="0%" class="font-ui-semibold text-gold" style="font-size: 11.5px; margin: 0; padding: 0;" />
             </ui:VisualElement>
             <ui:VisualElement class="bar-track" style="width: 100%; height: 12px; margin-top: 4px;">
                 <ui:VisualElement name="loading-progress-fill" class="bar-fill-tuvi" style="width: 10%;" />
             </ui:VisualElement>
             <ui:VisualElement class="gpu-guide-step-card" style="width: 100%; margin-top: 14px; padding: 8px 12px;">
-                <ui:Label name="loading-tip-label" text="Mẹo Tu Tiên: Rèn Kiếm Lộ và kích hoạt Trận Pháp giúp tăng mạnh tốc độ vượt ải." class="text-muted" style="font-size: 11.5px; white-space: normal; -unity-text-align: middle-center;" />
+                <ui:Label name="loading-tip-label" text="Mẹo: Ghép Kiếm Lộ và kích Trận Pháp để vượt ải nhanh hơn." class="text-muted" style="font-size: 11.5px; white-space: normal; -unity-text-align: middle-center;" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>

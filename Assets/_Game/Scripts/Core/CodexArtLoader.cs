@@ -52,7 +52,9 @@ namespace KhiVanChiTu.Remake
             var toRemove = new List<string>();
             foreach (var kv in _texCache)
             {
-                if (kv.Key != null && kv.Key.StartsWith("Backgrounds/", System.StringComparison.OrdinalIgnoreCase))
+                if (kv.Key != null &&
+                    (kv.Key.StartsWith("Backgrounds/", System.StringComparison.OrdinalIgnoreCase) ||
+                     kv.Key.StartsWith("Map/", System.StringComparison.OrdinalIgnoreCase)))
                     toRemove.Add(kv.Key);
             }
             for (int i = 0; i < toRemove.Count; i++)
@@ -170,9 +172,9 @@ namespace KhiVanChiTu.Remake
         private static string NormalizeKey(string path)
         {
             string s = path.Replace("\\", "/");
-            if (s.EndsWith(".png")) s = s.Substring(0, s.Length - 4);
-            else if (s.EndsWith(".jpg")) s = s.Substring(0, s.Length - 4);
-            else if (s.EndsWith(".jpeg")) s = s.Substring(0, s.Length - 5);
+            if (s.EndsWith(".png", System.StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 4);
+            else if (s.EndsWith(".jpg", System.StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 4);
+            else if (s.EndsWith(".jpeg", System.StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 5);
             return s;
         }
     }

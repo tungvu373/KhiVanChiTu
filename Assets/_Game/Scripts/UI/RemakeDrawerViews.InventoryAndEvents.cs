@@ -67,8 +67,8 @@ namespace KhiVanChiTu.Remake
             var hero = new VisualElement();
             hero.AddToClassList("stage-hero-box");
             hero.style.alignItems = Align.Stretch;
-            hero.Add(HeadingLabel("Sự Kiện Truyền Thừa · Mùa 1: Cổ Kiếm Xuất Thế", 17.5f, new Color(0.62f, 0.36f, 0.04f)));
-            hero.Add(new Label("Săn Thủ Lĩnh X-10 (5%), Thủ Lĩnh Vạn Yêu Tháp (10%) & Yêu Thú Tinh Anh (0.5%) để thu thập cực hiếm Tàn Hồn Yêu Vương. Đổi lấy Thánh Vật tăng sức mạnh vĩnh viễn và Trứng Linh Thú Huyền Thoại!")
+            hero.Add(HeadingLabel("Truyền Thừa · Mùa 1: Cổ Kiếm Xuất Thế", 17.5f, new Color(0.62f, 0.36f, 0.04f)));
+            hero.Add(new Label("Săn Boss X-10 (5%), Boss Tháp (10%), Tinh Anh (0.5%) lấy Tàn Hồn → đổi Thánh Vật & Trứng Linh Thú.")
             { style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 3 } });
 
             int sw3Count = engine.CountSwordsAtOrAboveLevel(3);
@@ -190,13 +190,13 @@ namespace KhiVanChiTu.Remake
             hero.style.alignItems = Align.Stretch;
             hero.style.marginTop = 8;
             var hTop = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, flexWrap = Wrap.Wrap } };
-            hTop.Add(HeadingLabel($"Kho Đồ Trữ Vật · {usedSlots}/{unlockedSlots} Ô (Tối đa 10 Trang · 200 Ô)", 15f));
+            hTop.Add(HeadingLabel($"Kho Đồ · {usedSlots}/{unlockedSlots} Ô (Tối đa 200)", 15f));
             var guideBtn = new Button(() => onOpenLinhThachGuide?.Invoke()) { name = "btn-inv-linhthach-guide", text = "Linh Thạch ?" };
             guideBtn.AddToClassList("btn-compact");
             hTop.Add(guideBtn);
             hero.Add(hTop);
 
-            hero.Add(new Label($"Linh Thạch: {CultivationTable.FormatNumber(save.linhThach)} LT · Chạm bất kỳ vật phẩm nào để xem công dụng chi tiết, khóa bảo vệ hoặc phân rã thu Linh Thạch.")
+            hero.Add(new Label($"Linh Thạch: {CultivationTable.FormatNumber(save.linhThach)} LT · Chạm vật phẩm để xem, khóa hoặc phân rã.")
             { style = { fontSize = 11f, color = new Color(0.46f, 0.88f, 0.66f), marginTop = 3, whiteSpace = WhiteSpace.Normal } });
 
             // Toolbar: Arrow Pagination + Unlock Slots + Dismantle Sub-Panel + Filter Settings Sub-Panel
@@ -331,7 +331,7 @@ namespace KhiVanChiTu.Remake
 
                 if (overflowCount == 0)
                 {
-                    ovCard.Add(new Label("Kho Lưu Trữ hiện đang trống. Khi Kho Đồ chính đầy, mọi vật phẩm mới nhặt được sẽ tự động lưu an toàn tại đây và hiện biểu tượng vuông góc dưới trái màn hình.")
+                    ovCard.Add(new Label("Kho Lưu Trữ trống · Vật phẩm rơi khi kho chính đầy sẽ tự động lưu tại đây.")
                     { style = { fontSize = 11.5f, color = new Color(0.84f, 0.78f, 0.68f), whiteSpace = WhiteSpace.Normal } });
                 }
                 else
@@ -363,7 +363,7 @@ namespace KhiVanChiTu.Remake
                 backBtn.AddToClassList("btn-compact");
                 fpHead.Add(backBtn);
                 fp.Add(fpHead);
-                fp.Add(new Label("Vật phẩm đang mặc hoặc đã khóa sẽ tự động được bảo vệ, không bao giờ bị phân rã nhầm.")
+                fp.Add(new Label("Đồ đang mặc & đồ đã khóa luôn được bảo vệ.")
                 { style = { fontSize = 10.5f, color = new Color(0.46f, 0.88f, 0.66f), marginBottom = 8, whiteSpace = WhiteSpace.Normal } });
 
                 var r1 = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 5 } };
@@ -534,7 +534,7 @@ namespace KhiVanChiTu.Remake
                     SetBorderAndRadius(cell, isSel ? new Color(0.92f, 0.36f, 0.24f) : new Color(0.46f, 0.36f, 0.28f), isSel ? 2.2f : 1.2f, 8f);
                     if (isSel)
                     {
-                        cell.Add(new Label("PHÂN RÃ")
+                        var disTag = new Label("PHÂN RÃ")
                         {
                             pickingMode = PickingMode.Ignore,
                             style =
@@ -544,7 +544,9 @@ namespace KhiVanChiTu.Remake
                                 borderTopLeftRadius = 4, borderTopRightRadius = 4, borderBottomLeftRadius = 4, borderBottomRightRadius = 4,
                                 paddingLeft = 4, paddingRight = 4
                             }
-                        });
+                        };
+                        disTag.AddToClassList("solid-badge");
+                        cell.Add(disTag);
                     }
                     var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 30, height = 30, minWidth = 30, minHeight = 30 } };
                     CodexArtLoader.ApplyIconOrPlaceholder(ico, entry.codexIconKey, "", entry.reusedIconKey);
@@ -702,7 +704,6 @@ namespace KhiVanChiTu.Remake
                 bool hasItem = isUnlocked && slotIdx < entries.Count;
                 RemakeInventoryItemEntry entry = hasItem ? entries[slotIdx] : null;
                 bool isInspected = entry != null && entry.itemKey == _uiInventorySelectedKey;
-                bool isSelectedDis = entry != null && _uiInventoryDismantleMode && _uiInventoryDismantleSelected.Contains(entry.itemKey);
 
                 var cell = new Button(() =>
                 {
@@ -714,13 +715,6 @@ namespace KhiVanChiTu.Remake
                     }
                     if (entry == null) return;
                     _uiInventorySelectedKey = entry.itemKey;
-                    if (_uiInventoryDismantleMode && entry.canDismantle && !entry.isLocked)
-                    {
-                        if (_uiInventoryDismantleSelected.Contains(entry.itemKey))
-                            _uiInventoryDismantleSelected.Remove(entry.itemKey);
-                        else
-                            _uiInventoryDismantleSelected.Add(entry.itemKey);
-                    }
                     Refresh();
                 })
                 {
@@ -734,48 +728,62 @@ namespace KhiVanChiTu.Remake
                         alignItems = Align.Center,
                         justifyContent = Justify.Center,
                         backgroundColor = !isUnlocked ? new Color(0.07f, 0.05f, 0.05f, 0.72f)
-                            : isSelectedDis ? new Color(0.32f, 0.10f, 0.09f, 0.98f)
                             : isInspected ? new Color(0.24f, 0.14f, 0.10f, 0.98f)
                             : hasItem ? new Color(0.11f, 0.08f, 0.07f, 0.96f)
                             : new Color(0.09f, 0.07f, 0.06f, 0.88f)
                     }
                 };
-                Color borderC = isSelectedDis ? new Color(0.88f, 0.34f, 0.24f)
-                    : isInspected ? new Color(0.92f, 0.72f, 0.34f)
+                Color borderC = isInspected ? new Color(0.92f, 0.72f, 0.34f)
                     : hasItem ? new Color(0.56f, 0.44f, 0.28f)
                     : !isUnlocked ? new Color(0.29f, 0.23f, 0.19f)
                     : new Color(0.32f, 0.26f, 0.22f);
-                SetBorderAndRadius(cell, borderC, (isSelectedDis || isInspected) ? 2.2f : 1.3f, 9f);
+                SetBorderAndRadius(cell, borderC, isInspected ? 2.2f : 1.3f, 9f);
 
                 if (!isUnlocked)
                 {
-                    double lockCost = CultivationTable.GetNextInventoryRowUnlockCost(Mathf.Max(8, slotIdx - (slotIdx < 20 ? (slotIdx - 8) % 4 : slotIdx % 20)));
+                    bool isNextBatch = nextCost > 0 && slotIdx < unlockedSlots + Mathf.Max(1, slotsAdded);
                     var lockIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 24, height = 24, marginBottom = 2 } };
                     lockIco.AddToClassList("art-slot");
                     CodexArtLoader.ApplyIconOrPlaceholder(lockIco, "HUD/icon_lock_xianxia", "");
                     cell.Add(lockIco);
-                    cell.Add(new Label(lockCost > 0 ? $"{CultivationTable.FormatNumber(lockCost)} LT" : "Tối đa") { style = { fontSize = 9f, color = new Color(0.90f, 0.68f, 0.26f), marginTop = 1 } });
+                    cell.Add(new Label(isNextBatch ? $"{CultivationTable.FormatNumber(nextCost)} LT" : "Mở ô trước")
+                    {
+                        pickingMode = PickingMode.Ignore,
+                        style = { fontSize = 9f, color = isNextBatch ? new Color(0.90f, 0.68f, 0.26f) : new Color(0.62f, 0.56f, 0.48f), marginTop = 1 }
+                    });
                 }
                 else if (entry != null)
                 {
-                    // Apply animated Shimmer border on High/Mythic Gear, Swords (Lv.7-10), and Pills (Thuong/Cuc Pham) in unified Inventory!
-                    if (entry.title != null && (entry.title.Contains("Thiên") || entry.title.Contains("Cực Phẩm") || entry.title.Contains("Cấp 9") || entry.title.Contains("Cấp 10")))
+                    // Apply animated Shimmer border via structured category/tier properties (zero Vietnamese string-sniffing!)
+                    bool isMythicShimmer =
+                        (entry.categoryKey == "equip" && entry.tierOrRarity >= (int)RemakeRarity.Thien) ||
+                        (entry.categoryKey == "sword" && entry.tierOrRarity >= 9) ||
+                        (entry.categoryKey == "pill" && entry.tierOrRarity >= (int)RemakePillQuality.CucPham) ||
+                        ((entry.categoryKey == "event" || entry.categoryKey == "relic") && entry.tierOrRarity >= 4);
+                    bool isHighShimmer = !isMythicShimmer && (
+                        (entry.categoryKey == "equip" && entry.tierOrRarity >= (int)RemakeRarity.Dia) ||
+                        (entry.categoryKey == "sword" && entry.tierOrRarity >= 7) ||
+                        (entry.categoryKey == "pill" && entry.tierOrRarity >= (int)RemakePillQuality.ThuongPham));
+                    if (isMythicShimmer)
                         cell.Add(new ShimmerBorderOverlay(new Color(1f, 0.86f, 0.34f, 0.95f), new Color(1f, 0.48f, 0.24f, 0.90f), true));
-                    else if (entry.title != null && (entry.title.Contains("Địa") || entry.title.Contains("Thượng Phẩm") || entry.title.Contains("Cấp 7") || entry.title.Contains("Cấp 8")))
+                    else if (isHighShimmer)
                         cell.Add(new ShimmerBorderOverlay(new Color(0.86f, 0.62f, 1.00f, 0.92f), new Color(1f, 0.86f, 0.42f, 0.85f), false));
-                    if (isSelectedDis || entry.isLocked)
+                    if (entry.isLocked)
                     {
-                        cell.Add(new Label(entry.isLocked ? "KHÓA" : "CHỌN")
+                        var lockTag = new Label("KHÓA")
                         {
+                            pickingMode = PickingMode.Ignore,
                             style =
                             {
                                 fontSize = 8.5f, unityFontStyleAndWeight = FontStyle.Bold,
                                 color = Color.white,
-                                backgroundColor = entry.isLocked ? new Color(0.32f, 0.44f, 0.40f) : new Color(0.84f, 0.24f, 0.16f),
+                                backgroundColor = new Color(0.24f, 0.46f, 0.38f),
                                 borderTopLeftRadius = 4, borderTopRightRadius = 4, borderBottomLeftRadius = 4, borderBottomRightRadius = 4,
                                 paddingLeft = 4, paddingRight = 4
                             }
-                        });
+                        };
+                        lockTag.AddToClassList("solid-badge");
+                        cell.Add(lockTag);
                     }
                     var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 32, height = 32, minWidth = 32, minHeight = 32 } };
                     CodexArtLoader.ApplyIconOrPlaceholder(ico, entry.codexIconKey, "", entry.reusedIconKey);
@@ -809,7 +817,7 @@ namespace KhiVanChiTu.Remake
             overflowFooter.style.flexWrap = Wrap.Wrap;
             var ovInfo = new VisualElement { style = { flexGrow = 1, flexShrink = 1, marginRight = 8 } };
             ovInfo.Add(HeadingLabel($"Kho Lưu Trữ Tạm ({overflowCount} vật phẩm)", 14f, overflowCount > 0 ? new Color(0.96f, 0.80f, 0.42f) : new Color(0.84f, 0.78f, 0.68f)));
-            ovInfo.Add(new Label("Đồ nhặt được khi Kho Đồ chính đầy sẽ tự động lưu tại đây để bạn nhận lại sau.")
+            ovInfo.Add(new Label("Lưu tự động khi kho chính đầy.")
             { style = { fontSize = 11f, color = new Color(0.76f, 0.70f, 0.60f), whiteSpace = WhiteSpace.Normal, marginTop = 1 } });
             overflowFooter.Add(ovInfo);
 
@@ -851,8 +859,8 @@ namespace KhiVanChiTu.Remake
                 var lockCard = new VisualElement();
                 lockCard.AddToClassList("stage-hero-box");
                 lockCard.style.alignItems = Align.Stretch;
-                lockCard.Add(HeadingLabel("Ngự Kiếm Thuật · Chưa Khai Mở", 17.5f, new Color(0.95f, 0.78f, 0.40f)));
-                lockCard.Add(new Label("Đạt Cảnh Giới Trúc Cơ Sơ Kỳ (Tầng 1) để lĩnh ngộ Ngự Kiếm Thuật — cưỡi Cự Kiếm 3D, tăng mạnh Tốc Bay, Xuyên Giáp & mở 5 Bậc nội tại kiếm đạo!")
+                lockCard.Add(HeadingLabel("Ngự Kiếm · Chưa Khai Mở", 17.5f, new Color(0.95f, 0.78f, 0.40f)));
+                lockCard.Add(new Label("Mở khóa tại Trúc Cơ Sơ Kỳ (Tầng 1) · Tăng Tốc Bay, Công Kiếm, Xuyên Giáp & Né Tránh.")
                 { style = { fontSize = 12f, whiteSpace = WhiteSpace.Normal, marginTop = 5 } });
                 body.Add(lockCard);
                 ApplyDarkThemeContrastPass(body);
@@ -866,7 +874,7 @@ namespace KhiVanChiTu.Remake
                 unlockCard.AddToClassList("stage-hero-box");
                 unlockCard.style.alignItems = Align.Stretch;
                 unlockCard.Add(HeadingLabel("Ngưng Kiếm Ấn · Khai Mở Ngự Kiếm Thuật", 17.5f, new Color(0.95f, 0.80f, 0.44f)));
-                unlockCard.Add(new Label($"Chi phí: {CultivationTable.FormatNumber(ltCost)} LT · {oreCost} Khoáng · {swCount} Phôi Kiếm Lv.{swLv}+")
+                unlockCard.Add(new Label($"Cần: {CultivationTable.FormatNumber(ltCost)} LT · {oreCost} Quặng · {swCount} Phôi Lv.{swLv}+")
                 { style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.78f, 0.38f), marginTop = 6, whiteSpace = WhiteSpace.Normal } });
                 bool canUnlock = save.linhThach >= ltCost && save.ore >= oreCost && engine.CountSwordsAtOrAboveLevel(swLv) >= swCount;
                 var btnUnlock = new Button(() => { engine.TryUnlockSwordRiding(); Refresh(); }) { name = "btn-swordriding-unlock", text = "Ngưng Kiếm Ấn · Khai Mở Ngay!" };
@@ -963,7 +971,7 @@ namespace KhiVanChiTu.Remake
                 int nextLv = lv + 1;
                 CultivationTable.GetSwordRidingUpgradeCost(nextLv, out double ltCost, out int oreCost, out int swLv, out int swCount);
                 string swReq = swCount > 0 ? $" · {swCount} Phôi Lv.{swLv}+" : "";
-                stage.Add(new Label($"Lên Lv.{nextLv}: {CultivationTable.FormatNumber(ltCost)} LT · {oreCost} Khoáng{swReq}")
+                stage.Add(new Label($"Lên Lv.{nextLv}: {CultivationTable.FormatNumber(ltCost)} LT · {oreCost} Quặng{swReq}")
                 { style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.95f, 0.78f, 0.38f), marginBottom = 6, whiteSpace = WhiteSpace.Normal } });
                 bool missingOre = save.ore < oreCost;
                 bool missingSw = swCount > 0 && engine.CountSwordsAtOrAboveLevel(swLv) < swCount;
@@ -971,8 +979,8 @@ namespace KhiVanChiTu.Remake
                 if (missingOre || missingSw || missingLt)
                 {
                     var missRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginBottom = 6 } };
-                    if (missingOre) missRow.Add(MakeMissingResourceLinkButton("Thiếu Khoáng · Mua ở Cửa Hàng →", RemakeResourceLinkKind.Ore, "btn-riding-goto-ore"));
-                    if (missingSw) missRow.Add(MakeMissingResourceLinkButton("Thiếu Phôi Kiếm · Mua ở Cửa Hàng →", RemakeResourceLinkKind.SwordEmbryo, "btn-riding-goto-sword"));
+                    if (missingOre) missRow.Add(MakeMissingResourceLinkButton("Thiếu Quặng · Tàng Bảo Các →", RemakeResourceLinkKind.Ore, "btn-riding-goto-ore"));
+                    if (missingSw) missRow.Add(MakeMissingResourceLinkButton("Thiếu Phôi · Tàng Bảo Các →", RemakeResourceLinkKind.SwordEmbryo, "btn-riding-goto-sword"));
                     if (missingLt) missRow.Add(MakeMissingResourceLinkButton("Thiếu Linh Thạch →", RemakeResourceLinkKind.LinhThach, "btn-riding-goto-lt"));
                     stage.Add(missRow);
                 }
@@ -1139,18 +1147,20 @@ namespace KhiVanChiTu.Remake
                 showRow.Add(infoCol);
                 stage.Add(showRow);
 
-                // QUANTITY SELECTOR (x1 / x3 / x5 / Tối Đa)
+                // QUANTITY SELECTOR (distinct presets up to maxPick — zero multi-highlight!)
                 var qtyRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexWrap = Wrap.Wrap, marginBottom = 10 } };
                 qtyRow.Add(new Label("Số lượng:") { style = { fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, marginRight = 8 } });
-                int[] presets = { 1, 3, 5, maxPick };
-                string[] labels = { "×1", "×3", "×5", "Tối Đa" };
-                for (int q = 0; q < presets.Length; q++)
+                var presetList = new List<(int qty, string label)> { (1, "×1") };
+                if (maxPick > 3) presetList.Add((3, "×3"));
+                if (maxPick > 5) presetList.Add((5, "×5"));
+                if (maxPick > 1) presetList.Add((maxPick, $"Tối Đa (×{maxPick})"));
+                for (int q = 0; q < presetList.Count; q++)
                 {
-                    int targetQ = Mathf.Clamp(presets[q], 1, maxPick);
-                    string lbl = labels[q];
+                    int targetQ = presetList[q].qty;
+                    string lbl = presetList[q].label;
                     var qb = new Button(() => { _uiShopQuantity = targetQ; Refresh(); }) { text = lbl };
                     qb.AddToClassList("btn-compact");
-                    qb.EnableInClassList("selected", _uiShopQuantity == targetQ && (q < 3 || targetQ != 1 && targetQ != 3 && targetQ != 5));
+                    qb.EnableInClassList("selected", _uiShopQuantity == targetQ);
                     qb.style.marginRight = 5; qb.style.marginBottom = 3;
                     qtyRow.Add(qb);
                 }
@@ -1196,31 +1206,28 @@ namespace KhiVanChiTu.Remake
             var hero = new VisualElement();
             hero.AddToClassList("stage-hero-box");
             hero.style.alignItems = Align.Stretch;
-            hero.Add(HeadingLabel("Cẩm Nang Linh Thạch · Tiền Tệ Cốt Lõi Tu Tiên", 17.5f, new Color(0.11f, 0.46f, 0.36f)));
-            hero.Add(new Label($"Hiện sở hữu: {CultivationTable.FormatNumber(save.linhThach)} Linh Thạch  |  Ước tính thu nhập hiện tại: ~{CultivationTable.FormatNumber(engine.GetEstimatedLinhThachPerHour())} LT / giờ")
+            hero.Add(HeadingLabel("Nguồn & Cách Dùng Linh Thạch", 17.5f, new Color(0.11f, 0.46f, 0.36f)));
+            hero.Add(new Label($"Đang có: {CultivationTable.FormatNumber(save.linhThach)} LT  ·  Thu nhập: ~{CultivationTable.FormatNumber(engine.GetEstimatedLinhThachPerHour())} LT/giờ")
             { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.76f, 0.44f, 0.04f), marginTop = 4, whiteSpace = WhiteSpace.Normal } });
             body.Add(hero);
 
             var srcCard = new VisualElement();
             srcCard.AddToClassList("card-light");
             srcCard.style.marginBottom = 8;
-            srcCard.Add(HeadingLabel("1. Nguồn Kiếm Linh Thạch", 15.5f, new Color(0.11f, 0.52f, 0.38f)));
-            srcCard.Add(new Label("• Trảm Đàn Yêu Thú (50–100 con/tầng): Nguồn thu ổn định 24/7 khi treo máy.") { style = { fontSize = 12f, marginTop = 3, whiteSpace = WhiteSpace.Normal } });
-            srcCard.Add(new Label("• Diệt Thủ Lĩnh X-10 & Vạn Yêu Tháp: Rơi gấp 20× Linh Thạch + Bổng Lộc Tháp mỗi ngày.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            srcCard.Add(new Label("• Bế Quan (AFK Offline): Tự động tích lũy Linh Thạch tối đa 12 giờ khi tắt game.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            srcCard.Add(new Label("• Bát Quái Tụ Linh Trận (+25% LT) & Nhánh Đạo Vận Tài Lộc (+15%/cấp): Khuếch đại thu nhập mạnh nhất.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            srcCard.Add(new Label("• Phân rã Trang Bị dư & Luyện hóa Phế Đan: Chuyển nguyên liệu thừa thành Linh Thạch.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            srcCard.Add(HeadingLabel("Cách Kiếm Nhanh", 15.5f, new Color(0.11f, 0.52f, 0.38f)));
+            srcCard.Add(new Label("• Treo máy diệt quái 24/7 & Bế Quan offline (tối đa 12 giờ).") { style = { fontSize = 12f, marginTop = 3, whiteSpace = WhiteSpace.Normal } });
+            srcCard.Add(new Label("• Diệt Boss X-10 (×20 LT) & nhận Bổng Lộc Vạn Yêu Tháp mỗi ngày.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            srcCard.Add(new Label("• Kích Bát Quái Trận (+25% LT) & nâng Đạo Vận Tài Lộc (+15%/cấp).") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            srcCard.Add(new Label("• Phân rã đồ dư / Phế Đan trong Kho Đồ.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
             body.Add(srcCard);
 
             var sinkCard = new VisualElement();
             sinkCard.AddToClassList("card-light");
-            sinkCard.Add(HeadingLabel("2. Nơi Tiêu Linh Thạch (Cân Bằng & Chống Lạm Phát)", 15.5f, new Color(0.76f, 0.38f, 0.06f)));
-            sinkCard.Add(new Label("• Mở Rộng Kho Đồ 2 Trang (40 Ô): 5K → 25K → 120K → 2M (Trang 2) → 10M → 45M → 200M → 1B LT.") { style = { fontSize = 12f, marginTop = 3, whiteSpace = WhiteSpace.Normal } });
-            sinkCard.Add(new Label("• Rèn Hợp Nhất Phi Kiếm (Kiếm Lộ): Tiêu Linh Thạch tăng theo cấp kiếm (40 → 95K LT/lượt).") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            sinkCard.Add(new Label("• Nâng Cây Kỹ Năng Đạo Vận & 4 Kỹ Năng Chiến Đấu: Tăng vĩnh viễn Công, Máu, Bạo Kích, Tu Vi.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            sinkCard.Add(new Label("• Cường Hóa 6 Ô Trang Bị & Luyện Đan Bậc Cao: Kết hợp Quặng/Linh Thảo Thủ Lĩnh.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            sinkCard.Add(new Label("• Sự Kiện Truyền Thừa (Mùa 1): Đổi Cổ Kiếm Truyền Thừa, Trứng Linh Thú Huyền Thoại & Bùa Hộ Kiếm.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
-            sinkCard.Add(new Label("• Tàng Bảo Các & Tẩy Luyện (Bột Tiên): Mua Thảo Dược, Quặng, Bột Tiên, Rương Phôi & Tàn Quyển Kỹ Năng mỗi ngày.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            sinkCard.Add(HeadingLabel("Nên Ưu Tiên Dùng Cho", 15.5f, new Color(0.76f, 0.38f, 0.06f)));
+            sinkCard.Add(new Label("• Kiếm Lộ (rèn kiếm), Đạo Vận & Cường Hóa 6 ô Trang Bị.") { style = { fontSize = 12f, marginTop = 3, whiteSpace = WhiteSpace.Normal } });
+            sinkCard.Add(new Label("• Luyện Đan Đột Phá & nâng Ngự Kiếm Phi Hành.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            sinkCard.Add(new Label("• Mở rộng Kho Đồ (10 Trang · 200 Ô) & mua nguyên liệu tại Tàng Bảo Các.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
+            sinkCard.Add(new Label("• Đổi Thánh Vật & Trứng Linh Thú tại Truyền Thừa Mùa 1.") { style = { fontSize = 12f, marginTop = 2, whiteSpace = WhiteSpace.Normal } });
             body.Add(sinkCard);
             ApplyDarkThemeContrastPass(body);
         }

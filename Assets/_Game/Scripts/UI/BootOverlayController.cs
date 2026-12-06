@@ -56,6 +56,28 @@ namespace KhiVanChiTu.Remake
             public string baseMessage;
             public int coalesceCount;
             public float lastTouchTime;
+            public float lastScale = -1f;
+            public float lastAlpha = -1f;
+        }
+
+        private static readonly List<UIDocument> RegisteredUiDocuments = new List<UIDocument>(6);
+
+        public static void RegisterUiDocument(UIDocument doc)
+        {
+            if (doc == null) return;
+            for (int i = 0; i < RegisteredUiDocuments.Count; i++)
+                if (ReferenceEquals(RegisteredUiDocuments[i], doc)) return;
+            RegisteredUiDocuments.Add(doc);
+        }
+
+        public static void UnregisterUiDocument(UIDocument doc)
+        {
+            if (doc == null) return;
+            for (int i = RegisteredUiDocuments.Count - 1; i >= 0; i--)
+            {
+                if (RegisteredUiDocuments[i] == null || ReferenceEquals(RegisteredUiDocuments[i], doc))
+                    RegisteredUiDocuments.RemoveAt(i);
+            }
         }
 
         private VisualElement _loadingOverlay;
@@ -86,18 +108,19 @@ namespace KhiVanChiTu.Remake
 
         private static readonly string[] XianxiaLoadingTips =
         {
-            "Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có hệ thống Bảo Hiểm (Pity) — càng rèn càng dễ lên Thần Kiếm.",
-            "Mẹo Tu Tiên: Luyện Đan Đột Phá trước khi trùng kích đại cảnh giới để tăng mạnh tỉ lệ thành công.",
-            "Mẹo Tu Tiên: Khi bật Chế Độ Tĩnh Tọa AFK, game giảm xuống 15 FPS tiết kiệm pin mà vẫn cày Tu Vi 24/7.",
-            "Mẹo Tu Tiên: Phím Space để lướt Khinh Công né chiêu đỏ của Thủ Lĩnh ải X-10.",
-            "Mẹo Tu Tiên: Mở Cài Đặt để đổi Giao Diện Tối / Sáng ngay lập tức mà không cần tải lại.",
-            "Mẹo Tu Tiên: 6 Đại Trận Pháp cộng dồn chỉ số cực mạnh cho cả tấn công lẫn sinh tồn.",
-            "Mẹo Tu Tiên: Tiến trình 3 ô nhân vật được lưu 5 lớp (Cloud + Dự phòng cục bộ), đăng nhập máy khác vẫn chơi tiếp.",
-            "Mẹo Tu Tiên: Nếu chơi trên laptop bị 15–30 FPS, hãy bật Tăng tốc đồ họa (GPU) trong cài đặt trình duyệt."
+            "Mẹo: Thêm kiếm phụ hoặc Bùa Hộ Kiếm khi ghép Kiếm Lộ để tăng tỉ lệ thành công.",
+            "Mẹo: Dùng Đan Đột Phá trước khi lên cảnh giới mới để tăng xác suất thành công.",
+            "Mẹo: Bật Tĩnh Tọa (15 FPS) để tiết kiệm pin mà vẫn tự động cày Tu Vi.",
+            "Mẹo: Bấm Space (Khinh Công) né vùng đỏ của Thủ Lĩnh ải X-10.",
+            "Mẹo: Đổi Giao Diện Tối / Sáng ngay trong Cài Đặt.",
+            "Mẹo: Mở khóa và nâng 6 Trận Pháp để tăng mạnh Công, Thủ và Tu Vi.",
+            "Mẹo: Đăng nhập Tài Khoản để đồng bộ 3 nhân vật trên mọi thiết bị.",
+            "Mẹo: Nếu web chạy dưới 30 FPS, bật Tăng tốc GPU trong cài đặt trình duyệt."
         };
 
         public bool IsGpuGuideOpen => _gpuGuideModal != null && _gpuGuideModal.style.display == DisplayStyle.Flex;
 
+        private bool _isBound;
         private bool _suppressAmbientToasts;
         private bool _isMiniModeActive;
         private GameplayEngine _subscribedEngine;
@@ -136,6 +159,7 @@ namespace KhiVanChiTu.Remake
         private static void ResetStaticState()
         {
             Instance = null;
+            RegisteredUiDocuments.Clear();
         }
 
         private void Awake()
@@ -150,12 +174,15 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            UnregisterUiDocument(uiDocument);
+            OnDrawerInlineRequested = null;
             if (Instance == this) Instance = null;
         }
 
         private void OnEnable()
         {
             BindVisuals();
+            RegisterUiDocument(uiDocument);
             EnsureServiceSubscriptions();
             RefreshAfkVeil();
             SyncTickerVisibility();
@@ -170,6 +197,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDisable()
         {
+            UnregisterUiDocument(uiDocument);
             UnsubscribeServices();
         }
 
@@ -291,14 +319,24 @@ namespace KhiVanChiTu.Remake
                     slot.remaining = 0f;
                     slot.coalesceCount = 0;
                     slot.baseMessage = null;
+                    slot.lastScale = -1f;
+                    slot.lastAlpha = -1f;
                     slot.root.style.display = DisplayStyle.None;
                     continue;
                 }
                 float elapsed = slot.duration - slot.remaining;
                 float scaleVal = elapsed < 0.14f ? Mathf.Lerp(entryScale, 1.0f, elapsed / 0.14f) : 1.0f;
                 float alphaVal = slot.remaining < 0.40f ? Mathf.Clamp01(slot.remaining / 0.40f) : 1.0f;
-                slot.root.style.scale = new Scale(new Vector3(scaleVal, scaleVal, 1f));
-                slot.root.style.opacity = alphaVal;
+                if (Mathf.Abs(scaleVal - slot.lastScale) > 0.001f)
+                {
+                    slot.lastScale = scaleVal;
+                    slot.root.style.scale = new Scale(new Vector3(scaleVal, scaleVal, 1f));
+                }
+                if (Mathf.Abs(alphaVal - slot.lastAlpha) > 0.001f)
+                {
+                    slot.lastAlpha = alphaVal;
+                    slot.root.style.opacity = alphaVal;
+                }
             }
         }
 
@@ -306,10 +344,8 @@ namespace KhiVanChiTu.Remake
         {
             if (_toastStack != null)
             {
-                // Keep GrandTop notifications visible ABOVE open modals, anchored high (6px) when drawer/mini-mode is active so modal headers & close button are never blocked!
                 _toastStack.style.display = DisplayStyle.Flex;
-                if (_toastStack.parent != null)
-                    _toastStack.parent.style.paddingTop = (_suppressAmbientToasts || _isMiniModeActive) ? 6f : 56f;
+                UpdateOverlayBreakpoint();
             }
             if (_combatTickerStack == null) return;
             bool hide = _suppressAmbientToasts || _isMiniModeActive;
@@ -819,8 +855,9 @@ namespace KhiVanChiTu.Remake
                     Instance.PromptTextInput(promptTitle, field.value ?? "", maxLength, val =>
                     {
                         opening = false;
-                        field.SetValueWithoutNotify(val ?? "");
-                        field.value = val ?? "";
+                        string nextVal = val ?? "";
+                        field.SetValueWithoutNotify(nextVal.Length > 0 ? "" : " ");
+                        field.value = nextVal;
                     }, inputKind);
                 }
                 else
@@ -832,12 +869,14 @@ namespace KhiVanChiTu.Remake
 
         private void BindVisuals()
         {
+            if (_isBound) return;
             if (uiDocument == null) uiDocument = GetComponent<UIDocument>();
             if (uiDocument != null && uiDocument.panelSettings == null)
                 uiDocument.panelSettings = Resources.Load<PanelSettings>("RemakePanelSettings");
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             if (uiDocument.rootVisualElement.childCount == 0 && uiDocument.visualTreeAsset != null)
                 uiDocument.visualTreeAsset.CloneTree(uiDocument.rootVisualElement);
+            _isBound = true;
             var root = uiDocument.rootVisualElement;
 
             _loadingOverlay = root.Q("loading-overlay");
@@ -876,18 +915,37 @@ namespace KhiVanChiTu.Remake
             _desktopInputModal = root.Q("desktop-input-modal");
             _desktopInputTitle = root.Q<Label>("desktop-input-title");
             _desktopInputField = root.Q<TextField>("desktop-input-field");
-            root.Q<Button>("btn-desktop-input-cancel")?.RegisterCallback<ClickEvent>(_ =>
+            void CancelDesktopInput()
             {
-                _desktopInputModal.style.display = DisplayStyle.None;
+                if (_desktopInputModal != null) _desktopInputModal.style.display = DisplayStyle.None;
                 _desktopInputCallback = null;
-            });
-            root.Q<Button>("btn-desktop-input-ok")?.RegisterCallback<ClickEvent>(_ =>
+            }
+            void ConfirmDesktopInput()
             {
-                _desktopInputModal.style.display = DisplayStyle.None;
+                if (_desktopInputModal != null) _desktopInputModal.style.display = DisplayStyle.None;
                 var cb = _desktopInputCallback;
                 _desktopInputCallback = null;
                 cb?.Invoke(_desktopInputField != null ? _desktopInputField.value : "");
+            }
+            _desktopInputModal?.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == _desktopInputModal) CancelDesktopInput();
             });
+            _desktopInputField?.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    evt.StopPropagation();
+                    ConfirmDesktopInput();
+                }
+                else if (evt.keyCode == KeyCode.Escape)
+                {
+                    evt.StopPropagation();
+                    CancelDesktopInput();
+                }
+            });
+            root.Q<Button>("btn-desktop-input-cancel")?.RegisterCallback<ClickEvent>(_ => CancelDesktopInput());
+            root.Q<Button>("btn-desktop-input-ok")?.RegisterCallback<ClickEvent>(_ => ConfirmDesktopInput());
         }
 
         private static BannerSlot CreateSlotElement(VisualElement host, string rootClass)
@@ -916,19 +974,47 @@ namespace KhiVanChiTu.Remake
             return new BannerSlot { root = bRoot, icon = icon, tag = tag, msg = msg };
         }
 
+        private static bool IsFocusableTextInput(Focusable focused)
+        {
+            if (focused == null) return false;
+            if (focused is TextField || focused is TextInputBaseField<string>) return true;
+            if (focused is VisualElement ve)
+            {
+                var parent = ve.parent;
+                if (parent is TextField || parent is TextInputBaseField<string>) return true;
+            }
+            return false;
+        }
+
         public static bool IsTextInputFocused()
         {
             if (PlatformWebBridge.Instance != null && PlatformWebBridge.Instance.IsInlineWebInputOpen)
                 return true;
             if (Instance != null && Instance._desktopInputModal != null && Instance._desktopInputModal.style.display == DisplayStyle.Flex)
                 return true;
+            if (RegisteredUiDocuments.Count > 0)
+            {
+                for (int i = RegisteredUiDocuments.Count - 1; i >= 0; i--)
+                {
+                    var doc = RegisteredUiDocuments[i];
+                    if (doc == null)
+                    {
+                        RegisteredUiDocuments.RemoveAt(i);
+                        continue;
+                    }
+                    if (!doc.isActiveAndEnabled || doc.rootVisualElement == null) continue;
+                    var focused = doc.rootVisualElement.focusController?.focusedElement;
+                    if (IsFocusableTextInput(focused))
+                        return true;
+                }
+                return false;
+            }
             var docs = UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsInactive.Exclude);
             for (int i = 0; i < docs.Length; i++)
             {
                 var doc = docs[i];
                 var focused = doc != null && doc.rootVisualElement != null ? doc.rootVisualElement.focusController?.focusedElement : null;
-                if (focused == null) continue;
-                if (focused is TextField || focused.GetType().Name.IndexOf("TextInput", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (IsFocusableTextInput(focused))
                     return true;
             }
             return false;
@@ -950,12 +1036,16 @@ namespace KhiVanChiTu.Remake
             float botPad = Mathf.Max(0f, safe.yMin * scale);
             if (_toastStack != null)
             {
-                float baseTop = (SuppressAmbientToasts || IsMiniModeActive) ? 6f : 12f;
-                _toastStack.style.paddingTop = baseTop + topPad;
+                float baseTop = (_suppressAmbientToasts || _isMiniModeActive)
+                    ? 8f
+                    : (isDesktop ? 84f : 148f);
+                if (_toastStack.parent != null)
+                    _toastStack.parent.style.paddingTop = baseTop + topPad;
+                _toastStack.style.paddingTop = 0f;
             }
             if (_combatTickerStack != null)
             {
-                _combatTickerStack.style.bottom = (isDesktop ? 22f : 214f) + botPad;
+                _combatTickerStack.style.bottom = (isDesktop ? 112f : 218f) + botPad;
             }
         }
 
@@ -1042,11 +1132,11 @@ namespace KhiVanChiTu.Remake
             // Header row
             var header = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 8 } };
             var titleCol = new VisualElement { style = { flexShrink = 1, flexGrow = 1, marginRight = 8 } };
-            var titleLbl = new Label("Tăng Tốc Đồ Họa Trình Duyệt (60 FPS)");
+            var titleLbl = new Label("Bật Tăng Tốc GPU (60 FPS)");
             titleLbl.AddToClassList("text-section");
             titleLbl.style.fontSize = 18f;
             titleLbl.style.whiteSpace = WhiteSpace.Normal;
-            var subLbl = new Label("Hướng dẫn bật Hardware Acceleration để hết giật 15–30 FPS trên Laptop");
+            var subLbl = new Label("3 bước bật card đồ họa trình duyệt trong 15 giây");
             subLbl.AddToClassList("text-muted");
             subLbl.style.fontSize = 11.5f;
             subLbl.style.whiteSpace = WhiteSpace.Normal;
@@ -1085,37 +1175,14 @@ namespace KhiVanChiTu.Remake
             scroll.style.flexShrink = 1;
             scroll.style.flexGrow = 1;
 
-            // Why it lags explanation
-            var explainCard = new VisualElement();
-            explainCard.AddToClassList("gpu-guide-step-card");
-            var expTitle = new Label("Vì sao bị tụt còn 15–30 FPS khi tắt GPU trình duyệt?");
-            expTitle.AddToClassList("text-gold");
-            expTitle.style.fontSize = 12.5f;
-            expTitle.style.unityFontStyleAndWeight = FontStyle.Bold;
-            expTitle.style.whiteSpace = WhiteSpace.Normal;
-            var expBody = new Label("Khi tắt Tăng tốc đồ họa (Hardware Acceleration), trình duyệt buộc CPU phải vẽ toàn bộ cảnh 3D bằng phần mềm (SwiftShader) thay vì card màn hình.\nGame đã tự kích hoạt Chế Độ Siêu Nhẹ (hạ độ phân giải 60%, tắt bóng, giới hạn 26 quái vẽ cùng lúc nhưng vẫn giữ nguyên tốc độ cày). Chỉ cần 15 giây bật lại GPU theo 3 bước sau để đạt 60 FPS mượt & sắc nét!");
-            expBody.AddToClassList("text-muted");
-            expBody.style.fontSize = 11.5f;
-            expBody.style.whiteSpace = WhiteSpace.Normal;
-            expBody.style.marginTop = 4;
-            explainCard.Add(expTitle);
-            explainCard.Add(expBody);
-            scroll.Add(explainCard);
-
-            // Step 1 with 1-click Copy buttons
+            // Concise 3-step action guide
             var step1 = new VisualElement();
             step1.AddToClassList("gpu-guide-step-card");
-            var s1Title = new Label("Bước 1 — Mở Cài đặt Hệ thống của trình duyệt");
+            var s1Title = new Label("1. Chép địa chỉ cài đặt trình duyệt → dán vào thanh URL");
             s1Title.AddToClassList("text-section");
-            s1Title.style.fontSize = 13f;
+            s1Title.style.fontSize = 12.5f;
             s1Title.style.whiteSpace = WhiteSpace.Normal;
-            var s1Body = new Label("Bấm nút bên dưới để sao chép nhanh địa chỉ, sau đó dán (Ctrl+V) vào thanh địa chỉ trình duyệt rồi nhấn Enter:");
-            s1Body.AddToClassList("text-muted");
-            s1Body.style.fontSize = 11.5f;
-            s1Body.style.whiteSpace = WhiteSpace.Normal;
-            s1Body.style.marginTop = 3;
             step1.Add(s1Title);
-            step1.Add(s1Body);
 
             var copyRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
             copyRow.Add(BuildGpuCopyBtn("Chrome", "chrome://settings/system"));
@@ -1134,36 +1201,22 @@ namespace KhiVanChiTu.Remake
             step1.Add(_gpuGuideCopyFeedback);
             scroll.Add(step1);
 
-            // Step 2
             var step2 = new VisualElement();
             step2.AddToClassList("gpu-guide-step-card");
-            var s2Title = new Label("Bước 2 — Bật công tắc Tăng tốc đồ họa");
+            var s2Title = new Label("2. Gạt BẬT \"Tăng tốc đồ họa\" (Graphics / Hardware Acceleration)");
             s2Title.AddToClassList("text-section");
-            s2Title.style.fontSize = 13f;
+            s2Title.style.fontSize = 12.5f;
             s2Title.style.whiteSpace = WhiteSpace.Normal;
-            var s2Body = new Label("• Chrome / Edge / Cốc Cốc: Gạt BẬT mục \"Sử dụng tính năng tăng tốc đồ họa khi khả dụng\" (Use graphics acceleration when available).\n• Firefox: Vào Cài đặt → Hiệu năng → tick \"Dùng thiết lập hiệu năng khuyên dùng\" hoặc bật \"Tăng tốc phần cứng\".");
-            s2Body.AddToClassList("text-muted");
-            s2Body.style.fontSize = 11.5f;
-            s2Body.style.whiteSpace = WhiteSpace.Normal;
-            s2Body.style.marginTop = 3;
             step2.Add(s2Title);
-            step2.Add(s2Body);
             scroll.Add(step2);
 
-            // Step 3
             var step3 = new VisualElement();
             step3.AddToClassList("gpu-guide-step-card");
-            var s3Title = new Label("Bước 3 — Chạy lại trình duyệt (Relaunch)");
+            var s3Title = new Label("3. Bấm \"Chạy lại\" (Relaunch) rồi mở lại game → 60 FPS");
             s3Title.AddToClassList("text-section");
-            s3Title.style.fontSize = 13f;
+            s3Title.style.fontSize = 12.5f;
             s3Title.style.whiteSpace = WhiteSpace.Normal;
-            var s3Body = new Label("Bấm nút \"Chạy lại\" (Relaunch) ngay cạnh công tắc rồi mở lại khivanchitu.dpdns.org/game/ — game sẽ tự nhận card đồ họa và chạy mượt 60 FPS!");
-            s3Body.AddToClassList("text-muted");
-            s3Body.style.fontSize = 11.5f;
-            s3Body.style.whiteSpace = WhiteSpace.Normal;
-            s3Body.style.marginTop = 3;
             step3.Add(s3Title);
-            step3.Add(s3Body);
             scroll.Add(step3);
 
             card.Add(scroll);

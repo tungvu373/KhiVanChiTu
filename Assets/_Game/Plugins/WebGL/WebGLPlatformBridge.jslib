@@ -46,8 +46,14 @@ mergeInto(LibraryManager.library, {
     window.__khivanLifecycleInstalled = true;
 
     var notify = function (reason) {
-      if (window.unityInstance)
-        window.unityInstance.SendMessage(window.__khivanLifecycleTarget, "OnWebLifecycleSignal", reason);
+      try {
+        if (typeof SendMessage === "function") {
+          SendMessage(window.__khivanLifecycleTarget, "OnWebLifecycleSignal", reason);
+          return;
+        }
+        if (window.unityInstance)
+          window.unityInstance.SendMessage(window.__khivanLifecycleTarget, "OnWebLifecycleSignal", reason);
+      } catch (e) { }
     };
     window.KhiVanSaveBeforeGraphicsReload = function () {
       return new Promise(function (resolve) {
@@ -79,9 +85,23 @@ mergeInto(LibraryManager.library, {
     var goName = UTF8ToString(gameObjectNamePtr);
     var method = UTF8ToString(callbackMethodPtr);
     var finish = function (ok) {
-      if (window.unityInstance) {
-        window.unityInstance.SendMessage(goName, method, ok ? "1" : "0");
-      }
+      var payload = ok ? "1" : "0";
+      try {
+        if (typeof SendMessage === "function") {
+          SendMessage(goName, method, payload);
+          return;
+        }
+        if (window.unityInstance) {
+          window.unityInstance.SendMessage(goName, method, payload);
+          return;
+        }
+        setTimeout(function () {
+          try {
+            if (window.unityInstance) window.unityInstance.SendMessage(goName, method, payload);
+            else if (typeof SendMessage === "function") SendMessage(goName, method, payload);
+          } catch (e) { }
+        }, 120);
+      } catch (e) { }
     };
     try {
       FS.syncfs(true, function (err) {

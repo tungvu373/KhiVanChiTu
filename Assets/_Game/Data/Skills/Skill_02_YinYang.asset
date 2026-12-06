@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd7b95a2ab16088488c7981988c35800, type: 3}
+  m_Name: Skill_02_YinYang
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SkillDefinitionSO
+  slotIndex: 1
+  skillId: yin_yang
+  displayName: "\xC2m D\u01B0\u01A1ng Tr\u1EADn"
+  numberedTitle: "2. \xC2m D\u01B0\u01A1ng Tr\u1EADn"
+  unlockRequirementLabel: "Tr\xFAc C\u01A1 S\u01A1 K\u1EF3"
+  unlockFeature: 9
+  codexIconKey: 
+  reusedIconKey: SkillYinYang
+  description: "T\u1ECFa th\xE1i c\u1EF1c quanh th\xE2n s\xE1t th\u01B0\u01A1ng to\xE0n b\u1ED9 qu\xE1i g\u1EA7n."
+  baseCooldownSec: 24
+  mpCost: 30
+  baseDamageCoef: 2.4
+  damageCoefPerLevel: 0.22
+  maxLevel: 50
+  awakenLv10Mult: 1.3
+  awakenLv20Mult: 1.65
+  awakenLv30Mult: 2.2

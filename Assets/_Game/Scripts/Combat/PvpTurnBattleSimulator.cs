@@ -97,7 +97,7 @@ namespace KhiVanChiTu.Remake
 
             double maxHp = engine != null ? Math.Max(120.0, engine.PlayerMaxHp) : 250.0;
             double swordBaseAtk = engine != null
-                ? Math.Max(12.0, engine.GetTotalSwordAttackPower() * engine.GetSwordDamageMultiplier())
+                ? Math.Max(12.0, engine.GetTotalSwordAttackPower())
                 : Math.Max(12.0, CultivationTable.CalculateSwordDamage(bestSword));
             double power = engine != null ? engine.GetPlayerCombatPowerEstimate() : swordBaseAtk * 10.0;
             double duelAtk = Math.Max(swordBaseAtk, power * 0.095);
@@ -185,7 +185,7 @@ namespace KhiVanChiTu.Remake
                     armorPen = Mathf.Clamp(profile.pvpArmorPen, 0f, 0.85f),
                     bestSwordLevel = swBest,
                     swordCount = swCnt,
-                    loiPhatLv = Mathf.Max(1, profile.loiPhatLv),
+                    loiPhatLv = Mathf.Max(0, profile.loiPhatLv),
                     yinYangLv = Mathf.Max(0, profile.yinYangLv),
                     swordRainLv = Mathf.Max(0, profile.swordRainLv),
                     palmLv = Mathf.Max(0, profile.palmLv)

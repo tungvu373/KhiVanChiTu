@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fa91fc6e7c4ab9042ba48eb744ec76f5, type: 3}
+  m_Name: Realm_00_LuyenKhi
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RealmDefinitionSO
+  realmIndex: 0
+  displayName: "Luy\u1EC7n Kh\xED"
+  expectedHours24x7: 4
+  baseTotalTuVi: 3600000
+  maxSwordSlots: 1
+  subStageWeights:
+  - 0.004
+  - 0.006
+  - 0.008
+  - 0.062
+  - 0.085
+  - 0.115
+  - 0.155
+  - 0.18
+  - 0.195
+  - 0.19
+  baseBreakthroughChance: 0.14
+  pillHaBonus: 0.08
+  pillTrungBonus: 0.15
+  pillThuongBonus: 0.24
+  pillCucBonus: 0.34
+  peakInsightCapBonus: 0.12
+  thuongPhamTotalCap: 0.5
+  cucPhamTotalCap: 0.58

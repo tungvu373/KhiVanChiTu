@@ -1,0 +1,219 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c9a6c609641084b4f9d093e2e8b8c132, type: 3}
+  m_Name: DaoVanDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.DaoVanDatabaseSO
+  nodes:
+  - id: core_daotam
+    parentId: 
+    branchName: "\u0110\u1EA1o T\xE2m"
+    title: "\u0110\u1EA1o T\xE2m S\u01A1 Khai"
+    effectDesc: "+12% Tu Vi & +10% C\xF4ng Ki\u1EBFm / c\u1EA5p"
+    codexIconKey: DaoVan/daovan_core_node
+    reusedIconKey: RouteTalents
+    maxLevel: 5
+    costsDaoPoints: 1
+    baseCost: 1
+    costGrowth: 1
+    normalizedPos: {x: 0, y: 0}
+  - id: branch_sword
+    parentId: core_daotam
+    branchName: "Ki\u1EBFm \u0110\u1EA1o"
+    title: "Ki\u1EBFm T\xE2m Th\xF4ng Minh"
+    effectDesc: "+15% C\xF4ng Ki\u1EBFm & +2% B\u1EA1o K\xEDch / c\u1EA5p"
+    codexIconKey: DaoVan/branch_sword
+    reusedIconKey: RouteMerge
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 960
+    costGrowth: 1.88
+    normalizedPos: {x: 0, y: -108}
+  - id: sword_crit_dmg
+    parentId: branch_sword
+    branchName: "Tr\u1ECDng K\xEDch"
+    title: "Ki\u1EBFm Mang S\xE1t Ph\u1EA1t"
+    effectDesc: "+18% S\xE1t Th\u01B0\u01A1ng B\u1EA1o K\xEDch / c\u1EA5p"
+    codexIconKey: DaoVan/branch_sword
+    reusedIconKey: Sword05
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 3600
+    costGrowth: 1.96
+    normalizedPos: {x: -82, y: -206}
+  - id: sword_armor_pierce
+    parentId: branch_sword
+    branchName: "Xuy\xEAn Ph\xE1"
+    title: "Ph\xE1 C\u01B0\u01A1ng Ki\u1EBFm \u0110\u1EA1o"
+    effectDesc: "+6% Xuy\xEAn Gi\xE1p Qu\xE1i & +8% C\xF4ng Boss / c\u1EA5p"
+    codexIconKey: DaoVan/branch_sword
+    reusedIconKey: Sword08
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 5400
+    costGrowth: 2.02
+    normalizedPos: {x: 82, y: -206}
+  - id: sword_mastery
+    parentId: sword_armor_pierce
+    branchName: "Ki\u1EBFm T\xF4n"
+    title: "\u0110\u1EA1i \u0110\u1EA1o V\u1EA1n Ki\u1EBFm (Node L\u1EDBn)"
+    effectDesc: "+28% T\u1ED5ng S\xE1t Th\u01B0\u01A1ng Phi Ki\u1EBFm / c\u1EA5p"
+    codexIconKey: DaoVan/daovan_core_node
+    reusedIconKey: Sword10
+    maxLevel: 5
+    costsDaoPoints: 1
+    baseCost: 2
+    costGrowth: 1.3
+    normalizedPos: {x: 0, y: -294}
+  - id: branch_body
+    parentId: core_daotam
+    branchName: "Th\u1EC3 Ph\xE1ch"
+    title: "B\xE1 Th\u1EC3 Luy\u1EC7n Th\xE2n"
+    effectDesc: "+140 M\xE1u & +1.5% H\u1ED3i m\xE1u / c\u1EA5p"
+    codexIconKey: DaoVan/branch_body
+    reusedIconKey: BodyVitality
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 880
+    costGrowth: 1.86
+    normalizedPos: {x: 118, y: -36}
+  - id: body_armor
+    parentId: branch_body
+    branchName: "C\u01B0\u01A1ng Kh\xED"
+    title: "B\u1EA5t Ho\u1EA1i Kim Th\xE2n"
+    effectDesc: "+3% Gi\u1EA3m S\xE1t Th\u01B0\u01A1ng / c\u1EA5p"
+    codexIconKey: DaoVan/branch_body
+    reusedIconKey: BodyGuard
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 3200
+    costGrowth: 1.94
+    normalizedPos: {x: 226, y: -92}
+  - id: body_leech
+    parentId: branch_body
+    branchName: "Ph\u1EC7 Huy\u1EBFt"
+    title: "Th\xF4n Linh Huy\u1EBFt M\u1EA1ch"
+    effectDesc: "+0.8% H\xFAt M\xE1u & +10% C\xF4ng Ki\u1EBFm / c\u1EA5p"
+    codexIconKey: DaoVan/branch_body
+    reusedIconKey: BodyDrain
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 4200
+    costGrowth: 1.96
+    normalizedPos: {x: 236, y: 22}
+  - id: branch_cultivation
+    parentId: core_daotam
+    branchName: "Tu Luy\u1EC7n"
+    title: "T\u1EE5 Linh Quy Nguy\xEAn"
+    effectDesc: "+15% Tu Vi t\u1EEB qu\xE1i & +5% B\u1EBF Quan / c\u1EA5p"
+    codexIconKey: DaoVan/branch_cultivation
+    reusedIconKey: RouteProgression
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 1040
+    costGrowth: 1.9
+    normalizedPos: {x: 78, y: 96}
+  - id: cult_offline
+    parentId: branch_cultivation
+    branchName: "B\u1EBF Quan"
+    title: "T\u0129nh T\u1ECDa Quy Nh\u1EA5t (24/7 AFK)"
+    effectDesc: "+14% Hi\u1EC7u Su\u1EA5t B\u1EBF Quan \u1EA8n Tab / c\u1EA5p"
+    codexIconKey: DaoVan/branch_cultivation
+    reusedIconKey: RouteMilestones
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 3800
+    costGrowth: 1.96
+    normalizedPos: {x: 182, y: 166}
+  - id: cult_enlightenment
+    parentId: cult_offline
+    branchName: "Ng\u1ED9 \u0110\u1EA1o"
+    title: "\u0110\u1EA1i Th\u1EEBa Ng\u1ED9 \u0110\u1EA1o (Node L\u1EDBn)"
+    effectDesc: "+25% Tu Vi To\xE0n C\u1EE5c & -4% H\u1ED3i Chi\xEAu / c\u1EA5p"
+    codexIconKey: DaoVan/daovan_core_node
+    reusedIconKey: RouteAchievements
+    maxLevel: 5
+    costsDaoPoints: 1
+    baseCost: 2
+    costGrowth: 1.3
+    normalizedPos: {x: 106, y: 246}
+  - id: branch_wealth
+    parentId: core_daotam
+    branchName: "T\xE0i L\u1ED9c"
+    title: "T\u1EE5 B\u1EA3o Thi\xEAn V\u1EADn"
+    effectDesc: "+15% Linh Th\u1EA1ch & +8% T\u1EC9 l\u1EC7 R\u01A1i Ph\xF4i Ki\u1EBFm / c\u1EA5p"
+    codexIconKey: DaoVan/branch_wealth
+    reusedIconKey: SpiritStone
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 800
+    costGrowth: 1.86
+    normalizedPos: {x: -78, y: 96}
+  - id: wealth_ore
+    parentId: branch_wealth
+    branchName: "Khai Kho\xE1ng"
+    title: "Tinh Thi\u1EBFt C\u01A1 Duy\xEAn"
+    effectDesc: "+20% Qu\u1EB7ng C\u01B0\u1EDDng H\xF3a & +12% R\u01A1i Trang B\u1ECB / c\u1EA5p"
+    codexIconKey: DaoVan/branch_wealth
+    reusedIconKey: Ore
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 3500
+    costGrowth: 1.94
+    normalizedPos: {x: -180, y: 166}
+  - id: wealth_fortune
+    parentId: wealth_ore
+    branchName: "Thi\xEAn V\u1EADn"
+    title: "Kh\xED V\u1EADn B\u1EA3o H\u1ED9 (Node L\u1EDBn)"
+    effectDesc: "+30% Linh Th\u1EA1ch & +2% X\xE1c Su\u1EA5t Gh\xE9p Ki\u1EBFm / c\u1EA5p"
+    codexIconKey: DaoVan/branch_wealth
+    reusedIconKey: FortuneCoin
+    maxLevel: 5
+    costsDaoPoints: 1
+    baseCost: 2
+    costGrowth: 1.3
+    normalizedPos: {x: -106, y: 246}
+  - id: branch_arts
+    parentId: core_daotam
+    branchName: "B\xE1ch Ngh\u1EC7"
+    title: "\u0110an Tr\u1EADn Song Tu"
+    effectDesc: "+15% Th\u1EA3o D\u01B0\u1EE3c r\u01A1i & +0.5% \u0110\u1ED9t Ph\xE1 / c\u1EA5p"
+    codexIconKey: DaoVan/branch_arts
+    reusedIconKey: RouteAlchemy
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 960
+    costGrowth: 1.88
+    normalizedPos: {x: -118, y: -36}
+  - id: arts_alchemy
+    parentId: branch_arts
+    branchName: "\u0110an \u0110\u1EA1o"
+    title: "Th\xE1nh Th\u1EE7 \u0110an T\xF4ng"
+    effectDesc: "+3% Th\xE0nh \u0110an & +20% XP \u0110an S\u01B0 / c\u1EA5p"
+    codexIconKey: DaoVan/branch_arts
+    reusedIconKey: Cauldron
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 4000
+    costGrowth: 1.95
+    normalizedPos: {x: -226, y: -92}
+  - id: arts_formation
+    parentId: branch_arts
+    branchName: "Tr\u1EADn \u0110\u1EA1o"
+    title: "Thi\xEAn \u0110\u1ECBa \u0110\u1EA1i Tr\u1EADn"
+    effectDesc: "+12% Uy L\u1EF1c Tr\u1EADn Ph\xE1p & +1% \u0110\u1ED9t Ph\xE1 / c\u1EA5p"
+    codexIconKey: DaoVan/branch_arts
+    reusedIconKey: RouteFormation
+    maxLevel: 10
+    costsDaoPoints: 0
+    baseCost: 4600
+    costGrowth: 2
+    normalizedPos: {x: -236, y: 22}
