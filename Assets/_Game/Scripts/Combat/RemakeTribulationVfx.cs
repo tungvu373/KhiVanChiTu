@@ -157,6 +157,7 @@ namespace KhiVanChiTu.Remake
 
             if (active)
             {
+                _outerColor = new Color(0.28f, 0.85f, 1.0f, 1f);
                 _ambientArcTimer = 0.12f;
                 if (stormVortexPs != null)
                 {

@@ -50,6 +50,8 @@ namespace KhiVanChiTu.Remake
         private Material _runtimeTrailMat;
         private Transform _hiltAnchor;
         private ParticleSystem _hiltParticles;
+        private bool _hiltTrailsAllowed = true;
+        private float _nextBudgetCheckTime;
         private Color _swordColor = new Color(0.28f, 0.85f, 0.72f, 1f);
         private float _tierBaseScale = 0.70f;
         private Gradient _gradOrbit;
@@ -122,16 +124,39 @@ namespace KhiVanChiTu.Remake
             RebuildCachedTrailGradients();
             EnsureHiltParticleTrails();
             UpdateHiltParticlePalette();
+            _target = null;
+            _targetHordeIdx = -1;
+            _dashProgress = 0f;
+            _retreatTimer = 0f;
+            _state = MotionState.Orbiting;
+            if (_trail != null) _trail.Clear();
             SetTrailState(_state);
+        }
+
+        private static float _sharedOrbitPhaseDeg;
+        private static int _sharedOrbitLastFrame = -1;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetOrbitStatic()
+        {
+            _sharedOrbitPhaseDeg = 0f;
+            _sharedOrbitLastFrame = -1;
         }
 
         private void Update()
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            if (SceneFlowController.Instance != null && (!SceneFlowController.Instance.IsInGame || SceneFlowController.Instance.IsTransitioning))
+                return;
 
             if (_attackCooldown > 0f) _attackCooldown -= dt;
             if (_searchTimer > 0f) _searchTimer -= dt;
+            if (Time.unscaledTime >= _nextBudgetCheckTime)
+            {
+                _nextBudgetCheckTime = Time.unscaledTime + 0.65f;
+                ApplyQualityBudget();
+            }
 
             if (_punchTimer > 0f)
             {
@@ -148,10 +173,11 @@ namespace KhiVanChiTu.Remake
             var engine = GameplayEngine.Instance;
             bool inTrib = engine != null && engine.IsInTribulation;
             bool respawning = engine != null && engine.IsRespawning;
+            bool inInjury = engine != null && engine.IsInInjurySeclusion;
 
             var arena = RemakeArenaController.Instance;
             bool pacingPaused = arena != null && arena.IsCombatPausedByPacing;
-            if (respawning || inTrib || pacingPaused)
+            if (respawning || inTrib || inInjury || pacingPaused)
             {
                 _target = null;
                 _targetHordeIdx = -1;
@@ -381,8 +407,8 @@ namespace KhiVanChiTu.Remake
 
             if (hitActor)
             {
-                _target.ApplyDamage(dmg, isCrit, knockDir);
-                RemakeVfxPool.Instance?.RequestDamagePopup(hitPoint + Vector3.up * 0.5f, dmg, isCrit);
+                double actual = _target.ApplyDamage(dmg, isCrit, knockDir);
+                RemakeVfxPool.Instance?.RequestDamagePopup(hitPoint + Vector3.up * 0.5f, actual, isCrit);
             }
             else if (hitHorde)
             {
@@ -405,7 +431,13 @@ namespace KhiVanChiTu.Remake
             // remain strictly equidistant (360° / N apart) around a clean ring and NEVER overlap or bunch up!
             int sharedRefLv = GameplayEngine.Instance != null ? GameplayEngine.Instance.GetHighestEquippedSwordLevel() : _swordLevel;
             float sharedOrbitSpd = CultivationTable.CalculateSwordOrbitSpeed(sharedRefLv) * speedMult;
-            float angle = ComputeUniformOrbitAngleDeg(Time.time, sharedOrbitSpd, _swordIndex, _formationTotal);
+            if (_sharedOrbitLastFrame != Time.frameCount)
+            {
+                _sharedOrbitLastFrame = Time.frameCount;
+                _sharedOrbitPhaseDeg = Mathf.Repeat(_sharedOrbitPhaseDeg + sharedOrbitSpd * Time.deltaTime, 360f);
+            }
+            float step = 360f / Mathf.Max(1, _formationTotal);
+            float angle = Mathf.Repeat(_sharedOrbitPhaseDeg + _swordIndex * step, 360f);
 
             // Clean separated circular ring radius scales gently with formation count (1.68m -> 2.40m for 1..10 swords)
             float radius = Mathf.Lerp(1.68f, 2.40f, Mathf.Clamp01((_formationTotal - 1) / 9f));
@@ -480,7 +512,36 @@ namespace KhiVanChiTu.Remake
                 psr.receiveShadows = false;
             }
 
-            _hiltParticles.Play();
+            ApplyQualityBudget(force: true);
+        }
+
+        private void ApplyQualityBudget(bool force = false)
+        {
+            var budget = RenderQualityBudget.ResolveCurrent();
+            bool allowHilt = budget.enableSwordHiltParticleTrails;
+            if (!force && allowHilt == _hiltTrailsAllowed) return;
+            _hiltTrailsAllowed = allowHilt;
+
+            if (_hiltParticles != null)
+            {
+                var em = _hiltParticles.emission;
+                var tr = _hiltParticles.trails;
+                em.enabled = allowHilt;
+                tr.enabled = allowHilt;
+                if (allowHilt)
+                {
+                    em.rateOverTime = _state == MotionState.Dashing ? 22f : 12f;
+                    if (!_hiltParticles.isPlaying) _hiltParticles.Play();
+                }
+                else
+                {
+                    _hiltParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+            }
+            if (_trail != null)
+            {
+                _trail.emitting = !budget.isAfkDim;
+            }
         }
 
         private void UpdateHiltParticlePalette()
@@ -512,9 +573,9 @@ namespace KhiVanChiTu.Remake
                     _trail.sharedMaterial = _runtimeTrailMat;
                 }
             }
-            _trail.minVertexDistance = 0.04f;
-            _trail.numCornerVertices = 5;
-            _trail.numCapVertices = 4;
+            _trail.minVertexDistance = 0.08f;
+            _trail.numCornerVertices = 2;
+            _trail.numCapVertices = 2;
             _trail.shadowCastingMode = ShadowCastingMode.Off;
             _trail.receiveShadows = false;
             _trail.widthCurve = new AnimationCurve(
@@ -576,10 +637,10 @@ namespace KhiVanChiTu.Remake
                     _trail.colorGradient = _gradOrbit;
                     break;
             }
-            if (_hiltParticles != null)
+            if (_hiltParticles != null && _hiltTrailsAllowed)
             {
                 var em = _hiltParticles.emission;
-                em.rateOverTime = newState == MotionState.Dashing ? 26f : 15f;
+                em.rateOverTime = newState == MotionState.Dashing ? 22f : 12f;
                 var tr = _hiltParticles.trails;
                 tr.colorOverTrail = new ParticleSystem.MinMaxGradient(newState == MotionState.Dashing ? _gradDash : _gradOrbit);
             }

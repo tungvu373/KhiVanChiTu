@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5eb1fc13f23665d4399fb9a2ff6ab295, type: 3}
+  m_Name: Formation_06_Turtle
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.FormationDefinitionSO
+  index: 5
+  displayName: "6. Huy\u1EC1n V\u0169 Kim Cang Tr\u1EADn"
+  minRealmIndex: 6
+  realmReqText: "H\u1EE3p Th\u1EC3 S\u01A1 K\u1EF3"
+  codexIconKey: 
+  reusedIconKey: GoldenBell
+  effectDesc: "Khi\xEAn 25% M\xE1u ph\u1EA3n s\xF3ng AoE (10s) \xB7 +45% M\xE1u \xB7 -35% ST nh\u1EADn \xB7 +35% Tu Vi"
+  swordDamagePct: 0
+  critChancePct: 0
+  tuViPct: 35
+  maxHpPct: 45
+  swordSpeedPct: 0
+  damageReductionPct: 35

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace KhiVanChiTu.Remake
@@ -55,11 +56,40 @@ namespace KhiVanChiTu.Remake
             public string baseMessage;
             public int coalesceCount;
             public float lastTouchTime;
+            public float lastScale = -1f;
+            public float lastAlpha = -1f;
+        }
+
+        private static readonly List<UIDocument> RegisteredUiDocuments = new List<UIDocument>(6);
+
+        public static void RegisterUiDocument(UIDocument doc)
+        {
+            if (doc == null) return;
+            for (int i = 0; i < RegisteredUiDocuments.Count; i++)
+                if (ReferenceEquals(RegisteredUiDocuments[i], doc)) return;
+            RegisteredUiDocuments.Add(doc);
+        }
+
+        public static void UnregisterUiDocument(UIDocument doc)
+        {
+            if (doc == null) return;
+            for (int i = RegisteredUiDocuments.Count - 1; i >= 0; i--)
+            {
+                if (RegisteredUiDocuments[i] == null || ReferenceEquals(RegisteredUiDocuments[i], doc))
+                    RegisteredUiDocuments.RemoveAt(i);
+            }
         }
 
         private VisualElement _loadingOverlay;
+        private VisualElement _loadingSpinnerRing;
         private VisualElement _loadingProgressFill;
+        private Label _loadingDestBadge;
+        private Label _loadingPctLabel;
         private Label _loadingStatusLabel;
+        private Label _loadingTipLabel;
+        private float _loadingSpinnerAngle;
+        private float _loadingTipTimer;
+        private int _loadingTipIndex;
         private VisualElement _afkDimVeil;
         private VisualElement _toastStack;
         private VisualElement _combatTickerStack;
@@ -71,6 +101,26 @@ namespace KhiVanChiTu.Remake
         private TextField _desktopInputField;
         private Action<string> _desktopInputCallback;
 
+        private VisualElement _gpuGuideModal;
+        private Label _gpuGuideStatusBadge;
+        private Label _gpuGuideCopyFeedback;
+        private Button _gpuGuideDismissBtn;
+
+        private static readonly string[] XianxiaLoadingTips =
+        {
+            "Mẹo: Thêm kiếm phụ hoặc Bùa Hộ Kiếm khi ghép Kiếm Lộ để tăng tỉ lệ thành công.",
+            "Mẹo: Dùng Đan Đột Phá trước khi lên cảnh giới mới để tăng xác suất thành công.",
+            "Mẹo: Bật Tĩnh Tọa (15 FPS) để tiết kiệm pin mà vẫn tự động cày Tu Vi.",
+            "Mẹo: Bấm Space (Khinh Công) né vùng đỏ của Thủ Lĩnh ải X-10.",
+            "Mẹo: Đổi Giao Diện Tối / Sáng ngay trong Cài Đặt.",
+            "Mẹo: Mở khóa và nâng 6 Trận Pháp để tăng mạnh Công, Thủ và Tu Vi.",
+            "Mẹo: Đăng nhập Tài Khoản để đồng bộ 3 nhân vật trên mọi thiết bị.",
+            "Mẹo: Nếu web chạy dưới 30 FPS, bật Tăng tốc GPU trong cài đặt trình duyệt."
+        };
+
+        public bool IsGpuGuideOpen => _gpuGuideModal != null && _gpuGuideModal.style.display == DisplayStyle.Flex;
+
+        private bool _isBound;
         private bool _suppressAmbientToasts;
         private bool _isMiniModeActive;
         private GameplayEngine _subscribedEngine;
@@ -109,6 +159,7 @@ namespace KhiVanChiTu.Remake
         private static void ResetStaticState()
         {
             Instance = null;
+            RegisteredUiDocuments.Clear();
         }
 
         private void Awake()
@@ -123,12 +174,15 @@ namespace KhiVanChiTu.Remake
 
         private void OnDestroy()
         {
+            UnregisterUiDocument(uiDocument);
+            OnDrawerInlineRequested = null;
             if (Instance == this) Instance = null;
         }
 
         private void OnEnable()
         {
             BindVisuals();
+            RegisterUiDocument(uiDocument);
             EnsureServiceSubscriptions();
             RefreshAfkVeil();
             SyncTickerVisibility();
@@ -143,6 +197,7 @@ namespace KhiVanChiTu.Remake
 
         private void OnDisable()
         {
+            UnregisterUiDocument(uiDocument);
             UnsubscribeServices();
         }
 
@@ -229,6 +284,27 @@ namespace KhiVanChiTu.Remake
             float dt = Time.unscaledDeltaTime;
             TickSlots(_bannerSlots, dt, 1.06f);
             TickSlots(_tickerSlots, dt, 1.04f);
+
+            if (IsGpuGuideOpen && (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) &&
+                Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                HideGpuAccelerationGuide();
+            }
+
+            if (_loadingOverlay != null && _loadingOverlay.style.display == DisplayStyle.Flex)
+            {
+                _loadingSpinnerAngle = (_loadingSpinnerAngle + dt * 280f) % 360f;
+                if (_loadingSpinnerRing != null)
+                    _loadingSpinnerRing.style.rotate = new Rotate(new Angle(_loadingSpinnerAngle, AngleUnit.Degree));
+                _loadingTipTimer += dt;
+                if (_loadingTipTimer >= 4.0f)
+                {
+                    _loadingTipTimer = 0f;
+                    _loadingTipIndex = (_loadingTipIndex + 1) % XianxiaLoadingTips.Length;
+                    if (_loadingTipLabel != null)
+                        _loadingTipLabel.text = XianxiaLoadingTips[_loadingTipIndex];
+                }
+            }
         }
 
         private static void TickSlots(List<BannerSlot> slots, float dt, float entryScale)
@@ -243,14 +319,24 @@ namespace KhiVanChiTu.Remake
                     slot.remaining = 0f;
                     slot.coalesceCount = 0;
                     slot.baseMessage = null;
+                    slot.lastScale = -1f;
+                    slot.lastAlpha = -1f;
                     slot.root.style.display = DisplayStyle.None;
                     continue;
                 }
                 float elapsed = slot.duration - slot.remaining;
                 float scaleVal = elapsed < 0.14f ? Mathf.Lerp(entryScale, 1.0f, elapsed / 0.14f) : 1.0f;
                 float alphaVal = slot.remaining < 0.40f ? Mathf.Clamp01(slot.remaining / 0.40f) : 1.0f;
-                slot.root.style.scale = new Scale(new Vector3(scaleVal, scaleVal, 1f));
-                slot.root.style.opacity = alphaVal;
+                if (Mathf.Abs(scaleVal - slot.lastScale) > 0.001f)
+                {
+                    slot.lastScale = scaleVal;
+                    slot.root.style.scale = new Scale(new Vector3(scaleVal, scaleVal, 1f));
+                }
+                if (Mathf.Abs(alphaVal - slot.lastAlpha) > 0.001f)
+                {
+                    slot.lastAlpha = alphaVal;
+                    slot.root.style.opacity = alphaVal;
+                }
             }
         }
 
@@ -258,8 +344,8 @@ namespace KhiVanChiTu.Remake
         {
             if (_toastStack != null)
             {
-                // Always keep GrandTop notifications visible ABOVE open modals (BootOverlay sortingOrder 100 > HUD sortingOrder 20).
                 _toastStack.style.display = DisplayStyle.Flex;
+                UpdateOverlayBreakpoint();
             }
             if (_combatTickerStack == null) return;
             bool hide = _suppressAmbientToasts || _isMiniModeActive;
@@ -619,10 +705,10 @@ namespace KhiVanChiTu.Remake
             return RemakeNotifyCategory.QuestDiary;
         }
 
-        public void PromptTextInput(string title, string initialText, int maxLength, Action<string> onConfirmed)
+        public void PromptTextInput(string title, string initialText, int maxLength, Action<string> onConfirmed, int inputKind = 0)
         {
             if (PlatformWebBridge.Instance != null &&
-                PlatformWebBridge.Instance.TryOpenTouchNativeInput(title, initialText, maxLength, onConfirmed))
+                PlatformWebBridge.Instance.TryOpenTouchNativeInput(title, initialText, maxLength, onConfirmed, inputKind))
             {
                 return;
             }
@@ -635,25 +721,171 @@ namespace KhiVanChiTu.Remake
 
             _desktopInputTitle.text = title;
             _desktopInputField.maxLength = maxLength;
+            _desktopInputField.isPasswordField = (inputKind == 1);
             _desktopInputField.SetValueWithoutNotify(initialText ?? "");
             _desktopInputCallback = onConfirmed;
             _desktopInputModal.style.display = DisplayStyle.Flex;
             _desktopInputField.Focus();
         }
 
+        public static Rect ComputeNormalizedPanelRect(VisualElement el)
+        {
+            if (el == null || el.panel == null || el.panel.visualTree == null)
+                return new Rect(0.25f, 0.85f, 0.4f, 0.05f);
+            Rect rootR = el.panel.visualTree.worldBound;
+            Rect elR = el.worldBound;
+            float rw = Mathf.Max(1f, rootR.width);
+            float rh = Mathf.Max(1f, rootR.height);
+            return new Rect(
+                Mathf.Clamp01((elR.x - rootR.x) / rw),
+                Mathf.Clamp01((elR.y - rootR.y) / rh),
+                Mathf.Clamp01(elR.width / rw),
+                Mathf.Clamp01(elR.height / rh));
+        }
+
+        /// <summary>
+        /// Attaches seamless native Vietnamese IME typing (Unikey/EVKey/Telex/VNI/iOS/Android)
+        /// directly over a UI Toolkit TextField on WebGL without any modal popup or "Gõ TV" button.
+        /// On Editor/Standalone, uses native TextField IME directly.
+        /// </summary>
+        public static void AttachInlineVietnameseInput(
+            TextField field,
+            string placeholder,
+            int maxLength,
+            Action<string> onSubmit,
+            Action<string> onChanged = null)
+        {
+            if (field == null) return;
+            field.maxLength = maxLength;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+            void OpenOverlay()
+            {
+                var bridge = PlatformWebBridge.Instance;
+                if (bridge == null) return;
+                Rect norm = ComputeNormalizedPanelRect(field);
+                bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+                bridge.TryOpenInlineWebInput(
+                    field.value ?? "",
+                    placeholder,
+                    maxLength,
+                    norm,
+                    isLight,
+                    onChange: val =>
+                    {
+                        field.SetValueWithoutNotify(val ?? "");
+                        onChanged?.Invoke(val ?? "");
+                    },
+                    onSubmit: val =>
+                    {
+                        string text = val ?? "";
+                        field.SetValueWithoutNotify("");
+                        onChanged?.Invoke("");
+                        onSubmit?.Invoke(text);
+                    },
+                    onBlur: val =>
+                    {
+                        field.SetValueWithoutNotify(val ?? "");
+                        onChanged?.Invoke(val ?? "");
+                    });
+            }
+
+            field.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                OpenOverlay();
+            });
+
+            field.RegisterCallback<FocusInEvent>(evt =>
+            {
+                if (PlatformWebBridge.Instance != null && !PlatformWebBridge.Instance.IsInlineWebInputOpen)
+                    OpenOverlay();
+            });
+
+            field.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                var bridge = PlatformWebBridge.Instance;
+                if (bridge != null && bridge.IsInlineWebInputOpen)
+                    bridge.UpdateInlineWebInputRect(ComputeNormalizedPanelRect(field), GraphicsSettingsService.CurrentLightUiTheme);
+            });
+#endif
+
+            field.RegisterValueChangedCallback(evt =>
+            {
+                onChanged?.Invoke(evt.newValue ?? "");
+            });
+
+            field.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    string text = field.value ?? "";
+                    field.SetValueWithoutNotify("");
+                    onChanged?.Invoke("");
+                    onSubmit?.Invoke(text);
+                    evt.StopPropagation();
+                }
+            });
+        }
+
+        public static void SyncActiveInlineVietnameseInputValue(string value)
+        {
+            PlatformWebBridge.Instance?.SetInlineWebInputValue(value ?? "");
+        }
+
+        public static void CloseActiveInlineVietnameseInput()
+        {
+            PlatformWebBridge.Instance?.CloseInlineWebInput();
+        }
+
+        /// <summary>
+        /// Attaches iPhone Safari / Android native modal keyboard trigger to any UI Toolkit TextField.
+        /// inputKind: 0=text, 1=password, 2=email, 3=numeric OTP.
+        /// </summary>
+        public static void AttachTouchKeyboard(TextField field, string promptTitle, int maxLength, int inputKind = 0)
+        {
+            if (field == null) return;
+            bool opening = false;
+            field.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (!PlatformWebBridge.IsTouchPlatform() || opening) return;
+                opening = true;
+                evt.StopPropagation();
+                if (Instance != null)
+                {
+                    Instance.PromptTextInput(promptTitle, field.value ?? "", maxLength, val =>
+                    {
+                        opening = false;
+                        string nextVal = val ?? "";
+                        field.SetValueWithoutNotify(nextVal.Length > 0 ? "" : " ");
+                        field.value = nextVal;
+                    }, inputKind);
+                }
+                else
+                {
+                    opening = false;
+                }
+            });
+        }
+
         private void BindVisuals()
         {
+            if (_isBound) return;
             if (uiDocument == null) uiDocument = GetComponent<UIDocument>();
             if (uiDocument != null && uiDocument.panelSettings == null)
                 uiDocument.panelSettings = Resources.Load<PanelSettings>("RemakePanelSettings");
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             if (uiDocument.rootVisualElement.childCount == 0 && uiDocument.visualTreeAsset != null)
                 uiDocument.visualTreeAsset.CloneTree(uiDocument.rootVisualElement);
+            _isBound = true;
             var root = uiDocument.rootVisualElement;
 
             _loadingOverlay = root.Q("loading-overlay");
+            _loadingSpinnerRing = root.Q("loading-spinner-ring");
             _loadingProgressFill = root.Q("loading-progress-fill");
+            _loadingDestBadge = root.Q<Label>("loading-dest-badge");
+            _loadingPctLabel = root.Q<Label>("loading-pct-label");
             _loadingStatusLabel = root.Q<Label>("loading-status-label");
+            _loadingTipLabel = root.Q<Label>("loading-tip-label");
             _afkDimVeil = root.Q("afk-dim-veil");
             _toastStack = root.Q("toast-stack");
             _combatTickerStack = root.Q("combat-ticker-stack");
@@ -683,18 +915,37 @@ namespace KhiVanChiTu.Remake
             _desktopInputModal = root.Q("desktop-input-modal");
             _desktopInputTitle = root.Q<Label>("desktop-input-title");
             _desktopInputField = root.Q<TextField>("desktop-input-field");
-            root.Q<Button>("btn-desktop-input-cancel")?.RegisterCallback<ClickEvent>(_ =>
+            void CancelDesktopInput()
             {
-                _desktopInputModal.style.display = DisplayStyle.None;
+                if (_desktopInputModal != null) _desktopInputModal.style.display = DisplayStyle.None;
                 _desktopInputCallback = null;
-            });
-            root.Q<Button>("btn-desktop-input-ok")?.RegisterCallback<ClickEvent>(_ =>
+            }
+            void ConfirmDesktopInput()
             {
-                _desktopInputModal.style.display = DisplayStyle.None;
+                if (_desktopInputModal != null) _desktopInputModal.style.display = DisplayStyle.None;
                 var cb = _desktopInputCallback;
                 _desktopInputCallback = null;
                 cb?.Invoke(_desktopInputField != null ? _desktopInputField.value : "");
+            }
+            _desktopInputModal?.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == _desktopInputModal) CancelDesktopInput();
             });
+            _desktopInputField?.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    evt.StopPropagation();
+                    ConfirmDesktopInput();
+                }
+                else if (evt.keyCode == KeyCode.Escape)
+                {
+                    evt.StopPropagation();
+                    CancelDesktopInput();
+                }
+            });
+            root.Q<Button>("btn-desktop-input-cancel")?.RegisterCallback<ClickEvent>(_ => CancelDesktopInput());
+            root.Q<Button>("btn-desktop-input-ok")?.RegisterCallback<ClickEvent>(_ => ConfirmDesktopInput());
         }
 
         private static BannerSlot CreateSlotElement(VisualElement host, string rootClass)
@@ -723,27 +974,350 @@ namespace KhiVanChiTu.Remake
             return new BannerSlot { root = bRoot, icon = icon, tag = tag, msg = msg };
         }
 
+        private static bool IsFocusableTextInput(Focusable focused)
+        {
+            if (focused == null) return false;
+            if (focused is TextField || focused is TextInputBaseField<string>) return true;
+            if (focused is VisualElement ve)
+            {
+                var parent = ve.parent;
+                if (parent is TextField || parent is TextInputBaseField<string>) return true;
+            }
+            return false;
+        }
+
+        public static bool IsTextInputFocused()
+        {
+            if (PlatformWebBridge.Instance != null && PlatformWebBridge.Instance.IsInlineWebInputOpen)
+                return true;
+            if (Instance != null && Instance._desktopInputModal != null && Instance._desktopInputModal.style.display == DisplayStyle.Flex)
+                return true;
+            if (RegisteredUiDocuments.Count > 0)
+            {
+                for (int i = RegisteredUiDocuments.Count - 1; i >= 0; i--)
+                {
+                    var doc = RegisteredUiDocuments[i];
+                    if (doc == null)
+                    {
+                        RegisteredUiDocuments.RemoveAt(i);
+                        continue;
+                    }
+                    if (!doc.isActiveAndEnabled || doc.rootVisualElement == null) continue;
+                    var focused = doc.rootVisualElement.focusController?.focusedElement;
+                    if (IsFocusableTextInput(focused))
+                        return true;
+                }
+                return false;
+            }
+            var docs = UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < docs.Length; i++)
+            {
+                var doc = docs[i];
+                var focused = doc != null && doc.rootVisualElement != null ? doc.rootVisualElement.focusController?.focusedElement : null;
+                if (IsFocusableTextInput(focused))
+                    return true;
+            }
+            return false;
+        }
+
         private void UpdateOverlayBreakpoint()
         {
             if (uiDocument == null || uiDocument.rootVisualElement == null) return;
             int sw = Mathf.Max(1, Screen.width);
             int sh = Mathf.Max(1, Screen.height);
             bool isDesktop = (sw > sh * 1.15f) && sw >= 700 && sh >= 420;
-            uiDocument.rootVisualElement.EnableInClassList("desktop-wide", isDesktop);
+            var rootEl = uiDocument.rootVisualElement;
+            rootEl.EnableInClassList("desktop-wide", isDesktop);
+            Rect safe = Screen.safeArea;
+            float scale = uiDocument.panelSettings != null && uiDocument.panelSettings.referenceResolution.y > 0
+                ? (uiDocument.panelSettings.referenceResolution.y / (float)sh)
+                : 1f;
+            float topPad = Mathf.Max(0f, (sh - safe.yMax) * scale);
+            float botPad = Mathf.Max(0f, safe.yMin * scale);
+            if (_toastStack != null)
+            {
+                float baseTop = (_suppressAmbientToasts || _isMiniModeActive)
+                    ? 8f
+                    : (isDesktop ? 84f : 148f);
+                if (_toastStack.parent != null)
+                    _toastStack.parent.style.paddingTop = baseTop + topPad;
+                _toastStack.style.paddingTop = 0f;
+            }
+            if (_combatTickerStack != null)
+            {
+                _combatTickerStack.style.bottom = (isDesktop ? 112f : 218f) + botPad;
+            }
         }
 
         private void HandleLoadingChanged(bool visible, float progress, string status)
         {
             if (_loadingOverlay == null) return;
+            bool wasVisible = _loadingOverlay.style.display == DisplayStyle.Flex;
             _loadingOverlay.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (visible)
+                _loadingOverlay.BringToFront();
+            if (visible && !wasVisible)
+            {
+                _loadingTipTimer = 0f;
+                _loadingTipIndex = UnityEngine.Random.Range(0, XianxiaLoadingTips.Length);
+                if (_loadingTipLabel != null)
+                    _loadingTipLabel.text = XianxiaLoadingTips[_loadingTipIndex];
+            }
+            float clamped = Mathf.Clamp01(progress);
             if (_loadingProgressFill != null)
-                _loadingProgressFill.style.width = Length.Percent(Mathf.Clamp01(progress) * 100f);
+                _loadingProgressFill.style.width = Length.Percent(clamped * 100f);
+            if (_loadingPctLabel != null)
+                _loadingPctLabel.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
             if (_loadingStatusLabel != null && !string.IsNullOrEmpty(status))
                 _loadingStatusLabel.text = status;
+            if (_loadingDestBadge != null && !string.IsNullOrEmpty(status))
+            {
+                if (status.Contains("Luận Kiếm")) _loadingDestBadge.text = "LUẬN KIẾM ĐÀI · PVP";
+                else if (status.Contains("Tháp")) _loadingDestBadge.text = "VẠN YÊU THÁP";
+                else if (status.Contains("Cổ Kiếm") || status.Contains("Dược Viên") || status.Contains("Khoáng Mạch") || status.Contains("Bí Cảnh"))
+                    _loadingDestBadge.text = "VẠN TRẢM YÊU MA · BÍ CẢNH";
+                else if (status.Contains("Ải")) _loadingDestBadge.text = "CHUYỂN ẢI TU LUYỆN";
+                else _loadingDestBadge.text = "CHUYỂN CẢNH GIỚI";
+            }
+        }
+
+        public void ShowGpuAccelerationGuide()
+        {
+            if (uiDocument == null || uiDocument.rootVisualElement == null)
+                BindVisuals();
+            if (uiDocument == null || uiDocument.rootVisualElement == null) return;
+
+            EnsureGpuGuideModalBuilt();
+            RefreshGpuGuideStatus();
+            if (_gpuGuideCopyFeedback != null)
+                _gpuGuideCopyFeedback.style.display = DisplayStyle.None;
+            _gpuGuideModal.style.display = DisplayStyle.Flex;
+            _gpuGuideModal.BringToFront();
+        }
+
+        public void HideGpuAccelerationGuide()
+        {
+            if (_gpuGuideModal != null)
+                _gpuGuideModal.style.display = DisplayStyle.None;
+        }
+
+        private void EnsureGpuGuideModalBuilt()
+        {
+            if (_gpuGuideModal != null) return;
+            var root = uiDocument.rootVisualElement;
+
+            _gpuGuideModal = new VisualElement { name = "gpu-guide-modal" };
+            _gpuGuideModal.AddToClassList("drawer-backdrop");
+            _gpuGuideModal.style.display = DisplayStyle.None;
+            _gpuGuideModal.style.paddingTop = 18;
+            _gpuGuideModal.style.paddingBottom = 18;
+            _gpuGuideModal.style.paddingLeft = 14;
+            _gpuGuideModal.style.paddingRight = 14;
+            _gpuGuideModal.RegisterCallback<ClickEvent>(evt =>
+            {
+                if (evt.target == _gpuGuideModal)
+                    HideGpuAccelerationGuide();
+            });
+
+            var card = new VisualElement { name = "gpu-guide-card" };
+            card.AddToClassList("panel-light");
+            card.style.width = new Length(650, LengthUnit.Pixel);
+            card.style.maxWidth = Length.Percent(96);
+            card.style.maxHeight = Length.Percent(92);
+            card.style.paddingTop = 14;
+            card.style.paddingBottom = 14;
+            card.style.paddingLeft = 18;
+            card.style.paddingRight = 18;
+
+            // Header row
+            var header = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 8 } };
+            var titleCol = new VisualElement { style = { flexShrink = 1, flexGrow = 1, marginRight = 8 } };
+            var titleLbl = new Label("Bật Tăng Tốc GPU (60 FPS)");
+            titleLbl.AddToClassList("text-section");
+            titleLbl.style.fontSize = 18f;
+            titleLbl.style.whiteSpace = WhiteSpace.Normal;
+            var subLbl = new Label("3 bước bật card đồ họa trình duyệt trong 15 giây");
+            subLbl.AddToClassList("text-muted");
+            subLbl.style.fontSize = 11.5f;
+            subLbl.style.whiteSpace = WhiteSpace.Normal;
+            subLbl.style.marginTop = 2;
+            titleCol.Add(titleLbl);
+            titleCol.Add(subLbl);
+
+            var closeX = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-x",
+                text = "×"
+            };
+            closeX.AddToClassList("btn-compact");
+            closeX.style.minWidth = 34;
+            closeX.style.minHeight = 34;
+            closeX.style.fontSize = 18;
+            header.Add(titleCol);
+            header.Add(closeX);
+            card.Add(header);
+
+            // Live GPU status badge
+            _gpuGuideStatusBadge = new Label("") { name = "gpu-guide-status-badge" };
+            _gpuGuideStatusBadge.AddToClassList("gpu-guide-step-card");
+            _gpuGuideStatusBadge.style.fontSize = 12f;
+            _gpuGuideStatusBadge.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _gpuGuideStatusBadge.style.whiteSpace = WhiteSpace.Normal;
+            _gpuGuideStatusBadge.style.marginBottom = 8;
+            card.Add(_gpuGuideStatusBadge);
+
+            // Scrollable steps body (safe on 390x844 portrait mobile & 1600x900 PC!)
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.style.flexShrink = 1;
+            scroll.style.flexGrow = 1;
+
+            // Concise 3-step action guide
+            var step1 = new VisualElement();
+            step1.AddToClassList("gpu-guide-step-card");
+            var s1Title = new Label("1. Chép địa chỉ cài đặt trình duyệt → dán vào thanh URL");
+            s1Title.AddToClassList("text-section");
+            s1Title.style.fontSize = 12.5f;
+            s1Title.style.whiteSpace = WhiteSpace.Normal;
+            step1.Add(s1Title);
+
+            var copyRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, marginTop = 6 } };
+            copyRow.Add(BuildGpuCopyBtn("Chrome", "chrome://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Edge", "edge://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Cốc Cốc", "coccoc://settings/system"));
+            copyRow.Add(BuildGpuCopyBtn("Firefox", "about:preferences"));
+            step1.Add(copyRow);
+
+            _gpuGuideCopyFeedback = new Label("") { name = "gpu-guide-copy-feedback" };
+            _gpuGuideCopyFeedback.AddToClassList("text-jade");
+            _gpuGuideCopyFeedback.style.fontSize = 11.5f;
+            _gpuGuideCopyFeedback.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _gpuGuideCopyFeedback.style.whiteSpace = WhiteSpace.Normal;
+            _gpuGuideCopyFeedback.style.marginTop = 5;
+            _gpuGuideCopyFeedback.style.display = DisplayStyle.None;
+            step1.Add(_gpuGuideCopyFeedback);
+            scroll.Add(step1);
+
+            var step2 = new VisualElement();
+            step2.AddToClassList("gpu-guide-step-card");
+            var s2Title = new Label("2. Gạt BẬT \"Tăng tốc đồ họa\" (Graphics / Hardware Acceleration)");
+            s2Title.AddToClassList("text-section");
+            s2Title.style.fontSize = 12.5f;
+            s2Title.style.whiteSpace = WhiteSpace.Normal;
+            step2.Add(s2Title);
+            scroll.Add(step2);
+
+            var step3 = new VisualElement();
+            step3.AddToClassList("gpu-guide-step-card");
+            var s3Title = new Label("3. Bấm \"Chạy lại\" (Relaunch) rồi mở lại game → 60 FPS");
+            s3Title.AddToClassList("text-section");
+            s3Title.style.fontSize = 12.5f;
+            s3Title.style.whiteSpace = WhiteSpace.Normal;
+            step3.Add(s3Title);
+            scroll.Add(step3);
+
+            card.Add(scroll);
+
+            // Footer buttons
+            var footer = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.FlexEnd, marginTop = 10 } };
+            _gpuGuideDismissBtn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GraphicsSettingsService.DismissGpuNoticeForSession();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-dismiss",
+                text = "Không nhắc lại phiên này"
+            };
+            _gpuGuideDismissBtn.AddToClassList("btn-secondary");
+            _gpuGuideDismissBtn.style.marginRight = 8;
+            _gpuGuideDismissBtn.style.fontSize = 11.5f;
+            _gpuGuideDismissBtn.style.minHeight = 36;
+
+            var okBtn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                HideGpuAccelerationGuide();
+            })
+            {
+                name = "btn-gpu-guide-close",
+                text = "Đã Hiểu"
+            };
+            okBtn.AddToClassList("btn-primary");
+            okBtn.style.minWidth = 108;
+            okBtn.style.minHeight = 36;
+            okBtn.style.fontSize = 12f;
+
+            footer.Add(_gpuGuideDismissBtn);
+            footer.Add(okBtn);
+            card.Add(footer);
+
+            _gpuGuideModal.Add(card);
+            root.Add(_gpuGuideModal);
+        }
+
+        private Button BuildGpuCopyBtn(string browserName, string settingsUrl)
+        {
+            var btn = new Button(() =>
+            {
+                RemakeAudioService.Instance?.PlayClick();
+                GUIUtility.systemCopyBuffer = settingsUrl;
+                if (_gpuGuideCopyFeedback != null)
+                {
+                    _gpuGuideCopyFeedback.text = $"Đã chép {settingsUrl} — Hãy mở tab mới, bấm Ctrl+V và nhấn Enter!";
+                    _gpuGuideCopyFeedback.style.display = DisplayStyle.Flex;
+                }
+                ShowNotification(RemakeNotifyCategory.QuestDiary, $"Đã chép {settingsUrl}", RemakeNotifyZone.GrandTop, false);
+            })
+            {
+                name = $"btn-copy-gpu-{browserName.ToLowerInvariant().Replace(" ", "-")}",
+                text = $"Chép {browserName}"
+            };
+            btn.AddToClassList("btn-compact");
+            btn.style.marginRight = 6;
+            btn.style.marginBottom = 5;
+            btn.style.minHeight = 32;
+            btn.style.fontSize = 11.5f;
+            return btn;
+        }
+
+        private void RefreshGpuGuideStatus()
+        {
+            if (_gpuGuideStatusBadge == null) return;
+            bool isSoft = GraphicsSettingsService.IsSoftwareWebGlRenderer();
+            string gpuName = string.IsNullOrEmpty(SystemInfo.graphicsDeviceName) ? "Không xác định" : SystemInfo.graphicsDeviceName;
+            if (gpuName.Length > 52) gpuName = gpuName.Substring(0, 52) + "...";
+
+            if (isSoft)
+            {
+                bool ultraActive = GraphicsSettingsService.Instance == null || GraphicsSettingsService.Instance.IsSoftwareGpuUltraLow;
+                _gpuGuideStatusBadge.text = ultraActive
+                    ? $"Trạng thái: TẮT GIA TỐC GPU ({gpuName}) · Đang bật Chế Độ Siêu Nhẹ tự động"
+                    : $"Trạng thái: TẮT GIA TỐC GPU ({gpuName}) · Bạn đang tự chỉnh cấu hình thủ công";
+                _gpuGuideStatusBadge.style.color = GraphicsSettingsService.CurrentLightUiTheme
+                    ? new Color(0.68f, 0.24f, 0.12f)
+                    : new Color(1.0f, 0.78f, 0.45f);
+            }
+            else
+            {
+                _gpuGuideStatusBadge.text = $"Trạng thái: GPU Phần Cứng Đang Bật ({gpuName}) — Đạt hiệu năng tối ưu!";
+                _gpuGuideStatusBadge.style.color = GraphicsSettingsService.CurrentLightUiTheme
+                    ? new Color(0.08f, 0.48f, 0.34f)
+                    : new Color(0.45f, 0.92f, 0.72f);
+            }
+            if (_gpuGuideDismissBtn != null)
+                _gpuGuideDismissBtn.style.display = isSoft ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void RefreshAfkVeil()
         {
+            if (uiDocument != null && uiDocument.rootVisualElement != null)
+                uiDocument.rootVisualElement.EnableInClassList("theme-light", GraphicsSettingsService.CurrentLightUiTheme);
+            RefreshGpuGuideStatus();
             if (_afkDimVeil == null || GraphicsSettingsService.Instance == null) return;
             bool show = GraphicsSettingsService.Instance.Settings.afkDimMode &&
                         SceneFlowController.Instance != null &&

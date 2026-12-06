@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 255b12ff0f84df445bc58e0d441174f3, type: 3}
+  m_Name: RemakeGameDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RemakeGameDatabaseSO
+  monsters: {fileID: 11400000, guid: b89e72ac23390b3438c0315f9a2f0cb6, type: 2}
+  stages: {fileID: 11400000, guid: f9752096a65d4f14ba9a332e6e01ff69, type: 2}
+  cultivation: {fileID: 11400000, guid: 19735dbf6d0877a41b3bc21e35b6fd93, type: 2}
+  swords: {fileID: 11400000, guid: 96b90f93c1ad3694b931e47fab8eb6e5, type: 2}
+  equipment: {fileID: 11400000, guid: 19f82577b630c334c94f0d9c07ece7c7, type: 2}
+  alchemy: {fileID: 11400000, guid: 36ce3b774e3fcc64d979cd8d3f2e8db5, type: 2}
+  skills: {fileID: 11400000, guid: f3680f86cf457a9418a2fd8ac17418bb, type: 2}
+  formations: {fileID: 11400000, guid: 5b10489f3c899014c9c657abcb7a7455, type: 2}
+  daoVan: {fileID: 11400000, guid: 2a6f51b608278e343929afbeae458aab, type: 2}
+  companions: {fileID: 11400000, guid: 26372947217725e4ebafc36ff9d2f6c8, type: 2}
+  cosmetics: {fileID: 11400000, guid: 0015c431c99290945a37fe4d78f64440, type: 2}
+  shop: {fileID: 11400000, guid: 063a4924628721f42bf2d489322bd37a, type: 2}
+  progression: {fileID: 11400000, guid: 82f58637f9181c145ab79ea6af639948, type: 2}
+  giftCodes: {fileID: 11400000, guid: 5db040f497c77f645ab8bd1e57519b03, type: 2}

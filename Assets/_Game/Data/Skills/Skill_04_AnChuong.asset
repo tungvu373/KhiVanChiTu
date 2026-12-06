@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bd7b95a2ab16088488c7981988c35800, type: 3}
+  m_Name: Skill_04_AnChuong
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SkillDefinitionSO
+  slotIndex: 3
+  skillId: palm
+  displayName: "\u1EA4n Ch\u01B0\u1EDFng"
+  numberedTitle: "4. \u1EA4n Ch\u01B0\u1EDFng"
+  unlockRequirementLabel: "H\xF3a Th\u1EA7n S\u01A1 K\u1EF3"
+  unlockFeature: 11
+  codexIconKey: 
+  reusedIconKey: SkillPalm
+  description: "\u0110\u1EA1i Th\u1EE7 \u1EA4n gi\xE1ng s\xE1t th\u01B0\u01A1ng c\u1EF1c h\u1EA1n + \u0111\u1EA9y l\xF9i."
+  baseCooldownSec: 45
+  mpCost: 60
+  baseDamageCoef: 5.6
+  damageCoefPerLevel: 0.42
+  maxLevel: 50
+  awakenLv10Mult: 1.3
+  awakenLv20Mult: 1.65
+  awakenLv30Mult: 2.2

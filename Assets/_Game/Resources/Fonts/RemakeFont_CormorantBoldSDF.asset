@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!28 &-2000481781110522778
+--- !u!28 &-6397168058641602632
 Texture2D:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -59,7 +59,7 @@ MonoBehaviour:
   m_Name: RemakeFont_CormorantBoldSDF
   m_EditorClassIdentifier: UnityEngine.dll::UnityEngine.TextCore.Text.FontAsset
   m_Version: 1.1.0
-  m_Material: {fileID: 777163216926710311}
+  m_Material: {fileID: 2023506183381382025}
   m_SourceFontFileGUID: 43eed190ae3a52443bdd4ebb9dd2ca48
   m_ShowObsoleteProperties: 0
   m_fontAssetCreationEditorSettings:
@@ -89,35 +89,35 @@ MonoBehaviour:
     m_FaceIndex: 0
     m_FamilyName: Cormorant
     m_StyleName: Bold
-    m_PointSize: 48
+    m_PointSize: 64
     m_Scale: 1
     m_UnitsPerEM: 1000
-    m_LineHeight: 58.128
-    m_AscentLine: 44.351997
-    m_CapLine: 30
-    m_MeanLine: 19
+    m_LineHeight: 77.504
+    m_AscentLine: 59.136
+    m_CapLine: 40
+    m_MeanLine: 25
     m_Baseline: 0
-    m_DescentLine: -13.776
-    m_SuperscriptOffset: 44.351997
+    m_DescentLine: -18.368
+    m_SuperscriptOffset: 59.136
     m_SuperscriptSize: 0.5
-    m_SubscriptOffset: -13.776
+    m_SubscriptOffset: -18.368
     m_SubscriptSize: 0.5
-    m_UnderlineOffset: -4.7999997
-    m_UnderlineThickness: 2.3999999
-    m_StrikethroughOffset: 7.6
-    m_StrikethroughThickness: 2.3999999
-    m_TabWidth: 11
+    m_UnderlineOffset: -6.4
+    m_UnderlineThickness: 3.2
+    m_StrikethroughOffset: 10
+    m_StrikethroughThickness: 3.2
+    m_TabWidth: 15
   m_GlyphTable: []
   m_CharacterTable: []
   m_AtlasTextures:
-  - {fileID: -2000481781110522778}
+  - {fileID: -6397168058641602632}
   m_AtlasTextureIndex: 0
   m_IsMultiAtlasTexturesEnabled: 1
   m_GetFontFeatures: 1
   m_ClearDynamicDataOnBuild: 1
   m_AtlasWidth: 2048
   m_AtlasHeight: 2048
-  m_AtlasPadding: 5
+  m_AtlasPadding: 11
   m_AtlasRenderMode: 4165
   m_UsedGlyphRects: []
   m_FreeGlyphRects:
@@ -155,13 +155,13 @@ MonoBehaviour:
     italicTypeface: {fileID: 0}
   - regularTypeface: {fileID: 0}
     italicTypeface: {fileID: 0}
-  m_RegularStyleWeight: 0.1
+  m_RegularStyleWeight: 0
   m_RegularStyleSpacing: 0
-  m_BoldStyleWeight: 0.18
+  m_BoldStyleWeight: 0.08
   m_BoldStyleSpacing: 0
   m_ItalicStyleSlant: 35
   m_TabMultiple: 10
---- !u!21 &777163216926710311
+--- !u!21 &2023506183381382025
 Material:
   serializedVersion: 8
   m_ObjectHideFlags: 0
@@ -185,13 +185,13 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _MainTex:
-        m_Texture: {fileID: -2000481781110522778}
+        m_Texture: {fileID: -6397168058641602632}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _FaceDilate: 0
-    - _GradientScale: 6
+    - _GradientScale: 12
     - _OutlineSoftness: 0
     - _OutlineWidth: 0
     - _PerspectiveFilter: 0.875

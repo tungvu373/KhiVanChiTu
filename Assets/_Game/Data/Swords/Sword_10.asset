@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05e8beb4992e9084d99516f175229eff, type: 3}
+  m_Name: Sword_10
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SwordTierDefinitionSO
+  level: 10
+  displayName: "Thi\xEAn \u0110\u1EA1o Th\xE1nh Ki\u1EBFm"
+  codexIconKey: Swords/sword_3d_icon_10
+  reusedIconKey: Sword10
+  baseDamage: 23646
+  flySpeed: 8
+  attackCooldown: 0.7749999
+  orbitSpeedDegPerSec: 91
+  mergeBaseSuccessRate: 0
+  mergeLinhThachCost: 0
+  dismantleLinhThachYield: 76503

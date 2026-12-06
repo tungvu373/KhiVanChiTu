@@ -24,8 +24,6 @@ namespace KhiVanChiTu.Remake
             public GameObject root;
             public MeshRenderer orbRenderer;
             public MeshRenderer beamRenderer;
-            public MaterialPropertyBlock orbMpb;
-            public MaterialPropertyBlock beamMpb;
             public Vector3 startPos;
             public Vector3 scatterPos;
             public float elapsed;
@@ -60,6 +58,7 @@ namespace KhiVanChiTu.Remake
         private int _normalOrbsThisFrame;
         private Material _unlitOrbMat;
         private Material _beamMat;
+        private MaterialPropertyBlock _mpb;
         private Texture2D _softGlowTex;
         private Texture2D _beamGradTex;
         private Camera _cachedMainCam;
@@ -106,6 +105,7 @@ namespace KhiVanChiTu.Remake
                 if (slot.elapsed >= slot.totalDuration)
                 {
                     slot.active = false;
+                    slot.isTutorialSpiral = false;
                     _activeOrbCount = Mathf.Max(0, _activeOrbCount - 1);
                     slot.root.SetActive(false);
                     continue;
@@ -141,7 +141,11 @@ namespace KhiVanChiTu.Remake
                     slot.root.transform.localScale = Vector3.one * sc;
 
                     if (slot.hasBeam && slot.beamRenderer != null)
-                        slot.beamRenderer.gameObject.SetActive(u < 0.55f);
+                    {
+                        bool showBeam = u < 0.55f;
+                        if (slot.beamRenderer.gameObject.activeSelf != showBeam)
+                            slot.beamRenderer.gameObject.SetActive(showBeam);
+                    }
                 }
 
                 if (cam != null && slot.orbRenderer != null)
@@ -214,8 +218,9 @@ namespace KhiVanChiTu.Remake
             slot.active = true;
             if (!wasActive) _activeOrbCount++;
 
-            slot.orbMpb.SetColor(ColorPropId, c);
-            slot.orbRenderer.SetPropertyBlock(slot.orbMpb);
+            _mpb.Clear();
+            _mpb.SetColor(ColorPropId, c);
+            slot.orbRenderer.SetPropertyBlock(_mpb);
             if (slot.beamRenderer != null) slot.beamRenderer.gameObject.SetActive(false);
             slot.root.transform.position = slot.startPos;
             slot.root.transform.localScale = Vector3.one * slot.baseScale;
@@ -226,6 +231,7 @@ namespace KhiVanChiTu.Remake
         {
             ref OrbSlot slot = ref _pool[_cursor];
             _cursor = (_cursor + 1) % PoolSize;
+            slot.isTutorialSpiral = false;
 
             Color c = kind switch
             {
@@ -252,15 +258,17 @@ namespace KhiVanChiTu.Remake
             slot.active = true;
             if (!wasActive) _activeOrbCount++;
 
-            slot.orbMpb.SetColor(ColorPropId, c);
-            slot.orbRenderer.SetPropertyBlock(slot.orbMpb);
+            _mpb.Clear();
+            _mpb.SetColor(ColorPropId, c);
+            slot.orbRenderer.SetPropertyBlock(_mpb);
             if (slot.beamRenderer != null)
             {
                 slot.beamRenderer.gameObject.SetActive(beam);
                 if (beam)
                 {
-                    slot.beamMpb.SetColor(ColorPropId, new Color(c.r, c.g, c.b, 0.72f));
-                    slot.beamRenderer.SetPropertyBlock(slot.beamMpb);
+                    _mpb.Clear();
+                    _mpb.SetColor(ColorPropId, new Color(c.r, c.g, c.b, 0.72f));
+                    slot.beamRenderer.SetPropertyBlock(_mpb);
                 }
             }
 
@@ -280,6 +288,7 @@ namespace KhiVanChiTu.Remake
 
         private void InitializePool()
         {
+            _mpb = new MaterialPropertyBlock();
             _softGlowTex = CreateGlowTex();
             _beamGradTex = CreateBeamTex();
             Shader unlit = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
@@ -317,9 +326,7 @@ namespace KhiVanChiTu.Remake
                 {
                     root = root,
                     orbRenderer = orbMr,
-                    beamRenderer = beamMr,
-                    orbMpb = new MaterialPropertyBlock(),
-                    beamMpb = new MaterialPropertyBlock()
+                    beamRenderer = beamMr
                 };
             }
         }
@@ -356,7 +363,7 @@ namespace KhiVanChiTu.Remake
                     a *= a;
                     t.SetPixel(x, y, new Color(a, a, a, a));
                 }
-            t.Apply();
+            t.Apply(false, true);
             return t;
         }
 
@@ -375,7 +382,7 @@ namespace KhiVanChiTu.Remake
                     t.SetPixel(x, y, new Color(a, a, a, a));
                 }
             }
-            t.Apply();
+            t.Apply(false, true);
             return t;
         }
     }

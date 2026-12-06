@@ -18,7 +18,7 @@ namespace KhiVanChiTu.Remake
         public const float MoveSpeed = 3.5f;
         public const float SprintSpeed = 4.6f; // Smooth, natural on-foot sprint after >3.0s continuous run
         public const float SwordRidingBaseSpeedMult = 1.32f; // Flying Sword glides noticeably faster than walking
-        public const float AutoResumeDelaySec = 2.0f;
+        public const float AutoResumeDelaySec = 1.8f;
         public const float DashDurationSec = 0.22f;
         public const float DashInvulnDurationSec = 0.30f;
         public const float DashCooldownSec = 2.8f;
@@ -89,14 +89,35 @@ namespace KhiVanChiTu.Remake
         {
             _autoBattleFallback = enabled;
             if (SaveService.Current != null)
+            {
                 SaveService.Current.autoBattleEnabled = enabled;
+                SaveService.RequestDeferredSave();
+            }
             if (enabled)
             {
                 _manualIdleTimer = 0f;
-                _autoStuckSamplePos = transform.position;
-                _autoStuckTimer = 0f;
+                _smoothedAutoDir = Vector3.zero;
             }
             OnAutoBattleChanged?.Invoke(enabled);
+        }
+
+        /// <summary>
+        /// Phase 10: Cleanly cancels in-progress dashes, melee combos, skill cast animations, and blade trails
+        /// whenever transitioning to another Stage, Demon Tower floor, Secret Realm, or PvP Arena.
+        /// </summary>
+        public void CancelTransientActionsForTransition()
+        {
+            _attackTimer = 0f;
+            _attackCooldown = 0f;
+            _attackHitApplied = false;
+            _dashTimer = 0f;
+            _dashInvulnTimer = 0f;
+            _skillAnimTimer = 0f;
+            _velocity = Vector3.zero;
+            _smoothedAutoDir = Vector3.zero;
+            SetHandSwordTrailEmitting(false);
+            if (_activeRig != null && _activeRig.useAnimatorClips)
+                PlayAnimatorState(_activeRig, "Idle", 0.05f, forceRestart: false);
         }
 
         public bool ToggleAutoBattle()
@@ -113,7 +134,23 @@ namespace KhiVanChiTu.Remake
 
         private Transform _femaleVisual;
         private Transform _maleVisual;
+        private RemakeCharacterAppearanceController _femaleAppearance;
+        private RemakeCharacterAppearanceController _maleAppearance;
         private Camera _cachedMainCam;
+        private static readonly int HashTribulation = Animator.StringToHash("Tribulation");
+        private static readonly Vector3[] ContextSteerRays = BuildContextSteerRays();
+
+        private static Vector3[] BuildContextSteerRays()
+        {
+            const int rayCount = 12;
+            var rays = new Vector3[rayCount];
+            for (int i = 0; i < rayCount; i++)
+            {
+                float ang = (i / (float)rayCount) * Mathf.PI * 2f;
+                rays[i] = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
+            }
+            return rays;
+        }
         private RemakeCloudCushionVfx _cloudCushion;
         private Mesh[] _swordTierMeshes;
         private Material[] _swordTierMaterials;
@@ -134,9 +171,8 @@ namespace KhiVanChiTu.Remake
         // Input & AI state
         private bool _autoBattleFallback = true;
         private float _autoOrbitSign = 1f;
-        private float _autoFlipCooldown;
-        private float _autoStuckTimer;
-        private Vector3 _autoStuckSamplePos;
+        private Vector3 _smoothedAutoDir;
+        private float _autoEvadeDashCooldown;
         private Vector2 _hudMoveInput;
         private bool _hudSlashQueued;
         private bool _hudDashQueued;
@@ -173,7 +209,11 @@ namespace KhiVanChiTu.Remake
         private GameplayEngine _subscribedEngine;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatic() => Instance = null;
+        private static void ResetStatic()
+        {
+            Instance = null;
+            OnAutoBattleChanged = null;
+        }
 
         public void Initialize(
             Transform femaleVisual,
@@ -185,6 +225,8 @@ namespace KhiVanChiTu.Remake
             Instance = this;
             _femaleVisual = femaleVisual;
             _maleVisual = maleVisual;
+            _femaleAppearance = _femaleVisual != null ? RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject) : null;
+            _maleAppearance = _maleVisual != null ? RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject) : null;
             _cloudCushion = cloudCushion;
             _swordTierMeshes = swordMeshes;
             _swordTierMaterials = swordMats;
@@ -197,9 +239,14 @@ namespace KhiVanChiTu.Remake
             UpdateSwordAttachmentVisibility();
         }
 
+        private readonly List<Material> _ownedRuntimeMats = new List<Material>();
+
         private void OnDestroy()
         {
             UnsubscribeEngine();
+            for (int i = 0; i < _ownedRuntimeMats.Count; i++)
+                if (_ownedRuntimeMats[i] != null) Destroy(_ownedRuntimeMats[i]);
+            _ownedRuntimeMats.Clear();
             if (Instance == this) Instance = null;
         }
 
@@ -209,7 +256,11 @@ namespace KhiVanChiTu.Remake
             UnsubscribeEngine();
             _subscribedEngine = engine;
             if (_subscribedEngine != null)
+            {
                 _subscribedEngine.OnSkillCast += HandleEngineSkillCast;
+                _subscribedEngine.OnStatsChanged += RefreshAppearanceVisual;
+            }
+            RefreshAppearanceVisual();
         }
 
         private void UnsubscribeEngine()
@@ -217,7 +268,37 @@ namespace KhiVanChiTu.Remake
             if (_subscribedEngine != null)
             {
                 _subscribedEngine.OnSkillCast -= HandleEngineSkillCast;
+                _subscribedEngine.OnStatsChanged -= RefreshAppearanceVisual;
                 _subscribedEngine = null;
+            }
+        }
+
+        public void RefreshAppearanceVisual()
+        {
+            var eng = GameplayEngine.Instance;
+            if (_femaleVisual != null)
+            {
+                if (_femaleAppearance == null) _femaleAppearance = RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject);
+                _femaleAppearance?.ApplyFromEngine(RemakeCharacterGender.Female, eng);
+            }
+            if (_maleVisual != null)
+            {
+                if (_maleAppearance == null) _maleAppearance = RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject);
+                _maleAppearance?.ApplyFromEngine(RemakeCharacterGender.Male, eng);
+            }
+        }
+
+        private void SetActiveAppearanceMeditation(bool seriousClosedEyes)
+        {
+            if (_femaleVisual != null)
+            {
+                if (_femaleAppearance == null) _femaleAppearance = RemakeCharacterAppearanceController.Ensure(_femaleVisual.gameObject);
+                _femaleAppearance?.SetMeditatingExpression(seriousClosedEyes);
+            }
+            if (_maleVisual != null)
+            {
+                if (_maleAppearance == null) _maleAppearance = RemakeCharacterAppearanceController.Ensure(_maleVisual.gameObject);
+                _maleAppearance?.SetMeditatingExpression(seriousClosedEyes);
             }
         }
 
@@ -284,6 +365,7 @@ namespace KhiVanChiTu.Remake
             BindSwordToRig(_femaleRig, bestLv);
             BindSwordToRig(_maleRig, bestLv);
             UpdateSwordAttachmentVisibility();
+            RefreshAppearanceVisual();
         }
 
         private void Update()
@@ -295,6 +377,8 @@ namespace KhiVanChiTu.Remake
 
         private void TickAction(float dt)
         {
+            if (SceneFlowController.Instance != null && (!SceneFlowController.Instance.IsInGame || SceneFlowController.Instance.IsTransitioning))
+                return;
             var engine = GameplayEngine.Instance;
             EnsureEngineSubscription(engine);
             bool respawning = engine != null && engine.IsRespawning;
@@ -315,7 +399,14 @@ namespace KhiVanChiTu.Remake
                 if (_comboResetTimer <= 0f) _comboStep = 0;
             }
 
-            IsMeditating = inTrib || afkSit;
+            // Keep Auto-Battle & Dodge active in afkDimMode when enemies are present so AFK players don't die frozen!
+            // Sit peacefully in meditation when in Tribulation, Injury Seclusion (5m post-duel defeat), or between waves.
+            bool hasLiveThreat = RemakeArenaController.Instance != null && RemakeArenaController.Instance.HasAliveTarget();
+            bool inInjurySeclusion = engine != null
+                ? engine.IsInInjurySeclusion
+                : (SaveService.Current != null && SaveService.Current.injurySeclusionEndUtcSeconds > GameplayEngine.GetAuthoritativeUtcNowSeconds());
+            IsMeditating = inTrib || inInjurySeclusion || (afkSit && !hasLiveThreat);
+            SetActiveAppearanceMeditation(IsMeditating && !respawning);
             if (respawning || IsMeditating)
             {
                 _velocity = Vector3.zero;
@@ -351,7 +442,10 @@ namespace KhiVanChiTu.Remake
                         else
                         {
                             _dieAnimPlayed = false;
-                            PlayAnimatorState(_activeRig, "Sitting", 0.14f, forceRestart: false);
+                            string medState = inTrib && _activeRig.animator.HasState(0, HashTribulation)
+                                ? "Tribulation"
+                                : "Sitting";
+                            PlayAnimatorState(_activeRig, medState, 0.14f, forceRestart: false);
                         }
                     }
                 }
@@ -419,14 +513,15 @@ namespace KhiVanChiTu.Remake
                 desiredMoveWorld = Vector3.ClampMagnitude(camRight * rawMove.x + camFwd * rawMove.y, 1f);
             }
 
-            // 2. Smart Anti-Corner Auto-Orbit Kiting AI (when Auto ON & idle >= 2.0s or Mini-Mode)
+            // 2. Combat-First Smart Context-Steering Auto AI (hunts monsters directly, smoothly avoids boundaries/pillars without circle jitter!)
             var arena = RemakeArenaController.Instance;
             bool pacingPaused = arena != null && arena.IsCombatPausedByPacing;
-            if (_autoFlipCooldown > 0f) _autoFlipCooldown = Mathf.Max(0f, _autoFlipCooldown - dt);
+            if (_autoEvadeDashCooldown > 0f) _autoEvadeDashCooldown = Mathf.Max(0f, _autoEvadeDashCooldown - dt);
 
             if (pacingPaused)
             {
                 wantSlash = false;
+                _smoothedAutoDir = Vector3.zero;
             }
             else if (arena != null)
             {
@@ -435,11 +530,23 @@ namespace KhiVanChiTu.Remake
                 {
                     if (arena.TryGetActiveBossHazardEvadeDir(transform.position, out Vector3 evadeDir))
                     {
-                        Vector3 safeEvade = evadeDir + ComputeArenaSafetySteer(transform.position) * 0.85f;
-                        safeEvade.y = 0f;
-                        desiredMoveWorld = safeEvade.sqrMagnitude > 0.01f ? safeEvade.normalized : evadeDir;
+                        Vector3 safeEvade = PickBestContextDirection(transform.position, evadeDir, true);
+                        desiredMoveWorld = safeEvade;
+                        _smoothedAutoDir = safeEvade;
                         if (_dashCooldownTimer <= 0.01f)
                             wantDash = true;
+                    }
+                    else if (RemakeLinearStageController.Instance != null && RemakeLinearStageController.Instance.IsAwaitingPlayerArrivalAtNextStage)
+                    {
+                        // Linear Multi-Stage Map (A -> B -> C -> Boss): Auto-AI glides directly down the unlocked corridor to the next chamber!
+                        Vector3 wp = RemakeLinearStageController.Instance.NextStageWaypoint;
+                        Vector3 toWp = wp - transform.position;
+                        toWp.y = 0f;
+                        Vector3 rawNav = toWp.sqrMagnitude > 0.04f ? PickBestContextDirection(transform.position, toWp.normalized, false) : Vector3.forward;
+                        _smoothedAutoDir = _smoothedAutoDir.sqrMagnitude < 0.01f
+                            ? rawNav
+                            : Vector3.Lerp(_smoothedAutoDir, rawNav, 1f - Mathf.Exp(-12f * dt)).normalized;
+                        desiredMoveWorld = _smoothedAutoDir;
                     }
                     else
                     {
@@ -451,30 +558,7 @@ namespace KhiVanChiTu.Remake
                             out float nearestDist,
                             out Vector3 nearestPos);
 
-                        // Anti-stuck detector: if wedged near edge/pillar or boxed in, flip orbit direction smoothly
-                        _autoStuckTimer += dt;
-                        if (_autoStuckTimer >= 0.65f)
-                        {
-                            float movedSq = (transform.position - _autoStuckSamplePos).sqrMagnitude;
-                            _autoStuckSamplePos = transform.position;
-                            _autoStuckTimer = 0f;
-                            if (movedSq < 0.30f * 0.30f && _autoFlipCooldown <= 0f)
-                            {
-                                _autoOrbitSign = -_autoOrbitSign;
-                                _autoFlipCooldown = 2.0f;
-                            }
-                        }
-
-                        // Flip orbit direction if the forward arc is blocked by a dense swarm
-                        Vector3 curOrbit = ComputeArenaOrbitDirection(transform.position, _autoOrbitSign);
-                        if (nearbyCount >= 3 && repulsionDir.sqrMagnitude > 0.01f &&
-                            Vector3.Dot(curOrbit, -repulsionDir) > 0.52f && _autoFlipCooldown <= 0f)
-                        {
-                            _autoOrbitSign = -_autoOrbitSign;
-                            _autoFlipCooldown = 2.2f;
-                        }
-
-                        desiredMoveWorld = ComputeSmartAutoMoveDirection(
+                        Vector3 rawAutoDir = ComputeSmartAutoMoveDirection(
                             transform.position,
                             hasThreat,
                             nearestPos,
@@ -484,35 +568,61 @@ namespace KhiVanChiTu.Remake
                             _autoOrbitSign,
                             ridingActive);
 
-                        // Auto Khinh Cong Dash escape if heavily surrounded by 5+ monsters within 3.0m
-                        if (nearbyCount >= 5 && nearestDist <= 3.0f && _dashCooldownTimer <= 0.01f && desiredMoveWorld.sqrMagnitude > 0.05f)
-                            wantDash = true;
+                        // Smooth exponential steering filter eliminates rapid direction flips & collider ramming jitter
+                        if (rawAutoDir.sqrMagnitude < 0.01f)
+                        {
+                            _smoothedAutoDir = Vector3.Lerp(_smoothedAutoDir, Vector3.zero, 1f - Mathf.Exp(-14f * dt));
+                            if (_smoothedAutoDir.sqrMagnitude < 0.015f) _smoothedAutoDir = Vector3.zero;
+                        }
+                        else
+                        {
+                            float blend = 1f - Mathf.Exp(-10f * dt);
+                            _smoothedAutoDir = _smoothedAutoDir.sqrMagnitude < 0.01f
+                                ? rawAutoDir
+                                : Vector3.Lerp(_smoothedAutoDir, rawAutoDir, blend);
+                            if (_smoothedAutoDir.sqrMagnitude > 0.01f)
+                                _smoothedAutoDir = Vector3.ClampMagnitude(_smoothedAutoDir, 1f);
+                        }
+                        desiredMoveWorld = _smoothedAutoDir;
 
-                        // Weave melee slashes when a target is within strike range (even while orbiting/kiting!)
-                        float strikeRange = ridingActive ? SwordRidingAttackRange : (MeleeEngageRange + 0.25f);
+                        // Auto Khinh Cong Dash only when heavily surrounded by 5+ monsters AND HP below 78% (toward safe open center!)
+                        bool lowHpPressure = engine == null || engine.PlayerCurrentHp < engine.PlayerMaxHp * 0.78;
+                        if (nearbyCount >= 5 && nearestDist <= 2.6f && lowHpPressure &&
+                            _dashCooldownTimer <= 0.01f && _autoEvadeDashCooldown <= 0f && desiredMoveWorld.sqrMagnitude > 0.25f)
+                        {
+                            wantDash = true;
+                            _autoEvadeDashCooldown = 3.2f;
+                        }
+
+                        // Engage melee combos immediately whenever a target is within strike range!
+                        float strikeRange = ridingActive ? SwordRidingAttackRange : (MeleeEngageRange + 0.30f);
                         if (hasThreat && nearestDist <= strikeRange)
                         {
                             Vector3 toTarget = nearestPos - transform.position;
                             toTarget.y = 0f;
                             if (toTarget.sqrMagnitude > 0.001f)
-                                SmoothFaceDirection(toTarget.normalized, dt);
+                                SmoothFaceDirection(toTarget.normalized, dt * 1.4f);
                             wantSlash = true;
                         }
                     }
                 }
-                else if (ridingActive && !wantSlash)
+                else
                 {
-                    // Even in manual Sword Riding mode: stay poised in Idle while flying,
-                    // and automatically Attack whenever a monster comes close!
-                    if (arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 nearPos))
+                    _smoothedAutoDir = Vector3.zero;
+                    if (ridingActive && !wantSlash)
                     {
-                        Vector3 toM = nearPos - transform.position;
-                        toM.y = 0f;
-                        if (toM.sqrMagnitude <= SwordRidingAttackRange * SwordRidingAttackRange)
+                        // Even in manual Sword Riding mode: stay poised in Idle while flying,
+                        // and automatically Attack whenever a monster comes close!
+                        if (arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 nearPos))
                         {
-                            if (toM.sqrMagnitude > 0.001f)
-                                SmoothFaceDirection(toM.normalized, dt);
-                            wantSlash = true;
+                            Vector3 toM = nearPos - transform.position;
+                            toM.y = 0f;
+                            if (toM.sqrMagnitude <= SwordRidingAttackRange * SwordRidingAttackRange)
+                            {
+                                if (toM.sqrMagnitude > 0.001f)
+                                    SmoothFaceDirection(toM.normalized, dt);
+                                wantSlash = true;
+                            }
                         }
                     }
                 }
@@ -528,14 +638,16 @@ namespace KhiVanChiTu.Remake
             {
                 _dashTimer -= dt;
                 float dashSpeed = DashDistance / DashDurationSec;
-                MoveWithinArena(_dashDir * (dashSpeed * dt));
-                SmoothFaceDirection(_dashDir, dt * 24f);
+                MoveWithinArena(_dashDir * (dashSpeed * dt), dt);
+                SmoothFaceDirection(_dashDir, dt * 3.5f);
+                if (_dashTimer <= 0f)
+                    SetHandSwordTrailEmitting(false);
                 UpdateClipAnimatorLocomotionAndSheathe(dt, ridingActive);
                 return;
             }
 
-            // 4. Melee 3-Hit Combo execution (also enabled on Flying Sword when monsters get close!)
-            if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f)
+            // 4. Melee 3-Hit Combo execution (also enabled on Flying Sword; wait briefly during skill cast animation!)
+            if (wantSlash && _attackTimer <= 0f && _attackCooldown <= 0f && _skillAnimTimer <= 0.25f)
             {
                 BeginNextComboSlash(arena);
             }
@@ -549,12 +661,12 @@ namespace KhiVanChiTu.Remake
                 if (desiredMoveWorld.sqrMagnitude > 0.05f)
                 {
                     float glideSpeed = (ridingActive ? MoveSpeed * 0.75f : MoveSpeed * 0.58f) * (engine != null ? engine.GetMoveSpeedMultiplier() : 1f);
-                    MoveWithinArena(desiredMoveWorld * (glideSpeed * dt));
+                    MoveWithinArena(desiredMoveWorld * (glideSpeed * dt), dt);
                 }
                 else if (prog < 0.35f)
                 {
                     float lungeSpd = _comboStep == 3 ? 2.2f : 1.3f;
-                    MoveWithinArena(_attackForward * (lungeSpd * dt));
+                    MoveWithinArena(_attackForward * (lungeSpd * dt), dt);
                 }
 
                 if (!_attackHitApplied && prog >= _attackImpactNormalized)
@@ -573,6 +685,8 @@ namespace KhiVanChiTu.Remake
                 {
                     SetHandSwordTrailEmitting(false);
                 }
+                if (_attackTimer <= 0f)
+                    SetHandSwordTrailEmitting(false);
                 UpdateClipAnimatorLocomotionAndSheathe(dt, ridingActive);
                 return;
             }
@@ -584,7 +698,7 @@ namespace KhiVanChiTu.Remake
                 float rideSpeedMult = (engine != null ? engine.GetMoveSpeedMultiplier() : 1f) * (ridingActive ? SwordRidingBaseSpeedMult : 1f);
                 float activeSpeed = (_moveContinuousTimer >= 3.0f ? SprintSpeed : MoveSpeed) * rideSpeedMult;
                 _velocity = Vector3.Lerp(_velocity, desiredMoveWorld * activeSpeed, 1f - Mathf.Exp(-16f * dt));
-                MoveWithinArena(_velocity * dt);
+                MoveWithinArena(_velocity * dt, dt);
                 SmoothFaceDirection(desiredMoveWorld.normalized, dt);
 
                 _runCyclePhase += dt * 10.5f * _velocity.magnitude / MoveSpeed;
@@ -606,9 +720,15 @@ namespace KhiVanChiTu.Remake
 
         private void LateUpdate()
         {
-            if (IsMeditating || _activeRig == null || _activeRig.useAnimatorClips) return;
             var engine = GameplayEngine.Instance;
             if (engine != null && engine.IsRespawning) return;
+            if (IsMeditating)
+            {
+                var app = _activeRig == _maleRig ? _maleAppearance : _femaleAppearance;
+                if (app != null) app.ApplyMeditationHandsOnKneesIK();
+                return;
+            }
+            if (_activeRig == null || _activeRig.useAnimatorClips) return;
 
             ApplyStandingActionRigPose(_activeRig);
         }
@@ -641,11 +761,11 @@ namespace KhiVanChiTu.Remake
         private void PlayAnimatorState(RigBoneCache rig, string stateName, float fadeSec, bool forceRestart)
         {
             if (rig == null || rig.animator == null || string.IsNullOrEmpty(stateName)) return;
-            if (!forceRestart && _currentAnimState == stateName) return;
-            _currentAnimState = stateName;
             if (!rig.visualRoot.gameObject.activeInHierarchy || rig.animator.runtimeAnimatorController == null) return;
+            if (!forceRestart && _currentAnimState == stateName) return;
             int hash = Animator.StringToHash(stateName);
             if (!rig.animator.HasState(0, hash)) return;
+            _currentAnimState = stateName;
             if (forceRestart)
                 rig.animator.CrossFadeInFixedTime(hash, fadeSec, 0, 0f);
             else
@@ -665,7 +785,10 @@ namespace KhiVanChiTu.Remake
             _sheatheTimer = 0f;
             _skillAnimTimer = 0f;
 
-            RemakeVfxPool.Instance?.SpawnDashAfterimage(transform.position, Quaternion.LookRotation(_dashDir, Vector3.up));
+            Vector3 originPos = transform.position;
+            Vector3 projectedDest = RemakeArenaBounds.SlideMove(originPos, _dashDir * DashDistance, 0.45f);
+            RemakeVfxPool.Instance?.SpawnDashAfterimage(originPos, projectedDest, Quaternion.LookRotation(_dashDir, Vector3.up));
+            RemakeCombatFeelController.Instance?.RequestImpactCallout(originPos + Vector3.up * 1.45f, "VÚT!", new Color(0.45f, 1.00f, 0.88f), 0.96f);
             RemakeAudioService.Instance?.PlaySwordHit();
             SetHandSwordTrailEmitting(true);
             if (_activeRig != null && _activeRig.useAnimatorClips)
@@ -730,7 +853,7 @@ namespace KhiVanChiTu.Remake
 
         private void ExecuteComboHitDamage(RemakeArenaController arena)
         {
-            SetHandSwordTrailEmitting(false);
+            // Keep hand-sword trail emitting cleanly through the 0.16 follow-through window in TickAction!
             if (arena == null) return;
             var engine = GameplayEngine.Instance;
             if (engine == null) return;
@@ -742,18 +865,33 @@ namespace KhiVanChiTu.Remake
             {
                 Vector3 impactCenter = transform.position + _attackForward * 1.45f;
                 RemakeVfxPool.Instance?.SpawnComboFinisherExplosion(impactCenter, swordLv);
-                arena.ApplyPlayerMeleeAoE(impactCenter, 3.35f, dmg, isCrit, 2.35f);
+                int hitCount = arena.ApplyPlayerMeleeAoE(impactCenter, 3.35f, dmg, isCrit, 2.85f);
+                if (hitCount > 0)
+                {
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(
+                        impactCenter + Vector3.up * 1.35f,
+                        isCrit ? "RẮC!" : "BỐP!",
+                        isCrit ? new Color(1.00f, 0.78f, 0.24f) : new Color(0.95f, 0.96f, 1.00f),
+                        isCrit ? 1.24f : 1.04f);
+                }
                 if (isCrit) RemakeAudioService.Instance?.PlayCritPing();
             }
             else
             {
-                int hitCount = arena.ApplyPlayerMeleeCone(transform.position, _attackForward, 2.90f, 145f, dmg, isCrit, 0.55f);
+                int hitCount = arena.ApplyPlayerMeleeCone(transform.position, _attackForward, 2.90f, 145f, dmg, isCrit, 0.85f);
                 if (hitCount > 0 && isCrit)
+                {
+                    RemakeCombatFeelController.Instance?.RequestImpactCallout(
+                        transform.position + _attackForward * 1.55f + Vector3.up * 1.25f,
+                        "XOẸT!",
+                        new Color(1.00f, 0.86f, 0.34f),
+                        1.08f);
                     RemakeAudioService.Instance?.PlayCritPing();
+                }
             }
         }
 
-        private void MoveWithinArena(Vector3 delta)
+        private void MoveWithinArena(Vector3 delta, float dt)
         {
             Vector3 prev = transform.position;
             prev.y = 0f;
@@ -762,7 +900,6 @@ namespace KhiVanChiTu.Remake
             transform.position = resolved;
 
             // Project velocity onto actual slid displacement to eliminate collider ramming jitter
-            float dt = Time.deltaTime;
             if (dt > 0.0001f && delta.sqrMagnitude > 0.00001f)
             {
                 Vector3 actual = resolved - prev;
@@ -774,12 +911,12 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        private void SmoothFaceDirection(Vector3 flatDir, float dtOrFactor)
+        private void SmoothFaceDirection(Vector3 flatDir, float dt)
         {
             if (flatDir.sqrMagnitude < 0.0001f) return;
             Quaternion targetRot = Quaternion.LookRotation(flatDir, Vector3.up);
-            // GAM202-style crisp 360 deg/s turning (no dizzy instant snap!)
-            float maxDeg = Mathf.Clamp(360f * Mathf.Clamp(dtOrFactor, 0.008f, 0.05f), 4f, 18f);
+            // FPS-independent crisp 360 deg/s turning (identical speed at 30/60/144Hz!)
+            float maxDeg = Mathf.Clamp(360f * Mathf.Max(0.0001f, dt), 0.1f, 35f);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, maxDeg);
         }
 
@@ -792,7 +929,7 @@ namespace KhiVanChiTu.Remake
             Vector2 move = Vector2.zero;
 
             var kb = Keyboard.current;
-            if (kb != null)
+            if (kb != null && !BootOverlayController.IsTextInputFocused())
             {
                 if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
                 if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
@@ -813,11 +950,122 @@ namespace KhiVanChiTu.Remake
         }
 
         // =========================================================
-        // SMART ANTI-CORNER AUTO-ORBIT KITING STEERING (TESTABLE)
+        // SMART COMBAT-FIRST CONTEXT-STEERING AUTO AI (ZERO COLLIDER JITTER)
         // =========================================================
+        private const float AutoSafeWallMargin = 1.85f;
+        private const float AutoLookaheadDist = 1.95f;
+
+        private static float EvaluatePositionClearanceScore(Vector3 p)
+        {
+            float score = 0f;
+            if (RemakeArenaBounds.IsLinearMode)
+            {
+                Vector3 clamped = RemakeArenaBounds.ClampAndSlide(p, 0.45f);
+                float dxC = clamped.x - p.x;
+                float dzC = clamped.z - p.z;
+                float outside = Mathf.Sqrt(dxC * dxC + dzC * dzC);
+                if (outside > 0.01f)
+                    score -= 4.0f * outside * outside + 2.8f * outside;
+                // Gentle margin check along outer walls using a slightly larger probe radius
+                Vector3 wideClamp = RemakeArenaBounds.ClampAndSlide(p, 1.45f);
+                float wx = wideClamp.x - p.x;
+                float wz = wideClamp.z - p.z;
+                float nearWall = Mathf.Sqrt(wx * wx + wz * wz);
+                if (nearWall > 0.05f)
+                    score -= 1.1f * nearWall;
+                return score;
+            }
+            float r = Mathf.Sqrt(p.x * p.x + p.z * p.z);
+            float safeMaxR = RemakeArenaBounds.OuterWalkableRadius - AutoSafeWallMargin;
+            if (r > safeMaxR)
+            {
+                float over = r - safeMaxR;
+                score -= 2.5f * over * over + 1.8f * over;
+            }
+            float safeNorth = RemakeArenaBounds.RiverNorthMaxZ - AutoSafeWallMargin;
+            if (p.z > safeNorth)
+            {
+                float over = p.z - safeNorth;
+                score -= 2.6f * over * over + 1.8f * over;
+            }
+            float safeSouth = RemakeArenaBounds.SouthCliffMinZ + AutoSafeWallMargin;
+            if (p.z < safeSouth)
+            {
+                float over = safeSouth - p.z;
+                score -= 2.6f * over * over + 1.8f * over;
+            }
+            for (int i = 0; i < RemakeArenaBounds.SolidObstacles.Length; i++)
+            {
+                var ob = RemakeArenaBounds.SolidObstacles[i];
+                float safeObR = ob.radius + 1.35f;
+                float dx = p.x - ob.x;
+                float dz = p.z - ob.z;
+                float d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d < safeObR)
+                {
+                    float pen = safeObR - d;
+                    score -= 3.2f * pen * pen + 2.2f * pen;
+                }
+            }
+            return score;
+        }
+
+        /// <summary>
+        /// 12-direction Context Steering: selects the direction with best alignment to desiredDir
+        /// while staying cleanly away from outer cliff/river boundaries and all 6 solid pillars.
+        /// Eliminates collider ramming and back-and-forth jitter completely.
+        /// </summary>
+        public static Vector3 PickBestContextDirection(Vector3 pos, Vector3 desiredDir, bool preferOpenCenter = false)
+        {
+            Vector3 flatDesired = new Vector3(desiredDir.x, 0f, desiredDir.z);
+            if (flatDesired.sqrMagnitude < 0.0001f) return Vector3.zero;
+            flatDesired.Normalize();
+
+            Vector3 anchorCenter = RemakeArenaBounds.GetCurrentStageCenter();
+            Vector3 toCenter = new Vector3(anchorCenter.x - pos.x, 0f, anchorCenter.z - pos.z);
+            float distCenter = toCenter.magnitude;
+            Vector3 centerDir = distCenter > 0.2f ? (toCenter / distCenter) : Vector3.zero;
+
+            Vector3 bestDir = flatDesired;
+            float bestScore = float.NegativeInfinity;
+
+            for (int i = 0; i < ContextSteerRays.Length; i++)
+            {
+                Vector3 cand = ContextSteerRays[i];
+
+                // Sample both near-step and lookahead-step so AI curves smoothly BEFORE reaching a wall or pillar
+                Vector3 pMid = pos + cand * (AutoLookaheadDist * 0.55f);
+                Vector3 pFar = pos + cand * AutoLookaheadDist;
+
+                float align = Vector3.Dot(cand, flatDesired);
+                float clearMid = EvaluatePositionClearanceScore(pMid);
+                float clearFar = EvaluatePositionClearanceScore(pFar);
+                float centerBonus = preferOpenCenter ? Vector3.Dot(cand, centerDir) * 0.45f : (distCenter > 9.0f ? Vector3.Dot(cand, centerDir) * 0.35f : 0f);
+
+                float total = align * 2.15f + clearMid * 1.45f + clearFar * 0.95f + centerBonus;
+                if (total > bestScore)
+                {
+                    bestScore = total;
+                    bestDir = cand;
+                }
+            }
+
+            bestDir.y = 0f;
+            return bestDir.sqrMagnitude > 0.001f ? bestDir.normalized : flatDesired;
+        }
+
         public static Vector3 ComputeArenaSafetySteer(Vector3 pos)
         {
             Vector3 steer = Vector3.zero;
+            if (RemakeArenaBounds.IsLinearMode)
+            {
+                // Push gently inward from linear room/corridor walls without interfering with forward corridor passage!
+                Vector3 padded = RemakeArenaBounds.ClampAndSlide(pos, 1.75f);
+                Vector3 inward = new Vector3(padded.x - pos.x, 0f, padded.z - pos.z);
+                if (inward.sqrMagnitude > 0.01f)
+                    steer += inward * 1.35f;
+                return steer;
+            }
             Vector3 flatPos = new Vector3(pos.x, 0f, pos.z);
             float r = flatPos.magnitude;
 
@@ -869,16 +1117,11 @@ namespace KhiVanChiTu.Remake
             Vector3 flat = new Vector3(pos.x, 0f, pos.z);
             float r = flat.magnitude;
             if (r < 0.35f)
-            {
-                // Start cleanly moving out toward the open patrol ring
                 return new Vector3(orbitSign >= 0f ? 0.85f : -0.85f, 0f, 0.52f).normalized;
-            }
 
             Vector3 radialOut = flat / r;
             float sign = orbitSign >= 0f ? 1f : -1f;
             Vector3 tangent = new Vector3(-radialOut.z * sign, 0f, radialOut.x * sign);
-
-            // Gentle spring pull toward AutoOrbitPreferredRadius (6.2m) so player smoothly circles the open arena
             float radialErr = Mathf.Clamp((AutoOrbitPreferredRadius - r) / 4.2f, -1f, 1f);
             Vector3 combined = tangent * 1.15f + radialOut * (radialErr * 0.72f);
             combined.y = 0f;
@@ -896,44 +1139,50 @@ namespace KhiVanChiTu.Remake
             bool ridingActive)
         {
             Vector3 safety = ComputeArenaSafetySteer(playerPos);
-            Vector3 orbit = ComputeArenaOrbitDirection(playerPos, orbitSign);
+            Vector3 flatPos = new Vector3(playerPos.x, 0f, playerPos.z);
 
-            // Always keep patrolling the open arena even between waves or when monsters are far away
+            // 1. Between waves (no monsters): glide calmly back toward the open center of the active stage and hold stance
             if (!hasThreat)
             {
-                Vector3 patrol = orbit + safety;
-                patrol.y = 0f;
-                return patrol.sqrMagnitude > 0.001f ? patrol.normalized : orbit;
+                Vector3 stageCenter = RemakeArenaBounds.GetCurrentStageCenter();
+                Vector3 rel = flatPos - new Vector3(stageCenter.x, 0f, stageCenter.z);
+                if (rel.magnitude > 4.2f)
+                {
+                    Vector3 toCenter = -rel.normalized;
+                    return PickBestContextDirection(playerPos, toCenter + safety * 0.6f, preferOpenCenter: true);
+                }
+                return Vector3.zero;
             }
 
             Vector3 toNearest = nearestPos - playerPos;
             toNearest.y = 0f;
-            Vector3 towardDir = toNearest.sqrMagnitude > 0.001f ? toNearest.normalized : orbit;
+            Vector3 towardDir = toNearest.sqrMagnitude > 0.001f ? toNearest.normalized : Vector3.forward;
 
-            // Crowded / Sword Riding / Close-swarm -> active open-space kiting (never stops in corner!)
-            bool shouldKite = ridingActive || nearbyCount >= 3 || (nearbyCount >= 2 && nearestDist < 3.0f);
-            if (shouldKite)
+            // 2. Heavily surrounded by dense swarm (>= 5 monsters within close radius) -> clean tactical step toward open center
+            if (nearbyCount >= 5 && nearestDist <= 3.1f)
             {
                 Vector3 rep = repulsionDir.sqrMagnitude > 0.001f ? repulsionDir : -towardDir;
-                Vector3 kite = rep * 1.35f + orbit * 1.10f + safety * 1.65f;
-                // Keep loose engagement radius so monsters don't drop off-screen when far away
-                if (nearestDist > 7.5f)
-                    kite += towardDir * 0.65f;
-                kite.y = 0f;
-                return kite.sqrMagnitude > 0.001f ? kite.normalized : orbit;
+                Vector3 escapeGoal = rep * 1.25f + safety * 1.55f;
+                return PickBestContextDirection(playerPos, escapeGoal, preferOpenCenter: true);
             }
 
-            // Light engagement (1-2 monsters): sweep toward target while continuously orbiting & avoiding walls!
-            Vector3 sweep;
-            if (nearestDist > 5.5f)
-                sweep = towardDir * 0.95f + orbit * 0.65f + safety * 1.40f;
-            else if (nearestDist < 1.9f)
-                sweep = orbit * 1.25f - towardDir * 0.45f + safety * 1.50f;
-            else
-                sweep = orbit * 1.10f + towardDir * 0.35f + safety * 1.45f;
+            // 3. If pushed into boundary/pillar buffer zone while fighting, smoothly re-center away from collider before engaging
+            if (safety.sqrMagnitude > 1.25f)
+            {
+                Vector3 recenter = safety.normalized * 1.35f + towardDir * 0.45f;
+                return PickBestContextDirection(playerPos, recenter, preferOpenCenter: true);
+            }
 
-            sweep.y = 0f;
-            return sweep.sqrMagnitude > 0.001f ? sweep.normalized : orbit;
+            // 4. Combat-First Pursuit & Engage: walk straight (context-steered around pillars/edges) into melee strike range,
+            //    then hold steady fighting stance to land full 3-hit combos + skills cleanly!
+            float engageStopDist = ridingActive ? (SwordRidingAttackRange * 0.84f) : (MeleeEngageRange * 0.84f);
+            if (nearestDist > engageStopDist)
+            {
+                return PickBestContextDirection(playerPos, towardDir, preferOpenCenter: false);
+            }
+
+            // Already inside strike range and safely away from map colliders -> hold steady stance & strike!
+            return Vector3.zero;
         }
 
         private void EnsureMountSwordVisual()
@@ -1022,7 +1271,22 @@ namespace KhiVanChiTu.Remake
             if (_mountSwordGo.activeSelf != visible)
             {
                 _mountSwordGo.SetActive(visible);
-                if (visible && _mountHiltParticles != null) _mountHiltParticles.Play();
+                if (_mountHiltParticles != null)
+                {
+                    if (visible)
+                    {
+                        var budget = RenderQualityBudget.ResolveCurrent();
+                        var tr = _mountHiltParticles.trails;
+                        tr.enabled = budget.enableSwordHiltParticleTrails;
+                        var em = _mountHiltParticles.emission;
+                        em.rateOverTime = budget.enableSwordHiltParticleTrails ? 20f : 6f;
+                        _mountHiltParticles.Play();
+                    }
+                    else
+                    {
+                        _mountHiltParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    }
+                }
             }
         }
 
@@ -1133,9 +1397,16 @@ namespace KhiVanChiTu.Remake
                 tipGo.transform.localPosition = new Vector3(0f, 0f, -0.82f);
                 var tr = tipGo.AddComponent<TrailRenderer>();
                 var bank = RemakeStylizedVfxBankSO.Load();
-                tr.sharedMaterial = bank != null && bank.matSoftStreak != null
-                    ? bank.matSoftStreak
-                    : new Material(Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default"));
+                if (bank != null && bank.matSoftStreak != null)
+                {
+                    tr.sharedMaterial = bank.matSoftStreak;
+                }
+                else
+                {
+                    var fallbackMat = new Material(Shader.Find("KhiVanChiTu/VFX/XianxiaSoftParticle") ?? Shader.Find("Sprites/Default"));
+                    _ownedRuntimeMats.Add(fallbackMat);
+                    tr.sharedMaterial = fallbackMat;
+                }
                 tr.time = 0.16f;
                 tr.minVertexDistance = 0.04f;
                 tr.startWidth = 0.26f;
@@ -1153,26 +1424,7 @@ namespace KhiVanChiTu.Remake
 
         private static float ComputeStaticHandBoneScale(Transform handBone, Transform visualRoot)
         {
-            if (handBone == null) return 1.25f;
-            float accum = 1f;
-            Transform cur = handBone;
-            int guard = 0;
-            while (cur != null && cur != visualRoot && guard++ < 32)
-            {
-                Vector3 ls = cur.localScale;
-                float mag = Mathf.Max(Mathf.Abs(ls.x), Mathf.Max(Mathf.Abs(ls.y), Mathf.Abs(ls.z)));
-                if (mag > 0.001f) accum *= mag;
-                cur = cur.parent;
-            }
-            if (visualRoot != null)
-            {
-                Vector3 vr = visualRoot.localScale;
-                float vMag = Mathf.Max(Mathf.Abs(vr.x), Mathf.Max(Mathf.Abs(vr.y), Mathf.Abs(vr.z)));
-                if (vMag > 0.05f) accum *= vMag;
-            }
-            // Multiply by canonical playerTransform resting scale (1.25f) rather than transient respawn-dissolve lossyScale!
-            const float CanonicalPlayerRootScale = 1.25f;
-            return Mathf.Clamp(accum * CanonicalPlayerRootScale, 0.25f, 500f);
+            return CharacterRigSocketUtility.ComputeStaticHandBoneScale(handBone, visualRoot);
         }
 
         public void EnsureHandSwordScaleSynced()

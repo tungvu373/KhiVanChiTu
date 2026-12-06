@@ -65,6 +65,93 @@ namespace KhiVanChiTu.Remake
         public event Action<RemakeItemAcquiredPayload> OnItemAcquired;
         public event Action<string, float> OnStagePacingUpdated;
         public event Action<RemakeStageRunSummaryPayload> OnStageRunSummaryReady;
+        public event Action<double, double> OnCombatPowerChanged; // (oldPower, newPower) for Rolling CP Banner
+        public event Action<bool, float> OnInjurySeclusionChanged; // (active, remainingSeconds)
+
+        public const int InjurySeclusionDurationSec = 300; // 5 phút Bế Quan Trị Thương khi thua Tỷ Thí Thời Gian Thực
+        private double _lastBroadcastCombatPower = -1.0;
+        private bool _cpDeltaCheckPending;
+        private bool _wasInInjurySeclusion;
+
+        public static long GetAuthoritativeUtcNowMs()
+        {
+            var online = RemakeOnlineService.Instance;
+            return online != null ? online.GetAuthoritativeUtcNowMs() : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        }
+
+        public static long GetAuthoritativeUtcNowSeconds() => GetAuthoritativeUtcNowMs() / 1000L;
+
+        public static long GetAuthoritativeUtcNowTicks() =>
+            DateTimeOffset.FromUnixTimeMilliseconds(GetAuthoritativeUtcNowMs()).UtcTicks;
+
+        public bool IsInInjurySeclusion
+        {
+            get
+            {
+                var save = SaveService.Current;
+                if (save == null || save.injurySeclusionEndUtcSeconds <= 0) return false;
+                return save.injurySeclusionEndUtcSeconds > GetAuthoritativeUtcNowSeconds();
+            }
+        }
+
+        public float InjurySeclusionRemainingSec
+        {
+            get
+            {
+                var save = SaveService.Current;
+                if (save == null || save.injurySeclusionEndUtcSeconds <= 0) return 0f;
+                long rem = save.injurySeclusionEndUtcSeconds - GetAuthoritativeUtcNowSeconds();
+                return rem > 0 ? rem : 0f;
+            }
+        }
+
+        public void StartInjurySeclusion(int durationSec = InjurySeclusionDurationSec)
+        {
+            var save = SaveService.Current;
+            if (save == null) return;
+            int sec = Mathf.Max(1, durationSec);
+            save.injurySeclusionEndUtcSeconds = GetAuthoritativeUtcNowSeconds() + sec;
+            _wasInInjurySeclusion = true;
+            SaveService.Save();
+            OnInjurySeclusionChanged?.Invoke(true, sec);
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.Warning, $"Thua tỷ thí! Trị Thương {sec / 60} phút (tạm khóa chiến đấu).", true, RemakeNotifyZone.GrandTop);
+        }
+
+        public void ClearInjurySeclusionForTest()
+        {
+            var save = SaveService.Current;
+            if (save == null) return;
+            save.injurySeclusionEndUtcSeconds = 0;
+            _wasInInjurySeclusion = false;
+            OnInjurySeclusionChanged?.Invoke(false, 0f);
+            OnStatsChanged?.Invoke();
+        }
+
+        public void ResetCombatPowerBaseline()
+        {
+            EnsureStatCache();
+            _lastBroadcastCombatPower = GetPlayerCombatPowerEstimate();
+            _cpDeltaCheckPending = false;
+        }
+
+        public void BroadcastCombatPowerDeltaNow()
+        {
+            _cpDeltaCheckPending = false;
+            EnsureStatCache();
+            double now = GetPlayerCombatPowerEstimate();
+            if (_lastBroadcastCombatPower < 0.0)
+            {
+                _lastBroadcastCombatPower = now;
+                return;
+            }
+            if (Math.Abs(now - _lastBroadcastCombatPower) >= 1.0)
+            {
+                double oldP = _lastBroadcastCombatPower;
+                _lastBroadcastCombatPower = now;
+                OnCombatPowerChanged?.Invoke(oldP, now);
+            }
+        }
 
         // V6: 2-Minute (120s) Timed Survival Stage State & Live Run Accumulators
         public const float StageSurvivalDurationSec = 120f;
@@ -101,7 +188,7 @@ namespace KhiVanChiTu.Remake
         /// </summary>
         public bool TickStageSurvivalTimer(float dt)
         {
-            if (dt <= 0f || IsRespawning || IsInTribulation || !IsTimedSurvivalStageActive) return false;
+            if (dt <= 0f || IsRespawning || IsInTribulation || IsInInjurySeclusion || !IsTimedSurvivalStageActive) return false;
             StageSurvivalElapsedSec = Mathf.Min(StageSurvivalDurationSec, StageSurvivalElapsedSec + dt);
             if (StageSurvivalElapsedSec >= StageSurvivalDurationSec)
             {
@@ -179,12 +266,13 @@ namespace KhiVanChiTu.Remake
             if (RemakeArenaController.Instance != null)
             {
                 if (advancedToNext)
-                    RemakeArenaController.Instance.BeginStageOutroTransition(() => RemakeArenaController.Instance?.ResetForStageChange());
+                    RemakeArenaController.Instance.BeginStageOutroTransition(SyncArenaOrReturnToCampaignScene);
                 else
-                    RemakeArenaController.Instance.ResetForStageChange();
+                    SyncArenaOrReturnToCampaignScene();
             }
         } // (label, secondsRemaining; empty/0 when cleared)
         public event Action<double> OnFormationShieldReflected;
+        public event Action<double> OnPlayerHurtApplied;
 
         public double FormationShieldHp { get; private set; }
         public double FormationShieldMaxHp { get; private set; }
@@ -246,8 +334,11 @@ namespace KhiVanChiTu.Remake
         private bool _batchQuestDirty;
         private bool _batchPendingArenaReset;
         private bool _batchPendingCheckpoint;
+        private bool _challengeTransitionPending;
+        private float _bossFightElapsedSec;
 
         private bool _statCacheDirty = true;
+        private readonly Dictionary<string, int> _daoVanScratch = new Dictionary<string, int>(20, StringComparer.Ordinal);
         private float _cachedSwordDmgMult = 1f;
         private float _cachedSwordSpeedMult = 1f;
         private float _cachedArmorPen;
@@ -258,6 +349,7 @@ namespace KhiVanChiTu.Remake
         private float _cachedCritChance = 0.08f;
         private double _cachedCritDmgMult = 2.0;
         private double _cachedTotalSwordAtk = 10.0;
+        private double _cachedFlatSwordAtk;
         private float _cachedBodyLeechPct;
         private float _cachedHerbMult = 1f;
         private float _cachedOreMult = 1f;
@@ -265,8 +357,24 @@ namespace KhiVanChiTu.Remake
         private float _cachedSwordDropMult = 1f;
         private float _cachedCdRate = 1f;
         private float _cachedMpRegen = 7.5f;
+        private double _cachedCombatPower = -1.0;
+        private double _cachedCpMaxHp = -1.0;
+        private bool _cachedCpRiding;
+        private int _cachedCpSkillHash;
 
-        public void InvalidateStatCache() => _statCacheDirty = true;
+        // Cached StageSpec for O(1) zero-alloc GetCurrentStageSpec()
+        private ActStageDatabaseSO _cachedStageDbRef;
+        private int _cachedStageDiff = -1;
+        private int _cachedStageAct = -1;
+        private int _cachedStageNum = -1;
+        private ActStageDatabaseSO.StageSpec _cachedCurrentStageSpec;
+
+        public void InvalidateStatCache()
+        {
+            _statCacheDirty = true;
+            _cachedCombatPower = -1.0;
+            _cpDeltaCheckPending = true;
+        }
 
         public void BeginAoEDamageBatch()
         {
@@ -287,6 +395,7 @@ namespace KhiVanChiTu.Remake
             _batchStatsDirty = false;
             _batchStageDirty = false;
             _batchQuestDirty = false;
+            _challengeTransitionPending = false;
 
             bool checkpoint = _batchPendingCheckpoint;
             _batchPendingCheckpoint = false;
@@ -324,6 +433,7 @@ namespace KhiVanChiTu.Remake
         public float LoiPhatCooldownRemaining => _skillCooldowns[0];
         public float LoiPhatCooldownTotal => SkillBaseCooldowns[0];
         public bool IsBreakthroughReady =>
+            !(SaveService.Current.realmIndex >= CultivationTable.RealmNames.Length - 1 && SaveService.Current.subStage >= 10) &&
             CultivationTable.RequiresBreakthroughAt(SaveService.Current.subStage) &&
             SaveService.Current.tuVi >= GetRequiredTuViForCurrent() &&
             !IsInTribulation && !IsRespawning;
@@ -363,7 +473,8 @@ namespace KhiVanChiTu.Remake
         public double ActiveBossMaxHp { get; private set; }
         public float ActiveBossTimeRemaining { get; private set; }
         public const float BossTimeLimit = 60.0f;
-        public const float DemonTowerTimeLimit = 55f;
+        public const float DemonTowerTimeLimit = 180f;   // 3 minutes for 3-stage linear floor (A -> B -> C)
+        public const float SecretRealmTimeLimit = 300f;  // 5 minutes for 4-stage linear realm (A -> B -> C -> Boss)
 
         // V3 Tactical Boss X-10 Shield-Break State (Pha Ho The)
         public bool BossShieldActive { get; private set; }
@@ -401,17 +512,19 @@ namespace KhiVanChiTu.Remake
             if (mode == RemakeArenaMode.DemonTower)
             {
                 bool towerBoss = (towerFloor % 5 == 0);
-                totalWaves = 2;
-                int hordeTotal = Mathf.Clamp(128 + (towerFloor / 5) * 4, 128, 180);
-                waveCounts = towerBoss ? new[] { 75, 1 } : new[] { hordeTotal / 2, hordeTotal - (hordeTotal / 2) };
+                totalWaves = 3; // 3 Linear Stages per floor: Sảnh A -> Cầu B -> Đài Tầng C
+                int extra = Mathf.Clamp((towerFloor / 10) * 2, 0, 12);
+                waveCounts = towerBoss
+                    ? new[] { 34 + extra, 40 + extra, 1 }
+                    : new[] { 32 + extra, 38 + extra, 42 + extra };
                 finalWaveIsBoss = towerBoss;
                 return;
             }
             if (mode == RemakeArenaMode.SecretRealm)
             {
-                totalWaves = 2;
-                waveCounts = new[] { 64, 68 }; // 132 pure-species streaming horde enemies
-                finalWaveIsBoss = false;
+                totalWaves = 4; // 4 Linear Stages: A -> B -> C -> Boss Sanctum (final Guardian Boss!)
+                waveCounts = new[] { 24, 30, 34, 1 };
+                finalWaveIsBoss = true;
                 return;
             }
             if (isBossStage)
@@ -432,21 +545,38 @@ namespace KhiVanChiTu.Remake
                 SceneFlowController.Instance != null &&
                 SceneFlowController.Instance.IsInGame)
             {
-                string expected = SceneFlowController.GetWorldSceneForAct(SaveService.Current.activeAct);
+                var save = SaveService.Current;
+                string expected = SceneFlowController.GetWorldSceneForAct(save.activeAct);
                 if (SceneFlowController.Instance.ActiveWorldSceneName != expected)
                 {
                     SceneFlowController.Instance.ReturnToCampaignWorld();
                     return;
                 }
+                string stageTitle = $"{ActStageDatabaseSO.GetDifficultyLabel((RemakeDifficulty)save.activeDifficulty)} · Ải {save.activeAct + 1}-{save.activeStage}";
+                SceneFlowController.Instance.TransitionWithinActiveArena(stageTitle, () => RemakeArenaController.Instance?.ResetForStageChange());
+                return;
             }
+            SceneFlowController.FlushAllCombatAndVfxForTransition();
             RemakeArenaController.Instance?.ResetForStageChange();
+        }
+
+        /// <summary>
+        /// Phase 10: Clears transient combat locks/boss flags during scene or stage transition without altering player save/progression.
+        /// </summary>
+        public void CancelActiveCombatSkillsForTransition()
+        {
+            _aoeBatchDepth = 0;
+            _batchStatsDirty = false;
+            _batchStageDirty = false;
+            _batchQuestDirty = false;
+            SetActiveBoss(false, "", 0, 0);
         }
 
         // V2 Active Engagement: Ky Ngo Linh Co (25s floating orb every ~160s)
         public bool HasKyNgoAvailable { get; private set; }
         public float KyNgoTimeRemaining { get; private set; }
-        public bool IsTuViDoubleBuffActive => SaveService.Current.tuViDoubleBuffEndUtcTicks > DateTime.UtcNow.Ticks;
-        public float TuViDoubleBuffRemainingSec => (float)Math.Max(0, (SaveService.Current.tuViDoubleBuffEndUtcTicks - DateTime.UtcNow.Ticks) / 10_000_000.0);
+        public bool IsTuViDoubleBuffActive => SaveService.Current.tuViDoubleBuffEndUtcTicks > GetAuthoritativeUtcNowTicks();
+        public float TuViDoubleBuffRemainingSec => (float)Math.Max(0, (SaveService.Current.tuViDoubleBuffEndUtcTicks - GetAuthoritativeUtcNowTicks()) / 10_000_000.0);
 
         private static readonly float[] SkillBaseCooldowns = { 15.0f, 24.0f, 34.0f, 45.0f };
         private static readonly float[] SkillMpCosts = { 30f, 40f, 55f, 65f };
@@ -486,12 +616,27 @@ namespace KhiVanChiTu.Remake
                 stageDatabase = Resources.Load<ActStageDatabaseSO>("ActStageDatabase");
             _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
             RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
+            _wasInInjurySeclusion = IsInInjurySeclusion;
             RestorePendingActions();
         }
 
-        public void ReloadFromActiveProfile()
+        private void OnDestroy()
         {
-            if (Instance == null) Instance = this;
+            if (Instance == this) Instance = null;
+        }
+
+        public void GrantBonusTuVi(double amount)
+        {
+            if (amount <= 0.0 || double.IsNaN(amount) || double.IsInfinity(amount)) return;
+            AddTuViWithAutoLevel(amount);
+            SaveService.Save();
+            OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
+        }
+
+        public void ResetSessionTransientState()
+        {
             ActiveArenaMode = RemakeArenaMode.Campaign;
             HasKyNgoAvailable = false;
             KyNgoTimeRemaining = 0f;
@@ -500,12 +645,104 @@ namespace KhiVanChiTu.Remake
             IsRespawning = false;
             RespawnTimeRemaining = 0f;
             RespawnReasonText = null;
+            IsInTribulation = false;
+            TribulationTimeRemaining = 0f;
+            TribulationStrikesDone = 0;
+            _tribulationSelectedPill = null;
+            _tribulationPillConsumed = false;
+            _tribulationPreRolledOutcome = null;
+            IsBrewingPill = false;
+            BrewTimeRemaining = 0f;
             _realmLockToastCooldown = 0f;
             _gateCapToastSentForStage = false;
-            _kyNgoSpawnTimer = SaveService.IsTestAllProfileActive ? 6f : 95f;
+            _isEnteringChallenge = false;
+            _secretRealmSettledForCurrentRun = false;
+            IsAwaitingOreWave2Decision = false;
+            OreWave3Approved = false;
+            HerbGuardBloomTiers = 0;
+            PendingPvpBattleReport = null;
+            _pvpReportFinalized = false;
+            _aoeBatchDepth = 0;
+            _batchStatsDirty = false;
+            _batchStageDirty = false;
+            _batchQuestDirty = false;
+            _batchPendingArenaReset = false;
+            _batchPendingCheckpoint = false;
+            _challengeTransitionPending = false;
+            _bossFightElapsedSec = 0f;
+            LastOfflineSummary = null;
+            LastStageRunSummary = null;
+            ActiveReforgePreview = null;
+            FormationShieldHp = 0;
+            FormationShieldMaxHp = 0;
+            ResetStageRunStats();
+            ResetBossShieldState();
+            ClearPendingRevealsForProfileSwitch();
+            RemakeDrawerViews.ResetUiStateForProfileSwitch();
             Array.Clear(_skillCooldowns, 0, _skillCooldowns.Length);
             SetActiveBoss(false, "", 0, 0);
+            TimeScaleCoordinator.ForceResetToNormal();
+            _cachedCurrentStageSpec = null;
+            InvalidateStatCache();
+        }
+
+        private void ClearChallengeTransientFlags()
+        {
+            _isEnteringChallenge = false;
+            _secretRealmSettledForCurrentRun = false;
+            IsAwaitingOreWave2Decision = false;
+            OreWave3Approved = false;
+            HerbGuardBloomTiers = 0;
+        }
+
+        public void FinalizeActivePvpOnAbandon()
+        {
+            if (ActiveArenaMode == RemakeArenaMode.PvpDuel && PendingPvpBattleReport != null && !_pvpReportFinalized)
+            {
+                FinalizePvpDuelResult(PendingPvpBattleReport);
+            }
+        }
+
+        public static double GetNormalizedStageLinhThachPerKill(ActStageDatabaseSO.StageSpec stage)
+        {
+            return stage.isBossStage ? Math.Max(1.0, Math.Round(stage.linhThachPerKill / 20.0)) : stage.linhThachPerKill;
+        }
+
+        public void RescueUnstuckPlayer()
+        {
+            FinalizeActivePvpOnAbandon();
+            PendingPvpBattleReport = null;
+            ClearChallengeTransientFlags();
+            IsRespawning = false;
+            RespawnTimeRemaining = 0f;
+            TimeScaleCoordinator.ForceResetToNormal();
+            if (ActiveArenaMode != RemakeArenaMode.Campaign)
+            {
+                ActiveArenaMode = RemakeArenaMode.Campaign;
+                SetActiveBoss(false, "", 0, 0);
+            }
+            ResetStageRunStats();
+            var arena = RemakeArenaController.Instance;
+            if (arena != null && arena.PlayerTransformRef != null)
+                arena.PlayerTransformRef.position = Vector3.zero;
             RecomputePlayerVitals(true);
+            SyncArenaOrReturnToCampaignScene();
+            SaveService.Save();
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.QuestDiary, "Đã đưa nhân vật về vị trí an toàn!", false, RemakeNotifyZone.GrandTop);
+        }
+
+        public void ReloadFromActiveProfile()
+        {
+            if (Instance == null) Instance = this;
+            ResetSessionTransientState();
+            if (SaveService.IsDebugUnlimitedProfileActive && SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                RemakeSaveData.ApplyDebugUnlimitedTopUp(SaveService.Current);
+            _kyNgoSpawnTimer = (SaveService.IsTestAllProfileActive || SaveService.IsDebugUnlimitedProfileActive) ? 6f : 95f;
+            RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
+            _wasInInjurySeclusion = IsInInjurySeclusion;
             RestorePendingActions();
             OnStatsChanged?.Invoke();
             OnStageChanged?.Invoke();
@@ -601,8 +838,12 @@ namespace KhiVanChiTu.Remake
             SaveService.Save();
         }
 
+        private float _lastHeavyStageSelectTime = -10f;
+        private float _lastHeavyBatchActionTime = -10f;
+
         private void Update()
         {
+            SaveService.FlushPendingSaveIfNeeded(false);
             var save = SaveService.Current;
             if (!save.hasCreatedCharacter) return;
             if (SceneFlowController.Instance == null || !SceneFlowController.Instance.IsInGame) return;
@@ -610,6 +851,27 @@ namespace KhiVanChiTu.Remake
             float dt = Time.deltaTime;
             if (_realmLockToastCooldown > 0f) _realmLockToastCooldown = Mathf.Max(0f, _realmLockToastCooldown - dt);
             EnsureStatCache();
+            if (_cpDeltaCheckPending) BroadcastCombatPowerDeltaNow();
+
+            // Tick 5-Minute Injury Seclusion recovery (auto-heals & resumes farming when timer completes!)
+            bool inInjuryNow = IsInInjurySeclusion;
+            if (_wasInInjurySeclusion && !inInjuryNow)
+            {
+                _wasInInjurySeclusion = false;
+                save.injurySeclusionEndUtcSeconds = 0;
+                PlayerCurrentHp = PlayerMaxHp;
+                SaveService.RequestDeferredSave();
+                OnInjurySeclusionChanged?.Invoke(false, 0f);
+                OnStatsChanged?.Invoke();
+                Notify(RemakeNotifyCategory.Breakthrough, "Thương thế đã hồi phục hoàn toàn! Tiếp tục xuất quan lịch luyện!", false, RemakeNotifyZone.GrandTop);
+            }
+            else if (inInjuryNow)
+            {
+                _wasInInjurySeclusion = true;
+                // Gentle passive HP recovery during seclusion
+                if (PlayerCurrentHp < PlayerMaxHp)
+                    PlayerCurrentHp = Math.Min(PlayerMaxHp, PlayerCurrentHp + PlayerMaxHp * 0.015 * dt);
+            }
             for (int i = 0; i < 4; i++)
             {
                 if (_skillCooldowns[i] > 0f)
@@ -665,7 +927,7 @@ namespace KhiVanChiTu.Remake
                 for (int slot = 0; slot < 4; slot++)
                 {
                     if (GetSkillAuto(slot) && IsSkillUnlocked(slot) &&
-                        _skillCooldowns[slot] <= 0f && PlayerCurrentMp >= SkillMpCosts[slot])
+                        _skillCooldowns[slot] <= 0f && PlayerCurrentMp >= GetSkillMpCost(slot))
                     {
                         TryCastSkill(slot);
                         break; // Space out automatic casts cleanly 1 frame apart
@@ -676,6 +938,7 @@ namespace KhiVanChiTu.Remake
             // Boss 60s timeout & V3 Tactical Boss Shield-Break cycle
             if (ActiveArenaMode == RemakeArenaMode.Campaign && HasActiveBoss)
             {
+                _bossFightElapsedSec += dt;
                 ActiveBossTimeRemaining -= dt;
                 if (ActiveBossTimeRemaining <= 0f)
                 {
@@ -687,12 +950,14 @@ namespace KhiVanChiTu.Remake
                     AdvanceBossShieldCycle(dt);
                 }
             }
-            else if (ActiveArenaMode != RemakeArenaMode.Campaign)
+            else if (ActiveArenaMode != RemakeArenaMode.Campaign && ActiveArenaMode != RemakeArenaMode.PvpDuel)
             {
                 ChallengeModeTimeRemaining -= dt;
                 if (ChallengeModeTimeRemaining <= 0f)
                 {
+                    ClearChallengeTransientFlags();
                     ActiveArenaMode = RemakeArenaMode.Campaign;
+                    ResetStageRunStats();
                     SetActiveBoss(false, "", 0, 0);
                     PlayerCurrentHp = PlayerMaxHp;
                     SyncArenaOrReturnToCampaignScene();
@@ -707,7 +972,9 @@ namespace KhiVanChiTu.Remake
                 if (HasKyNgoAvailable)
                 {
                     KyNgoTimeRemaining -= dt;
-                    if ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.WhiteFox && KyNgoTimeRemaining <= 18f)
+                    var activeComp = RemakeGameDatabaseSO.Active?.companions?.GetCompanion((RemakeCompanionId)save.activeCompanionId);
+                    bool autoCollectKyNgo = activeComp != null ? activeComp.autoCollectKyNgo : (RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.WhiteFox;
+                    if (autoCollectKyNgo && KyNgoTimeRemaining <= 18f)
                     {
                         TryClaimKyNgoChoice(0);
                     }
@@ -734,9 +1001,22 @@ namespace KhiVanChiTu.Remake
         public ActStageDatabaseSO.StageSpec GetCurrentStageSpec()
         {
             var save = SaveService.Current;
-            if (stageDatabase != null)
-                return stageDatabase.GetStage((RemakeDifficulty)save.activeDifficulty, save.activeAct, save.activeStage);
-            return ActStageDatabaseSO.BuildFallbackSpec((RemakeDifficulty)save.activeDifficulty, save.activeAct, save.activeStage);
+            if (_cachedCurrentStageSpec != null &&
+                ReferenceEquals(_cachedStageDbRef, stageDatabase) &&
+                _cachedStageDiff == save.activeDifficulty &&
+                _cachedStageAct == save.activeAct &&
+                _cachedStageNum == save.activeStage)
+            {
+                return _cachedCurrentStageSpec;
+            }
+            _cachedStageDbRef = stageDatabase;
+            _cachedStageDiff = save.activeDifficulty;
+            _cachedStageAct = save.activeAct;
+            _cachedStageNum = save.activeStage;
+            _cachedCurrentStageSpec = stageDatabase != null
+                ? stageDatabase.GetStage((RemakeDifficulty)save.activeDifficulty, save.activeAct, save.activeStage)
+                : ActStageDatabaseSO.BuildFallbackSpec((RemakeDifficulty)save.activeDifficulty, save.activeAct, save.activeStage);
+            return _cachedCurrentStageSpec;
         }
 
         public ActStageDatabaseSO.StageSpec GetStageSpec(RemakeDifficulty diff, int act, int stage)
@@ -755,20 +1035,40 @@ namespace KhiVanChiTu.Remake
         public void CreateOrSelectCharacter(string rawName) =>
             CreateOrSelectCharacter(rawName, SaveService.Current != null ? SaveService.Current.gender : RemakeCharacterGender.Female);
 
-        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender)
+        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender) =>
+            CreateOrSelectCharacter(rawName, gender, 0, 0, 0);
+
+        public void CreateOrSelectCharacter(string rawName, RemakeCharacterGender gender, int hairStyleId, int hairColorId, int faceStyleId)
         {
             var save = SaveService.Current;
-            string clean = string.IsNullOrWhiteSpace(rawName) ? "Thanh Vân Tử" : rawName.Trim();
-            if (clean.Length > 20) clean = clean.Substring(0, 20);
+            string clean = RemakeTextSanitizer.StripRichTextTags(string.IsNullOrWhiteSpace(rawName) ? "Thanh Vân Tử" : rawName).Trim();
+            if (string.IsNullOrEmpty(clean)) clean = "Thanh Vân Tử";
+            if (clean.Length > RemakeTextSanitizer.MaxDaoNameLength) clean = clean.Substring(0, RemakeTextSanitizer.MaxDaoNameLength);
             save.daoName = clean;
             save.gender = gender;
+            save.hairStyleId = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
+            save.hairColorId = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
+            save.faceStyleId = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
             save.hasCreatedCharacter = true;
-            save.lastTickUtcTicks = DateTime.UtcNow.Ticks;
+            save.lastTickUtcTicks = GetAuthoritativeUtcNowTicks();
             RecomputePlayerVitals(true);
+            ResetCombatPowerBaseline();
             SaveService.Save();
             RemakeOnlineService.Instance?.ConnectIfNeeded();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
+        }
+
+        public bool TryUpdateAppearance(int hairStyleId, int hairColorId, int faceStyleId)
+        {
+            var save = SaveService.Current;
+            if (save == null) return false;
+            save.hairStyleId = Mathf.Clamp(hairStyleId, 0, CharacterAppearanceCatalog.MaxHairStyleId);
+            save.hairColorId = Mathf.Clamp(hairColorId, 0, CharacterAppearanceCatalog.MaxHairColorId);
+            save.faceStyleId = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
+            SaveService.Save();
+            OnStatsChanged?.Invoke();
+            return true;
         }
 
         // =========================================================
@@ -873,7 +1173,7 @@ namespace KhiVanChiTu.Remake
             double powerAfter = GetPlayerCombatPowerEstimate();
             CheckDaoVanAndSkillQuest();
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
             string costTxt = spec.costsDaoPoints ? $"{totalCostSpent:0} Điểm Đạo Vận" : $"{CultivationTable.FormatNumber(totalCostSpent)} LT";
@@ -928,7 +1228,7 @@ namespace KhiVanChiTu.Remake
             double powerAfter = GetPlayerCombatPowerEstimate();
             CheckDaoVanAndSkillQuest();
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
             string costTxt = spec.costsDaoPoints ? $"{cost:0} Điểm Đạo Vận" : $"{CultivationTable.FormatNumber(cost)} Linh Thạch";
@@ -1006,63 +1306,165 @@ namespace KhiVanChiTu.Remake
             _statCacheDirty = false;
             var save = SaveService.Current;
 
-            int coreLv = GetDaoVanLevel("core_daotam");
-            int branchSwordLv = GetDaoVanLevel("branch_sword");
-            int swordCritDmgLv = GetDaoVanLevel("sword_crit_dmg");
-            int swordArmorPenLv = GetDaoVanLevel("sword_armor_pierce");
-            int swordMasteryLv = GetDaoVanLevel("sword_mastery");
-            int bodyArmorLv = GetDaoVanLevel("body_armor");
-            int bodyLeechLv = GetDaoVanLevel("body_leech");
-            int branchCultLv = GetDaoVanLevel("branch_cultivation");
-            int cultEnlightLv = GetDaoVanLevel("cult_enlightenment");
-            int branchWealthLv = GetDaoVanLevel("branch_wealth");
-            int wealthOreLv = GetDaoVanLevel("wealth_ore");
-            int wealthFortuneLv = GetDaoVanLevel("wealth_fortune");
-            int branchArtsLv = GetDaoVanLevel("branch_arts");
+            // Single O(N) pass over daoVanNodes instead of 13 separate linear scans
+            _daoVanScratch.Clear();
+            var dvNodes = save.daoVanNodes;
+            if (dvNodes != null)
+            {
+                for (int i = 0; i < dvNodes.Count; i++)
+                {
+                    var e = dvNodes[i];
+                    if (e != null && !string.IsNullOrEmpty(e.nodeId))
+                        _daoVanScratch[e.nodeId] = e.level;
+                }
+            }
+            int Dv(string id) => _daoVanScratch.TryGetValue(id, out int v) ? v : 0;
 
-            int thanhVan = GetEquipSetCount(RemakeEquipSet.ThanhVan);
-            int huyenVu = GetEquipSetCount(RemakeEquipSet.HuyenVu);
-            int danTong = GetEquipSetCount(RemakeEquipSet.DanTong);
+            int coreLv = Dv("core_daotam");
+            int branchSwordLv = Dv("branch_sword");
+            int swordCritDmgLv = Dv("sword_crit_dmg");
+            int swordArmorPenLv = Dv("sword_armor_pierce");
+            int swordMasteryLv = Dv("sword_mastery");
+            int bodyArmorLv = Dv("body_armor");
+            int bodyLeechLv = Dv("body_leech");
+            int branchCultLv = Dv("branch_cultivation");
+            int cultEnlightLv = Dv("cult_enlightenment");
+            int branchWealthLv = Dv("branch_wealth");
+            int wealthOreLv = Dv("wealth_ore");
+            int wealthFortuneLv = Dv("wealth_fortune");
+            int branchArtsLv = Dv("branch_arts");
+            int artsFormLv = Dv("arts_formation");
+
+            // Single O(N) pass over equippedGear for all 6 substats & all 3 set counts (replaces 9 separate scans!)
+            float sumFlatSwordAtk = 0f;
+            float sumSwordDmgPct = 0f;
+            float sumCritChancePct = 0f;
+            float sumTuViGainPct = 0f;
+            float sumLinhThachPct = 0f;
+            int thanhVan = 0, huyenVu = 0, danTong = 0;
+            var gear = save.equippedGear;
+            if (gear != null)
+            {
+                for (int i = 0; i < gear.Count; i++)
+                {
+                    var item = gear[i];
+                    if (item == null) continue;
+                    switch (item.setId)
+                    {
+                        case RemakeEquipSet.ThanhVan: thanhVan++; break;
+                        case RemakeEquipSet.HuyenVu: huyenVu++; break;
+                        case RemakeEquipSet.DanTong: danTong++; break;
+                    }
+                    if (item.substats == null) continue;
+                    int slotEnhance = save.equipSlotEnhanceLevels != null && (int)item.slot < save.equipSlotEnhanceLevels.Length
+                        ? save.equipSlotEnhanceLevels[(int)item.slot] : 0;
+                    float enhMult = 1f + slotEnhance * 0.08f;
+                    for (int j = 0; j < item.substats.Count; j++)
+                    {
+                        var sub = item.substats[j];
+                        float val = sub.value * enhMult;
+                        switch (sub.statType)
+                        {
+                            case RemakeEquipStatType.FlatSwordAtk: sumFlatSwordAtk += val; break;
+                            case RemakeEquipStatType.SwordDamagePct: sumSwordDmgPct += val; break;
+                            case RemakeEquipStatType.CritChancePct: sumCritChancePct += val; break;
+                            case RemakeEquipStatType.TuViGainPct: sumTuViGainPct += val; break;
+                            case RemakeEquipStatType.LinhThachPct: sumLinhThachPct += val; break;
+                        }
+                    }
+                }
+            }
+
+            // Single pass over active main/sub formations (zero Func<FormationSpec, float> delegate allocs!)
+            float formAmp = 1f + artsFormLv * 0.12f;
+            float fSwordDmg = 0f, fSwordSpd = 0f, fDr = 0f, fTuVi = 0f, fCrit = 0f;
+            var allForms = RemakeCatalogs.Formations;
+            if (save.activeMainFormation >= 0 && save.activeMainFormation < allForms.Count &&
+                CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Formation1, save.realmIndex, save.subStage))
+            {
+                var fm = allForms[save.activeMainFormation];
+                fSwordDmg += fm.swordDamagePct;
+                fSwordSpd += fm.swordSpeedPct;
+                fDr += fm.damageReductionPct;
+                fTuVi += fm.tuViPct;
+                fCrit += fm.critChancePct;
+            }
+            if (save.activeSubFormation >= 0 && save.activeSubFormation < allForms.Count &&
+                save.activeSubFormation != save.activeMainFormation &&
+                CultivationTable.IsFeatureUnlocked(RemakeFeatureId.FormationSubSlot, save.realmIndex, save.subStage))
+            {
+                var fm = allForms[save.activeSubFormation];
+                fSwordDmg += fm.swordDamagePct * 0.50f;
+                fSwordSpd += fm.swordSpeedPct * 0.50f;
+                fDr += fm.damageReductionPct * 0.50f;
+                fTuVi += fm.tuViPct * 0.50f;
+                fCrit += fm.critChancePct * 0.50f;
+            }
+            fSwordDmg *= formAmp;
+            fSwordSpd *= formAmp;
+            fDr *= formAmp;
+            fTuVi *= formAmp;
+            fCrit *= formAmp;
+
+            float setSwordPct = 0f, setDrPct = 0f, setMaxHpPct = 0f, setTuViPct = 0f, setAlchemyDummy = 0f;
+            var equipDb = RemakeGameDatabaseSO.Active?.equipment;
+            if (equipDb != null && equipDb.sets != null && equipDb.sets.Count > 0)
+            {
+                equipDb.GetSet(RemakeEquipSet.ThanhVan)?.AccumulateBonuses(thanhVan, ref setSwordPct, ref setDrPct, ref setMaxHpPct, ref setTuViPct, ref setAlchemyDummy);
+                equipDb.GetSet(RemakeEquipSet.HuyenVu)?.AccumulateBonuses(huyenVu, ref setSwordPct, ref setDrPct, ref setMaxHpPct, ref setTuViPct, ref setAlchemyDummy);
+                equipDb.GetSet(RemakeEquipSet.DanTong)?.AccumulateBonuses(danTong, ref setSwordPct, ref setDrPct, ref setMaxHpPct, ref setTuViPct, ref setAlchemyDummy);
+            }
+            else
+            {
+                if (thanhVan >= 2) setSwordPct += 0.15f;
+                if (thanhVan >= 4) setSwordPct += 0.30f;
+                if (thanhVan >= 6) setSwordPct += 0.60f;
+                if (huyenVu >= 2) setDrPct += 0.06f;
+                if (huyenVu >= 4) setDrPct += 0.12f;
+                if (huyenVu >= 6) setDrPct += 0.20f;
+                if (danTong >= 2) setTuViPct += 0.15f;
+                if (danTong >= 4) setTuViPct += 0.30f;
+                if (danTong >= 6) setTuViPct += 0.55f;
+            }
             var companion = (RemakeCompanionId)save.activeCompanionId;
+            var compDef = RemakeGameDatabaseSO.Active?.companions?.GetCompanion(companion);
             int codexEntries = GetCodexUnlockedCount(out _, out _, out _);
             float codexBonus = codexEntries * 0.008f; // +0.8% Sword Dmg & Tu Vi per unlocked Codex entry
-            int ownedCompanions = CountBits(save.unlockedCompanionsMask, 4);
+            // Companion bits are stored at 1..4 (AzureCrane=1..ThunderSpirit=4), so shift >> 1 before counting 4 bits!
+            int ownedCompanions = CountBits(save.unlockedCompanionsMask >> 1, 4);
             float petCollectionBonus = ownedCompanions * 0.05f; // +5% Sword Dmg & HP per owned Spirit Pet
             float alchemistAtkBonus = Mathf.Max(0, save.alchemistRank - 1) * 0.025f; // +2.5% ATK per Alchemist rank
             float flameAtkBonus = Mathf.Max(0, save.spiritFlameTier - 1) * 0.04f; // +4% ATK/Skill power per Spirit Flame tier
             float flameDrBonus = Mathf.Max(0, save.spiritFlameTier - 1) * 0.03f; // +3% DR per Spirit Flame tier
-            float formAmp = 1f + GetDaoVanLevel("arts_formation") * 0.12f;
 
-            // Guaranteed Equipment Slot Enhancement Base Stats (all 6 slots)
+            // Guaranteed Equipment Slot Enhancement Base Stats (all 6 slots) & Equipped Avatar Frame Bonuses
             GetTotalEquipSlotEnhanceBonuses(out float enhFlatAtk, out float enhSwordDmgPct, out _, out _, out float enhDmgRedPct);
+            var frameMeta = CultivationTable.GetAvatarFrameMeta(save.equippedAvatarFrame);
 
             // Sword Damage Mult
             float daoSwordMult = 1f + coreLv * 0.10f + branchSwordLv * 0.15f + bodyLeechLv * 0.10f + swordMasteryLv * 0.28f;
-            float eqSwordPct = (GetEquipmentStatSum(RemakeEquipStatType.SwordDamagePct) + enhSwordDmgPct) / 100f;
-            if (thanhVan >= 2) eqSwordPct += 0.15f;
-            if (thanhVan >= 4) eqSwordPct += 0.30f;
-            if (thanhVan >= 6) eqSwordPct += 0.60f;
-            float formSwordPct = GetFormationBonus(f => f.swordDamagePct) / 100f;
-            float compSwordMult = companion == RemakeCompanionId.ThunderSpirit ? 1.18f : 1.0f;
+            float eqSwordPct = (sumSwordDmgPct + enhSwordDmgPct) / 100f + setSwordPct;
+            float formSwordPct = fSwordDmg / 100f;
+            float compSwordMult = 1f + (compDef != null ? compDef.swordDamagePct : (companion == RemakeCompanionId.ThunderSpirit ? 0.18f : 0f));
             float legacySwordMult = HasLegacyRelic("legacy_ancient_sword_s1") ? 1.15f : 1.0f;
             float ridingSwordMult = (save.swordRidingUnlocked && save.swordRidingLevel > 0)
                 ? (1f + CultivationTable.GetSwordRidingDamageBonus(save.swordRidingLevel))
                 : 1f;
             _cachedSwordDmgMult = daoSwordMult
-                * (1f + eqSwordPct + formSwordPct + codexBonus + petCollectionBonus + alchemistAtkBonus + flameAtkBonus)
+                * (1f + eqSwordPct + formSwordPct + codexBonus + petCollectionBonus + alchemistAtkBonus + flameAtkBonus + frameMeta.atkPct)
                 * compSwordMult * legacySwordMult * ridingSwordMult;
 
             // Sword Speed Mult
             float spd = 1f + coreLv * 0.05f;
             if ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.KiemXuyen) spd += 0.28f;
-            if (companion == RemakeCompanionId.AzureCrane) spd += 0.12f;
+            spd += compDef != null ? compDef.swordSpeedPct : (companion == RemakeCompanionId.AzureCrane ? 0.12f : 0f);
             if (save.swordRidingUnlocked && CultivationTable.GetSwordRidingTier(save.swordRidingLevel) >= 2)
                 spd += 0.12f; // Ngu Kiem Bac 3 passive: +12% Flying Sword speed
-            spd += GetFormationBonus(f => f.swordSpeedPct) / 100f;
+            spd += fSwordSpd / 100f;
             _cachedSwordSpeedMult = spd;
 
             // Armor Pen & Boss Mult (Sword Riding Armor Pen directly counters StoneArmor Elite!)
-            float pen = swordArmorPenLv * 0.06f;
+            float pen = swordArmorPenLv * 0.06f + frameMeta.armorPenPct;
             if ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.PhaGiap) pen += 0.60f;
             if (save.swordRidingUnlocked && save.swordRidingLevel > 0)
                 pen += CultivationTable.GetSwordRidingArmorPen(save.swordRidingLevel);
@@ -1073,48 +1475,42 @@ namespace KhiVanChiTu.Remake
             _cachedBossMult = bossB;
 
             // Damage Reduction
-            float dr = bodyArmorLv * 0.03f + enhDmgRedPct / 100f + flameDrBonus;
-            if (huyenVu >= 2) dr += 0.06f;
-            if (huyenVu >= 4) dr += 0.12f;
-            if (huyenVu >= 6) dr += 0.20f;
-            if (companion == RemakeCompanionId.JadeTurtle) dr += 0.08f;
-            dr += GetFormationBonus(f => f.damageReductionPct) / 100f;
+            float dr = bodyArmorLv * 0.03f + enhDmgRedPct / 100f + flameDrBonus + frameMeta.drPct + setDrPct;
+            dr += compDef != null ? compDef.damageReductionPct : (companion == RemakeCompanionId.JadeTurtle ? 0.08f : 0f);
+            dr += fDr / 100f;
             _cachedDamageReduction = Mathf.Clamp(dr, 0f, 0.72f);
 
             // Tu Vi & Linh Thach Mults
             float daoTuVi = 1f + coreLv * 0.12f + branchCultLv * 0.15f + cultEnlightLv * 0.25f;
-            if (companion == RemakeCompanionId.AzureCrane) daoTuVi += 0.10f;
-            float eqTuVi = GetEquipmentStatSum(RemakeEquipStatType.TuViGainPct) / 100f;
-            if (danTong >= 2) eqTuVi += 0.15f;
-            if (danTong >= 4) eqTuVi += 0.30f;
-            if (danTong >= 6) eqTuVi += 0.55f;
-            float formTuVi = GetFormationBonus(f => f.tuViPct) / 100f;
+            daoTuVi += compDef != null ? compDef.tuViPct : (companion == RemakeCompanionId.AzureCrane ? 0.10f : 0f);
+            float eqTuVi = sumTuViGainPct / 100f + setTuViPct;
+            float formTuVi = fTuVi / 100f;
             float legacyTuViBonus = HasLegacyRelic("legacy_frame_s1") ? 0.05f : 0f;
-            _cachedTuViMultNoKyNgo = daoTuVi * (1f + eqTuVi + formTuVi + codexBonus + legacyTuViBonus);
+            _cachedTuViMultNoKyNgo = daoTuVi * (1f + eqTuVi + formTuVi + codexBonus + legacyTuViBonus + frameMeta.tuViPct);
 
             float daoLt = 1f + branchWealthLv * 0.15f + wealthFortuneLv * 0.30f;
-            if (companion == RemakeCompanionId.WhiteFox) daoLt += 0.15f;
+            daoLt += compDef != null ? compDef.linhThachPct : (companion == RemakeCompanionId.WhiteFox ? 0.15f : 0f);
             if (IsFormationActive(2, out bool form2Sub)) daoLt += (form2Sub ? 0.125f : 0.25f) * formAmp; // Bat Quai Tu Linh Tran +25% LT
-            float eqLt = GetEquipmentStatSum(RemakeEquipStatType.LinhThachPct) / 100f;
-            _cachedLinhThachMult = daoLt * (1f + eqLt);
+            float eqLt = sumLinhThachPct / 100f;
+            _cachedLinhThachMult = daoLt * (1f + eqLt + frameMeta.linhThachPct);
 
             // Crit
-            float crit = 0.08f + branchSwordLv * 0.02f;
+            float crit = 0.08f + branchSwordLv * 0.02f + frameMeta.critChance;
             if ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.KiemXuyen) crit += 0.08f;
-            if (companion == RemakeCompanionId.WhiteFox) crit += 0.06f; // White Fox lucky crit bonus
-            crit += GetEquipmentStatSum(RemakeEquipStatType.CritChancePct) / 100f;
-            crit += GetFormationBonus(f => f.critChancePct) / 100f;
+            crit += compDef != null ? compDef.critChancePct : (companion == RemakeCompanionId.WhiteFox ? 0.06f : 0f);
+            crit += sumCritChancePct / 100f;
+            crit += fCrit / 100f;
             _cachedCritChance = Mathf.Clamp(crit, 0.05f, 0.85f);
-            double ridingCritBonus = (save.swordRidingUnlocked && CultivationTable.GetSwordRidingTier(save.swordRidingLevel) >= 3) ? 0.18 : 0.0;
-            _cachedCritDmgMult = 2.0 + swordCritDmgLv * 0.18 + ridingCritBonus;
+            double ridingCritBonus = (IsSwordRidingActive && CultivationTable.GetSwordRidingTier(save.swordRidingLevel) >= 3) ? 0.18 : 0.0;
+            _cachedCritDmgMult = 2.0 + swordCritDmgLv * 0.18 + ridingCritBonus + frameMeta.critDmgPct;
 
             // Total Sword Attack Power
             int maxSlots = CultivationTable.GetMaxSwordSlotsForRealm(save.realmIndex);
             double total = 0;
             for (int i = 0; i < save.equippedSwordLevels.Count && i < maxSlots; i++)
                 total += CultivationTable.CalculateSwordDamage(save.equippedSwordLevels[i]);
-            double flatBonus = GetEquipmentStatSum(RemakeEquipStatType.FlatSwordAtk) + enhFlatAtk;
-            total += flatBonus;
+            _cachedFlatSwordAtk = sumFlatSwordAtk + enhFlatAtk;
+            total += _cachedFlatSwordAtk;
             _cachedTotalSwordAtk = total <= 0 ? 0.0 : Math.Max(1.0, Math.Round(total * _cachedSwordDmgMult));
 
             // Drop, Leech, CD & MP Regen multipliers
@@ -1127,6 +1523,7 @@ namespace KhiVanChiTu.Remake
             float cdRed = Mathf.Clamp(cultEnlightLv * 0.04f, 0f, 0.35f);
             _cachedCdRate = 1f / (1f - cdRed);
             _cachedMpRegen = 7.5f + formTuVi * 10f;
+            _cachedCombatPower = -1.0;
         }
 
         public float GetSwordDamageMultiplier() { EnsureStatCache(); return _cachedSwordDmgMult; }
@@ -1139,11 +1536,7 @@ namespace KhiVanChiTu.Remake
         public float GetCritChance() { EnsureStatCache(); return _cachedCritChance; }
         public double GetCritDamageMultiplier() { EnsureStatCache(); return _cachedCritDmgMult; }
         public double GetTotalSwordAttackPower() { EnsureStatCache(); return _cachedTotalSwordAtk; }
-        public double GetFlatSwordAttackBonus()
-        {
-            GetTotalEquipSlotEnhanceBonuses(out float enhFlatAtk, out _, out _, out _, out _);
-            return GetEquipmentStatSum(RemakeEquipStatType.FlatSwordAtk) + enhFlatAtk;
-        }
+        public double GetFlatSwordAttackBonus() { EnsureStatCache(); return _cachedFlatSwordAtk; }
         public int GetActiveEquippedSwordCount()
         {
             var save = SaveService.Current;
@@ -1233,12 +1626,16 @@ namespace KhiVanChiTu.Remake
                 _gateCapToastSentForStage = false;
                 leveledUp = true;
 
-                if (save.mainQuestIndex == 2) save.mainQuestProgress = save.subStage;
+                bool grantedDaoPoint = save.subStage == 4 || save.subStage == 7;
+                if (grantedDaoPoint)
+                    save.daoPoints++;
+                if (save.mainQuestIndex == 2) save.mainQuestProgress = save.realmIndex > 0 ? 4 : save.subStage;
                 RecomputePlayerVitals(true);
                 RemakeAudioService.Instance?.PlayMerge();
                 if (RemakeArenaController.Instance != null)
                     RemakeVfxPool.Instance?.SpawnCharacterLevelUpPillar(RemakeArenaController.Instance.PlayerTransformRef, false);
                 string newRealmStr = CultivationTable.GetRealmDisplayName(save.realmIndex, save.subStage);
+                string daoSuffix = grantedDaoPoint ? " · +1 Điểm Đạo Vận" : "";
                 EmitReveal(new RemakeRevealRecord
                 {
                     category = RemakeRevealCategory.CultivationBreakthrough,
@@ -1249,12 +1646,12 @@ namespace KhiVanChiTu.Remake
                     itemTitle = newRealmStr,
                     qualityBadge = "THĂNG TẦNG",
                     codexIconKey = "HUD/nav_breakthrough",
-                    changeLinePrimary = $"Tự động đạt {newRealmStr}",
+                    changeLinePrimary = $"Tự động đạt {newRealmStr}{daoSuffix}",
                     changeLineSecondary = $"Chiến Lực hiện tại: {CultivationTable.FormatNumber(GetPlayerCombatPowerEstimate())}",
                     primaryActionLabel = "Xem Nhân Vật",
                     destination = RemakeRevealDestination.CharacterDetail
                 });
-                Notify(RemakeNotifyCategory.Breakthrough, $"Tu vi tinh tiến! Tự động lên {newRealmStr}!", false, RemakeNotifyZone.GrandTop);
+                Notify(RemakeNotifyCategory.Breakthrough, $"Tu vi tinh tiến! Tự động lên {newRealmStr}!{daoSuffix}", false, RemakeNotifyZone.GrandTop);
             }
 
             double cap = GetRequiredTuViForCurrent();
@@ -1284,6 +1681,7 @@ namespace KhiVanChiTu.Remake
 
         public void OnMonsterKilled(MonsterDefinitionSO monster, bool wasBoss, Vector3? deathPos, bool wasElite)
         {
+            if (_challengeTransitionPending) return;
             var save = SaveService.Current;
             _killsWindowCount++;
             save.totalKills++;
@@ -1298,8 +1696,11 @@ namespace KhiVanChiTu.Remake
             EnsureStatCache();
             var stage = GetCurrentStageSpec();
             double eliteMult = wasElite ? 2.4 : 1.0;
-            double tuViGain = Math.Round(stage.tuViPerKill * (monster != null ? monster.tuViMultiplier : 1f) * eliteMult * GetTuViMultiplier());
-            double linhThachGain = Math.Round(stage.linhThachPerKill * (monster != null ? monster.linhThachMultiplier : 1f) * eliteMult * GetLinhThachMultiplier());
+            // Boss X-10 StageSpec stores 18x/20x Boss rewards — vanguard mobs MUST grant normal-stage equivalent rewards!
+            double baseTuVi = (stage.isBossStage && !wasBoss) ? Math.Max(1.0, Math.Round(stage.tuViPerKill / 18.0)) : stage.tuViPerKill;
+            double baseLt = (stage.isBossStage && !wasBoss) ? Math.Max(1.0, Math.Round(stage.linhThachPerKill / 20.0)) : stage.linhThachPerKill;
+            double tuViGain = Math.Round(baseTuVi * (monster != null ? monster.tuViMultiplier : 1f) * eliteMult * GetTuViMultiplier());
+            double linhThachGain = Math.Round(baseLt * (monster != null ? monster.linhThachMultiplier : 1f) * eliteMult * GetLinhThachMultiplier());
 
             AddTuViWithAutoLevel(tuViGain);
             save.linhThach += linhThachGain;
@@ -1320,7 +1721,8 @@ namespace KhiVanChiTu.Remake
             if (wasBoss && UnityEngine.Random.value <= Mathf.Clamp(stage.herbDropRate, 0.10f, 0.35f))
             {
                 int tierIdx = Mathf.Clamp(stage.herbTier - 1, 0, save.herbsByTier.Length - 1);
-                int herbQty = Mathf.Max(1, Mathf.RoundToInt(1 * _cachedHerbMult));
+                float rawHerb = Mathf.Max(1f, _cachedHerbMult);
+                int herbQty = Mathf.FloorToInt(rawHerb) + (UnityEngine.Random.value < (rawHerb - Mathf.Floor(rawHerb)) ? 1 : 0);
                 save.herbsByTier[tierIdx] += herbQty;
                 droppedHerb = true;
                 string hName = ActStageDatabaseSO.GetHerbName(tierIdx + 1);
@@ -1332,10 +1734,11 @@ namespace KhiVanChiTu.Remake
             float oreChance = wasBoss ? 0.65f : (wasElite ? 0.08f : 0.012f);
             if (equipUnlocked && UnityEngine.Random.value <= oreChance)
             {
-                int oreQty = Math.Max(1, Mathf.RoundToInt((wasBoss ? 2 : 1) * _cachedOreMult));
+                float rawOre = (wasBoss ? 2f : 1f) * Mathf.Max(1f, _cachedOreMult);
+                int oreQty = Mathf.Max(1, Mathf.FloorToInt(rawOre) + (UnityEngine.Random.value < (rawOre - Mathf.Floor(rawOre)) ? 1 : 0));
                 save.ore += oreQty;
                 if (wasBoss || wasElite)
-                    Notify(RemakeNotifyCategory.LootDrop, $"Nhặt +{oreQty} Huyền Thiết Khoáng!", false, RemakeNotifyZone.CombatTicker);
+                    Notify(RemakeNotifyCategory.LootDrop, $"Nhặt +{oreQty} Huyền Thiết Quặng!", false, RemakeNotifyZone.CombatTicker);
             }
             if (wasBoss)
             {
@@ -1442,6 +1845,11 @@ namespace KhiVanChiTu.Remake
                 save.codexBossesMask |= (1 << Mathf.Clamp(stage.actIndex, 0, 2));
                 if (save.codexBossesMask != prevBossMask) InvalidateStatCache();
 
+                int clearBit = 1 << Mathf.Clamp((int)stage.difficulty * 3 + stage.actIndex, 0, 30);
+                bool wasFirstClearBitUnset = (save.bossFirstClearChoiceShownMask & clearBit) == 0;
+                if (wasFirstClearBitUnset)
+                    save.bossFirstClearChoiceShownMask |= clearBit;
+
                 int nextLinear = Mathf.Min(119, stage.LinearIndex + 1);
                 if (nextLinear > save.highestUnlockedLinearStage)
                 {
@@ -1452,10 +1860,8 @@ namespace KhiVanChiTu.Remake
                         : $"Cần {CultivationTable.GetRealmDisplayName(nextSpec.requiredRealmIndex, nextSpec.requiredSubStage)} để tiến vào.";
                     Notify(RemakeNotifyCategory.BossCombat, $"Hạ Thủ Lĩnh {stage.stageCode}! Mở {nextSpec.stageCode} ({reqTxt}) — Tiếp tục cày Thủ Lĩnh!", false, RemakeNotifyZone.GrandTop);
 
-                    int clearBit = 1 << Mathf.Clamp((int)stage.difficulty * 3 + stage.actIndex, 0, 30);
-                    if ((save.bossFirstClearChoiceShownMask & clearBit) == 0 && stage.LinearIndex < 119)
+                    if (wasFirstClearBitUnset && stage.LinearIndex < 119)
                     {
-                        save.bossFirstClearChoiceShownMask |= clearBit;
                         bool canAdvance = IsStageRealmUnlocked(nextSpec);
                         OnBossFirstClearChoiceRequested?.Invoke(new RemakeBossClearChoicePayload
                         {
@@ -1486,8 +1892,8 @@ namespace KhiVanChiTu.Remake
                     isVictory = true,
                     stageCode = stage.stageCode,
                     stageTitle = stage.stageName,
-                    survivedSeconds = StageSurvivalElapsedSec,
-                    targetSeconds = StageSurvivalDurationSec,
+                    survivedSeconds = Mathf.Max(1f, _bossFightElapsedSec),
+                    targetSeconds = BossTimeLimit,
                     kills = StageRunKills,
                     elitesKilled = StageRunElitesKilled,
                     linhThachGained = StageRunLinhThach,
@@ -1519,7 +1925,7 @@ namespace KhiVanChiTu.Remake
             }
             else if (save.mainQuestIndex == 2)
             {
-                save.mainQuestProgress = save.subStage;
+                save.mainQuestProgress = save.realmIndex > 0 ? 4 : save.subStage;
             }
             else if (save.mainQuestIndex == 7 && save.activeAct >= 1)
             {
@@ -1537,6 +1943,7 @@ namespace KhiVanChiTu.Remake
         {
             if (active && !HasActiveBoss)
             {
+                _bossFightElapsedSec = 0f;
                 ActiveBossTimeRemaining = BossTimeLimit;
                 ResetBossShieldState();
                 _bossShieldCooldown = 10f;
@@ -1623,7 +2030,9 @@ namespace KhiVanChiTu.Remake
             if (!BossShieldActive || BossShieldHp <= 0) return;
             var save = SaveService.Current;
             double mult = fromActiveSkill ? 2.6 : ((RemakeSwordStyle)save.swordStyle == RemakeSwordStyle.PhaGiap ? 1.8 : 1.0);
-            if ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.ThunderSpirit) mult *= 1.20;
+            var shieldComp = RemakeGameDatabaseSO.Active?.companions?.GetCompanion((RemakeCompanionId)save.activeCompanionId);
+            float shieldBreakBonus = shieldComp != null ? shieldComp.bossShieldBreakPct : ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.ThunderSpirit ? 0.20f : 0f);
+            if (shieldBreakBonus > 0f) mult *= (1.0 + shieldBreakBonus);
             BossShieldHp = Math.Max(0, BossShieldHp - rawDamage * mult);
             if (BossShieldHp <= 0)
             {
@@ -1698,20 +2107,20 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        public void OnPlayerDamaged(double dmg)
+        public bool OnPlayerDamaged(double dmg)
         {
-            if (IsInTribulation || IsRespawning) return;
+            if (IsInTribulation || IsRespawning) return false;
             if (RemakePlayerActionController.Instance != null && RemakePlayerActionController.Instance.IsDashInvulnerable)
             {
                 Notify(RemakeNotifyCategory.CombatWave, "Khinh Công · Né Tuyệt Đỉnh!", false, RemakeNotifyZone.CombatTicker);
                 RemakeAudioService.Instance?.PlayCritPing();
-                return;
+                return false;
             }
             float evadeChance = GetPlayerEvasionChance();
             if (evadeChance > 0f && UnityEngine.Random.value <= evadeChance)
             {
                 Notify(RemakeNotifyCategory.CombatWave, "Ngự Kiếm · Lướt Né!", false, RemakeNotifyZone.CombatTicker);
-                return;
+                return false;
             }
             double mitigated = Math.Max(1, dmg * (1.0 - GetDamageReduction()));
             // Formation #5 (Huyen Vu Kim Cang Tran): absorb with active shield & reflect AoE shockwave!
@@ -1724,13 +2133,18 @@ namespace KhiVanChiTu.Remake
                 OnFormationShieldReflected?.Invoke(reflectDmg);
             }
             if (mitigated > 0.0)
+            {
                 PlayerCurrentHp = Math.Max(0, PlayerCurrentHp - mitigated);
+                OnPlayerHurtApplied?.Invoke(mitigated);
+            }
             if (PlayerCurrentHp <= 0)
             {
                 if (ActiveArenaMode != RemakeArenaMode.Campaign)
                 {
+                    ClearChallengeTransientFlags();
                     PlayerCurrentHp = PlayerMaxHp;
                     ActiveArenaMode = RemakeArenaMode.Campaign;
+                    ResetStageRunStats();
                     SetActiveBoss(false, "", 0, 0);
                     SyncArenaOrReturnToCampaignScene();
                     OnStageChanged?.Invoke();
@@ -1746,6 +2160,7 @@ namespace KhiVanChiTu.Remake
                 }
             }
             OnStatsChanged?.Invoke();
+            return mitigated > 0.0;
         }
 
         // =========================================================
@@ -1753,16 +2168,22 @@ namespace KhiVanChiTu.Remake
         // =========================================================
         public bool TrySelectStage(RemakeDifficulty diff, int act, int stageNumber)
         {
-            if (IsInTribulation || SceneFlowController.Instance?.IsTransitioning == true) return false;
+            if (IsInTribulation || IsInInjurySeclusion || ActiveArenaMode == RemakeArenaMode.PvpDuel || SceneFlowController.Instance?.IsTransitioning == true) return false;
+            if (Application.isPlaying && Time.unscaledTime - _lastHeavyStageSelectTime < 0.12f) return false;
+            _lastHeavyStageSelectTime = Time.unscaledTime;
+            var save = SaveService.Current;
+            // Block selecting the identical stage while dead/respawning to prevent canceling the 5s death penalty!
+            if (IsRespawning && save.activeDifficulty == (int)diff && save.activeAct == act && save.activeStage == stageNumber)
+                return false;
             var spec = GetStageSpec(diff, act, stageNumber);
-            if (spec.LinearIndex > SaveService.Current.highestUnlockedLinearStage)
+            if (spec.LinearIndex > save.highestUnlockedLinearStage)
             {
-                Notify(RemakeNotifyCategory.CombatWave, $"Cần vượt qua ải trước để mở {ActStageDatabaseSO.GetDifficultyLabel(diff)} {spec.stageCode}!", true, RemakeNotifyZone.DrawerInline);
+                Notify(RemakeNotifyCategory.CombatWave, $"Cần vượt ải trước để mở {ActStageDatabaseSO.GetDifficultyLabel(diff)} {spec.stageCode}!", true, RemakeNotifyZone.DrawerInline);
                 return false;
             }
             if (!IsStageRealmUnlocked(spec))
             {
-                Notify(RemakeNotifyCategory.CombatWave, $"Cần đạt {CultivationTable.GetRealmDisplayName(spec.requiredRealmIndex, spec.requiredSubStage)} để tiến vào {ActStageDatabaseSO.GetDifficultyLabel(diff)} {spec.stageCode}!", true, RemakeNotifyZone.DrawerInline);
+                Notify(RemakeNotifyCategory.CombatWave, $"Cần đạt {CultivationTable.GetRealmDisplayName(spec.requiredRealmIndex, spec.requiredSubStage)} để vào {spec.stageCode}!", true, RemakeNotifyZone.DrawerInline);
                 return false;
             }
 
@@ -1776,16 +2197,17 @@ namespace KhiVanChiTu.Remake
                 OnRespawnStateChanged?.Invoke(false);
             }
 
-            var save = SaveService.Current;
+            ClearChallengeTransientFlags();
             ActiveArenaMode = RemakeArenaMode.Campaign;
             save.activeDifficulty = (int)diff;
             save.activeAct = act;
             save.activeStage = stageNumber;
             save.stageWaveKills = 0;
-            if (save.mainQuestIndex == 7 && act >= 1) save.mainQuestProgress = 1;
+            ResetStageRunStats();
+            if (save.mainQuestIndex == 7 && (act >= 1 || diff > RemakeDifficulty.PhamGioi)) save.mainQuestProgress = 1;
 
             SetActiveBoss(false, "", 0, 0);
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
 
             SyncArenaOrReturnToCampaignScene();
 
@@ -1801,7 +2223,7 @@ namespace KhiVanChiTu.Remake
         {
             SaveService.Current.swordStyle = (int)style;
             InvalidateStatCache();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.SwordPath, style == RemakeSwordStyle.KiemXuyen
                 ? "Chuyển Kiếm Pháp: Kiếm Xuyên (+Tốc Độ & Bạo Kích)"
@@ -1816,9 +2238,9 @@ namespace KhiVanChiTu.Remake
             float basePair = CultivationTable.GetSwordMergeEffectiveChance(mainLevel, 0f);
             int delta = fodderLevel - mainLevel;
             if (delta == 0) return basePair;
-            if (delta == -1) return Mathf.Max(0.05f, basePair * 0.45f);
-            if (delta == -2) return Mathf.Max(0.03f, basePair * 0.20f);
-            if (delta <= -3) return Mathf.Max(0.02f, basePair * 0.08f);
+            if (delta == -1) return Mathf.Max(0.04f, basePair * 0.45f);
+            if (delta == -2) return Mathf.Max(0.02f, basePair * 0.20f);
+            if (delta <= -3) return Mathf.Max(0.002f, basePair * Mathf.Pow(0.45f, -delta));
             return Mathf.Min(0.95f, basePair * (1.35f + (delta - 1) * 0.25f));
         }
 
@@ -2007,7 +2429,7 @@ namespace KhiVanChiTu.Remake
                 });
             }
 
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
             return success;
@@ -2055,11 +2477,10 @@ namespace KhiVanChiTu.Remake
             if (useForgeTalisman && save.forgeTalismanCount <= 0)
                 useForgeTalisman = false;
 
-            if (!isTutorialMerge) save.linhThach -= cost;
-            if (useForgeTalisman) save.forgeTalismanCount--;
-
             float pity = save.swordPityByLevel[fromLevel - 1];
             float chance = ComputeFifaSwordMergeChance(fromLevel, new[] { fromLevel }, useForgeTalisman, out _, out _);
+            if (!isTutorialMerge) save.linhThach -= cost;
+            if (useForgeTalisman) save.forgeTalismanCount--;
             bool success = UnityEngine.Random.value <= chance;
 
             bool removedSub = RemoveOneSwordFromBag(fromLevel);
@@ -2097,10 +2518,13 @@ namespace KhiVanChiTu.Remake
                 }
                 if (save.mainQuestIndex == 1) save.mainQuestProgress = 1;
 
-                RemakeAudioService.Instance?.PlayMergeResult(true);
-                RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+                if (!_suppressNestedReveal)
+                {
+                    RemakeAudioService.Instance?.PlayMergeResult(true);
+                    RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+                    Notify(RemakeNotifyCategory.SwordPath, $"Ghép thành công Kiếm Cấp {newLevel}!");
+                }
                 OnSwordMergeResolved?.Invoke(true, newLevel, 0f);
-                Notify(RemakeNotifyCategory.SwordPath, $"Ghép thành công Kiếm Cấp {newLevel}!");
                 if (newLevel >= 9)
                     RemakeOnlineService.Instance?.BroadcastThienDaoAnnouncement($"{save.daoName} vừa rèn thành công Phi Kiếm Cấp {newLevel}!");
             }
@@ -2108,18 +2532,21 @@ namespace KhiVanChiTu.Remake
             {
                 save.swordPityByLevel[fromLevel - 1] = 0f;
                 InvalidateStatCache();
-                RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
                 if (!_suppressNestedReveal)
                 {
+                    RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
                     RemakeAudioService.Instance?.PlayMergeResult(false);
                     Notify(RemakeNotifyCategory.SwordPath, $"Ghép thất bại! Giữ nguyên Kiếm gốc Cấp {fromLevel}.", true, RemakeNotifyZone.DrawerInline);
                 }
                 OnSwordMergeResolved?.Invoke(false, fromLevel, 0f);
             }
 
-            SaveService.Save();
-            OnStatsChanged?.Invoke();
-            OnQuestOrTutorialChanged?.Invoke();
+            if (!_suppressNestedReveal)
+            {
+                SaveService.RequestDeferredSave();
+                OnStatsChanged?.Invoke();
+                OnQuestOrTutorialChanged?.Invoke();
+            }
             return success;
         }
 
@@ -2147,23 +2574,71 @@ namespace KhiVanChiTu.Remake
 
             InvalidateStatCache();
             RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.SwordPath, $"Đã xuất trận Phi Kiếm Cấp {lv}!");
+            return true;
+        }
+
+        public bool TryEquipFromBagToSlot(int bagIndex, int equippedSlotIndex)
+        {
+            var save = SaveService.Current;
+            if (bagIndex < 0 || bagIndex >= save.swordInventoryLevels.Count) return false;
+            if (equippedSlotIndex < 0 || equippedSlotIndex >= save.equippedSwordLevels.Count)
+                return TryEquipFromBag(bagIndex);
+
+            int incomingLv = save.swordInventoryLevels[bagIndex];
+            int previousLv = save.equippedSwordLevels[equippedSlotIndex];
+            save.equippedSwordLevels[equippedSlotIndex] = incomingLv;
+            save.swordInventoryLevels[bagIndex] = previousLv;
+
+            InvalidateStatCache();
+            RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+            SaveService.RequestDeferredSave();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.SwordPath, $"Đã thay Phi Kiếm Cấp {incomingLv} vào vị trí #{equippedSlotIndex + 1}!");
+            return true;
+        }
+
+        public bool TrySwapEquippedSwords(int indexA, int indexB)
+        {
+            var save = SaveService.Current;
+            if (indexA == indexB) return false;
+            if (indexA < 0 || indexA >= save.equippedSwordLevels.Count) return false;
+            if (indexB < 0 || indexB >= save.equippedSwordLevels.Count) return false;
+
+            int tmp = save.equippedSwordLevels[indexA];
+            save.equippedSwordLevels[indexA] = save.equippedSwordLevels[indexB];
+            save.equippedSwordLevels[indexB] = tmp;
+
+            RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+            SaveService.RequestDeferredSave();
+            OnStatsChanged?.Invoke();
             return true;
         }
 
         public bool TryUnequipSword(int equippedIndex)
         {
             var save = SaveService.Current;
+            if (save.equippedSwordLevels.Count <= 1)
+            {
+                Notify(RemakeNotifyCategory.SwordPath, "Cần giữ lại ít nhất 1 Phi Kiếm xuất trận!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
             if (equippedIndex < 0 || equippedIndex >= save.equippedSwordLevels.Count) return false;
             int lv = save.equippedSwordLevels[equippedIndex];
+            bool hasStack = save.swordInventoryLevels.Contains(lv);
+            if (!hasStack && GetUsedInventorySlots() >= GetMaxInventorySlots())
+            {
+                Notify(RemakeNotifyCategory.SwordPath, "Kho Đồ đã đầy! Hãy phân rã hoặc mở rộng ô trước khi tháo kiếm.", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
             save.equippedSwordLevels.RemoveAt(equippedIndex);
             save.swordInventoryLevels.Add(lv);
 
             InvalidateStatCache();
             RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.SwordPath, $"Đã tháo Phi Kiếm Cấp {lv} về Túi Phôi Kiếm!");
             return true;
@@ -2186,7 +2661,10 @@ namespace KhiVanChiTu.Remake
         public void GetAlchemyQualityOdds(out int haPct, out int trungPct, out int thuongPct, out int cucPct)
         {
             var save = SaveService.Current;
-            float danTongBonus = GetEquipSetCount(RemakeEquipSet.DanTong) >= 4 ? 0.05f : 0f;
+            var dtSet = RemakeGameDatabaseSO.Active?.equipment?.GetSet(RemakeEquipSet.DanTong);
+            float danTongBonus = GetEquipSetCount(RemakeEquipSet.DanTong) >= 4
+                ? (dtSet != null ? dtSet.alchemyQualityBonus4 : 0.05f)
+                : 0f;
             float shift = CultivationTable.GetAlchemistQualityBonus(save.alchemistRank) * 0.4f + (save.spiritFlameTier - 1) * 0.03f + danTongBonus;
             float pCuc = Mathf.Clamp01(0.04f + shift);
             float pThuong = Mathf.Clamp01(0.16f + shift) - pCuc;
@@ -2301,7 +2779,10 @@ namespace KhiVanChiTu.Remake
 
             if (success)
             {
-                float danTongBonus = GetEquipSetCount(RemakeEquipSet.DanTong) >= 4 ? 0.05f : 0f;
+                var dtSet2 = RemakeGameDatabaseSO.Active?.equipment?.GetSet(RemakeEquipSet.DanTong);
+                float danTongBonus = GetEquipSetCount(RemakeEquipSet.DanTong) >= 4
+                    ? (dtSet2 != null ? dtSet2.alchemyQualityBonus4 : 0.05f)
+                    : 0f;
                 float qRoll = UnityEngine.Random.value - CultivationTable.GetAlchemistQualityBonus(save.alchemistRank) * 0.4f - (save.spiritFlameTier - 1) * 0.03f - danTongBonus;
                 outQuality = qRoll < 0.04f ? RemakePillQuality.CucPham
                     : qRoll < 0.16f ? RemakePillQuality.ThuongPham
@@ -2339,9 +2820,9 @@ namespace KhiVanChiTu.Remake
                 reusedIconKey = "RouteAlchemy",
                 quantityLine = $"+1 · Hiện có {stackTotal} trong túi",
                 changeLinePrimary = success
-                    ? $"Phẩm chất: {CultivationTable.GetPillQualityName(outQuality)} (+{Mathf.RoundToInt(CultivationTable.GetPillBreakthroughBonus(outQuality) * 100)}% Đột Phá)"
+                    ? $"Phẩm chất: {CultivationTable.GetPillQualityName(outQuality)} (+{CultivationTable.GetPillBreakthroughBonus(targetRealm, outQuality) * 100f:0.#}% Đột Phá)"
                     : "Thu hồi phụ phẩm: +1 Phế Đan & +1 Dược Trần",
-                keptOrByproductLine = success ? "" : $"Tổng Dược Trần hiện có: {save.herbDust} (dùng Tế Linh Hỏa)",
+                keptOrByproductLine = success ? "" : $"Tổng Dược Trần: {save.herbDust} (dùng Tế Chân Hỏa)",
                 primaryActionLabel = success ? "Xem trong Túi Đan" : "Về Lò Luyện Đan",
                 destination = RemakeRevealDestination.Alchemy,
                 targetIndex = targetRealm,
@@ -2404,7 +2885,7 @@ namespace KhiVanChiTu.Remake
                     targetIndex = realmTarget
                 });
                 RemakeAudioService.Instance?.PlayMerge();
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnStatsChanged?.Invoke();
                 Notify(RemakeNotifyCategory.Alchemy, $"Hợp Nhanh thành công {totalMerged} lượt {pName}!");
             }
@@ -2433,8 +2914,9 @@ namespace KhiVanChiTu.Remake
             save.herbDust += dustGain;
             GrantAlchemistXp(6 * actual);
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
             Notify(RemakeNotifyCategory.Alchemy, $"Hấp thu {actual} {CultivationTable.GetPillNameForRealmBreakthrough(realmTarget)}: +{CultivationTable.FormatNumber(gainTuVi)} Tu Vi & +{dustGain} Dược Trần!");
             return true;
         }
@@ -2450,12 +2932,12 @@ namespace KhiVanChiTu.Remake
             }
             for (int i = 0; i < actual; i++) ConsumePill(realmTarget, quality);
             var save = SaveService.Current;
-            double perPillLt = Math.Round(CultivationTable.GetPillBrewLinhThachCost(Mathf.Clamp(realmTarget, 0, 7)) * (0.55 + (int)quality * 0.40));
-            double gainLt = Math.Max(40, perPillLt) * actual;
+            double perPillLt = CultivationTable.GetPillRefineLinhThachYield(realmTarget, quality);
+            double gainLt = perPillLt * actual;
             save.linhThach += gainLt;
             GrantAlchemistXp(5 * actual);
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Alchemy, $"Luyện hóa {actual} {CultivationTable.GetPillNameForRealmBreakthrough(realmTarget)}: +{CultivationTable.FormatNumber(gainLt)} Linh Thạch!");
             return true;
@@ -2475,7 +2957,7 @@ namespace KhiVanChiTu.Remake
             AddPill(realmTarget, next, 1);
             GrantAlchemistXp(18);
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Alchemy, $"Hợp Đan thành công: +1 {CultivationTable.GetPillNameForRealmBreakthrough(realmTarget)} ({CultivationTable.GetPillQualityName(next)})!");
             return true;
@@ -2602,25 +3084,21 @@ namespace KhiVanChiTu.Remake
                 return null;
             }
 
+            var eqDb = RemakeGameDatabaseSO.Active?.equipment;
+            float setChance = eqDb != null ? eqDb.setAssignmentChance : 0.65f;
             var item = new RemakeEquipmentItem
             {
                 uid = Guid.NewGuid().ToString("N").Substring(0, 10),
                 slot = (RemakeEquipSlot)UnityEngine.Random.Range(0, 6),
                 rarity = rarity,
-                setId = UnityEngine.Random.value < 0.65f ? (RemakeEquipSet)UnityEngine.Random.Range(1, 4) : RemakeEquipSet.None,
+                setId = UnityEngine.Random.value < setChance ? (RemakeEquipSet)UnityEngine.Random.Range(1, 4) : RemakeEquipSet.None,
                 tier = Mathf.Clamp(1 + (stage.LinearIndex / 10), 1, 12)
             };
             RollSubstats(item);
 
             if (GetUsedInventorySlots() >= GetMaxInventorySlots())
             {
-                save.overflowItemInbox.Add(new RemakeOverflowItem
-                {
-                    itemKind = "equip_ore",
-                    title = $"{CultivationTable.GetRarityName(rarity)} {CultivationTable.GetEquipSlotName(item.slot)} (Chuyển Quặng)",
-                    intArg = 2 + rarityIdx * 2,
-                    qty = 1
-                });
+                AddEquipOreToOverflow(save, 2 + rarityIdx * 2, $"{CultivationTable.GetRarityName(rarity)} {CultivationTable.GetEquipSlotName(item.slot)} (Chuyển Quặng)");
                 OnStatsChanged?.Invoke();
                 return rarity;
             }
@@ -2636,21 +3114,34 @@ namespace KhiVanChiTu.Remake
         private static void RollSubstats(RemakeEquipmentItem item)
         {
             item.substats.Clear();
-            int count = Mathf.Clamp(1 + (int)item.rarity, 1, 4);
+            var eqDb = RemakeGameDatabaseSO.Active?.equipment;
+            var rarCfg = eqDb?.GetRarity(item.rarity);
+            int count = rarCfg != null && rarCfg.substatCount > 0 ? rarCfg.substatCount : Mathf.Clamp(1 + (int)item.rarity, 1, 4);
             float scale = (1f + (int)item.rarity * 0.45f) * (1f + (item.tier - 1) * 0.35f);
 
             for (int i = 0; i < count; i++)
             {
                 var st = (RemakeEquipStatType)((i + UnityEngine.Random.Range(0, 6)) % 6);
-                float val = st switch
+                var subCfg = eqDb?.GetSubstat(st);
+                float baseRoll = subCfg != null && subCfg.baseRollValue > 0f ? subCfg.baseRollValue : st switch
                 {
-                    RemakeEquipStatType.FlatSwordAtk => Mathf.Round(10f * scale),
-                    RemakeEquipStatType.SwordDamagePct => Mathf.Round(6f * scale * 10f) / 10f,
-                    RemakeEquipStatType.CritChancePct => Mathf.Clamp(Mathf.Round((1.5f + (int)item.rarity * 1.2f) * 10f) / 10f, 1f, 15f),
-                    RemakeEquipStatType.MaxHpPct => Mathf.Round(8f * scale * 10f) / 10f,
-                    RemakeEquipStatType.TuViGainPct => Mathf.Round(5f * scale * 10f) / 10f,
-                    _ => Mathf.Round(7f * scale * 10f) / 10f
+                    RemakeEquipStatType.FlatSwordAtk => 10f,
+                    RemakeEquipStatType.SwordDamagePct => 6f,
+                    RemakeEquipStatType.CritChancePct => 1.5f,
+                    RemakeEquipStatType.MaxHpPct => 8f,
+                    RemakeEquipStatType.TuViGainPct => 5f,
+                    _ => 7f
                 };
+                float val;
+                if (st == RemakeEquipStatType.FlatSwordAtk)
+                    val = Mathf.Round(baseRoll * scale);
+                else if (st == RemakeEquipStatType.CritChancePct)
+                {
+                    float cap = subCfg != null && subCfg.maxCap > 0f ? subCfg.maxCap : 15f;
+                    val = Mathf.Clamp(Mathf.Round((baseRoll + (int)item.rarity * 1.2f) * 10f) / 10f, 1f, cap);
+                }
+                else
+                    val = Mathf.Round(baseRoll * scale * 10f) / 10f;
                 item.substats.Add(new RemakeEquipSubstatEntry { statType = st, value = val });
             }
         }
@@ -2663,7 +3154,9 @@ namespace KhiVanChiTu.Remake
             return null;
         }
 
-        public bool TryEquipGear(string uid)
+        public bool TryEquipGear(string uid) => EquipGearInternal(uid, false);
+
+        private bool EquipGearInternal(string uid, bool batchSilent)
         {
             var save = SaveService.Current;
             int bagIdx = -1;
@@ -2685,12 +3178,15 @@ namespace KhiVanChiTu.Remake
             }
             save.equippedGear.Add(nextItem);
             if (save.mainQuestIndex == 8 && save.activeMainFormation >= 0) save.mainQuestProgress = 1;
-            RecomputePlayerVitals(false);
-            RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
-            OnStatsChanged?.Invoke();
-            OnQuestOrTutorialChanged?.Invoke();
-            Notify(RemakeNotifyCategory.Equipment, $"Đã trang bị {CultivationTable.GetRarityName(nextItem.rarity)} {CultivationTable.GetEquipSlotName(nextItem.slot)} Bậc {nextItem.tier}!");
+            if (!batchSilent)
+            {
+                RecomputePlayerVitals(false);
+                RemakeAudioService.Instance?.PlayMerge();
+                SaveService.RequestDeferredSave();
+                OnStatsChanged?.Invoke();
+                OnQuestOrTutorialChanged?.Invoke();
+                Notify(RemakeNotifyCategory.Equipment, $"Đã trang bị {CultivationTable.GetRarityName(nextItem.rarity)} {CultivationTable.GetEquipSlotName(nextItem.slot)} Bậc {nextItem.tier}!");
+            }
             return true;
         }
 
@@ -2701,9 +3197,9 @@ namespace KhiVanChiTu.Remake
             {
                 if (save.equippedGear[i] != null && save.equippedGear[i].slot == slot)
                 {
-                    if (save.equipmentBag.Count >= 40)
+                    if (GetUsedInventorySlots() >= GetMaxInventorySlots())
                     {
-                        Notify(RemakeNotifyCategory.Equipment, "Kho Trang Bị đã đầy (40/40)! Hãy phân rã bớt trước khi tháo.", true);
+                        Notify(RemakeNotifyCategory.Equipment, $"Kho Đồ đã đầy ({GetUsedInventorySlots()}/{GetMaxInventorySlots()})! Hãy mở rộng hoặc phân rã bớt trước khi tháo.", true, RemakeNotifyZone.DrawerInline);
                         return false;
                     }
                     var item = save.equippedGear[i];
@@ -2711,7 +3207,7 @@ namespace KhiVanChiTu.Remake
                     save.equipmentBag.Add(item);
                     RecomputePlayerVitals(false);
                     RemakeAudioService.Instance?.PlayClick();
-                    SaveService.Save();
+                    SaveService.RequestDeferredSave();
                     OnStatsChanged?.Invoke();
                     Notify(RemakeNotifyCategory.Equipment, $"Đã tháo {CultivationTable.GetRarityName(item.rarity)} {CultivationTable.GetEquipSlotName(slot)} về Kho!");
                     return true;
@@ -2725,6 +3221,14 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             if (slotIdx < 0 || slotIdx >= 6) return false;
             int lv = save.equipSlotEnhanceLevels[slotIdx];
+            int maxEnh = RemakeGameDatabaseSO.Active?.equipment != null && RemakeGameDatabaseSO.Active.equipment.maxEnhanceLevel > 0
+                ? RemakeGameDatabaseSO.Active.equipment.maxEnhanceLevel
+                : 200;
+            if (lv >= maxEnh)
+            {
+                Notify(RemakeNotifyCategory.Equipment, $"Ô trang bị đã đạt cấp cường hóa tối đa (+{maxEnh}).", false, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
             double ltCost = CultivationTable.GetEquipSlotEnhanceCostLt(lv);
             int oreCost = CultivationTable.GetEquipSlotEnhanceCostOre(lv);
             if (save.linhThach < ltCost || save.ore < oreCost)
@@ -2763,7 +3267,7 @@ namespace KhiVanChiTu.Remake
                 targetIndex = slotIdx
             });
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Cường hóa ô {slotName} lên +{lv + 1}!");
             return true;
@@ -2798,7 +3302,7 @@ namespace KhiVanChiTu.Remake
             }
 
             int statCount = item.substats != null ? item.substats.Count : 0;
-            int maxLocks = CultivationTable.GetReforgeMaxLockedStats(item.rarity);
+            int maxLocks = Mathf.Min(CultivationTable.GetReforgeMaxLockedStats(item.rarity), Math.Max(0, statCount - 1));
             int cleanMask = 0;
             int lockedCount = 0;
             for (int i = 0; i < statCount && lockedCount < maxLocks; i++)
@@ -2812,9 +3316,22 @@ namespace KhiVanChiTu.Remake
 
             int dustCost = CultivationTable.GetReforgeFairyDustCost(item.rarity, lockedCount);
             double ltCost = CultivationTable.GetReforgeLinhThachCost(item.rarity, lockedCount);
-            if (save.fairyDust < dustCost)
+            // Allow legacy Reforge Stones to cover 5 Fairy Dust each when Fairy Dust is short!
+            int stonesUsed = 0;
+            int dustFromBag = dustCost;
+            if (save.fairyDust < dustCost && save.reforgeStoneCount > 0)
             {
-                Notify(RemakeNotifyCategory.Equipment, $"Thiếu Bột Tiên! Cần {dustCost} Bột Tiên (hiện có {save.fairyDust} Bột Tiên).", true, RemakeNotifyZone.DrawerInline);
+                int shortfall = dustCost - save.fairyDust;
+                int stonesNeeded = Mathf.CeilToInt(shortfall / 5f);
+                if (save.reforgeStoneCount >= stonesNeeded)
+                {
+                    stonesUsed = stonesNeeded;
+                    dustFromBag = Mathf.Max(0, dustCost - stonesUsed * 5);
+                }
+            }
+            if (save.fairyDust < dustFromBag)
+            {
+                Notify(RemakeNotifyCategory.Equipment, $"Thiếu Bột Tiên! Cần {dustCost} Bột Tiên (hiện có {save.fairyDust} Bột Tiên · {save.reforgeStoneCount} Đá Tẩy).", true, RemakeNotifyZone.DrawerInline);
                 return false;
             }
             if (save.linhThach < ltCost)
@@ -2823,7 +3340,8 @@ namespace KhiVanChiTu.Remake
                 return false;
             }
 
-            save.fairyDust -= dustCost;
+            save.fairyDust -= dustFromBag;
+            if (stonesUsed > 0) save.reforgeStoneCount -= stonesUsed;
             save.linhThach -= ltCost;
 
             var candidate = new RemakeEquipmentItem
@@ -2870,7 +3388,7 @@ namespace KhiVanChiTu.Remake
                 ltCost = ltCost
             };
 
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Tẩy Luyện xong (-{dustCost} Bột Tiên · -{CultivationTable.FormatNumber(ltCost)} LT)! Hãy chọn Nhận Mới hoặc Giữ Cũ.", false, RemakeNotifyZone.DrawerInline);
@@ -2894,7 +3412,7 @@ namespace KhiVanChiTu.Remake
 
             ActiveReforgePreview = null;
             RecomputePlayerVitals(false);
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayBreakthrough();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Đã nhận dòng Tẩy Luyện mới cho {CultivationTable.GetEquipSlotName(item.slot)}! Lực chiến đã cập nhật.", false, RemakeNotifyZone.DrawerInline);
@@ -2964,7 +3482,7 @@ namespace KhiVanChiTu.Remake
                 targetIndex = (int)item.slot
             });
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Tẩy luyện thành công dòng phụ {CultivationTable.GetEquipSlotName(item.slot)}!");
             return true;
@@ -2986,11 +3504,13 @@ namespace KhiVanChiTu.Remake
                     int oreGain = 2 + rar * 3;
                     int dustGain = CultivationTable.GetDismantleFairyDust("equip", rar, 1);
                     double ltGain = CultivationTable.GetDismantleYieldLt("equip", rar, 1);
+                    if (ActiveReforgePreview != null && ActiveReforgePreview.itemUid == uid)
+                        ActiveReforgePreview = null;
                     save.equipmentBag.RemoveAt(i);
                     save.ore += oreGain;
                     save.fairyDust += dustGain;
                     save.linhThach += ltGain;
-                    SaveService.Save();
+                    SaveService.RequestDeferredSave();
                     OnStatsChanged?.Invoke();
                     Notify(RemakeNotifyCategory.Equipment, $"Phân rã thành công: +{CultivationTable.FormatNumber(ltGain)} LT, +{dustGain} Bột Tiên & +{oreGain} Quặng!");
                     return true;
@@ -3004,7 +3524,7 @@ namespace KhiVanChiTu.Remake
             var item = FindGearByUid(uid);
             if (item == null) return false;
             item.isLocked = !item.isLocked;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, item.isLocked
                 ? $"Đã khóa bảo vệ {CultivationTable.GetEquipSlotName(item.slot)}!"
@@ -3014,6 +3534,8 @@ namespace KhiVanChiTu.Remake
 
         public int TryAutoEquipBestGear()
         {
+            if (Application.isPlaying && Time.unscaledTime - _lastHeavyBatchActionTime < 0.10f) return 0;
+            _lastHeavyBatchActionTime = Time.unscaledTime;
             var save = SaveService.Current;
             if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.EquipmentLoot, save.realmIndex, save.subStage))
                 return 0;
@@ -3032,8 +3554,16 @@ namespace KhiVanChiTu.Remake
                     float sc = CultivationTable.CalculateEquipItemScore(cand, save.realmIndex);
                     if (sc > bestScore + 0.1f) { bestScore = sc; best = cand; }
                 }
-                if (best != null && TryEquipGear(best.uid))
+                if (best != null && EquipGearInternal(best.uid, batchSilent: true))
                     changed++;
+            }
+            if (changed > 0)
+            {
+                RecomputePlayerVitals(false);
+                RemakeAudioService.Instance?.PlayMerge();
+                SaveService.RequestDeferredSave();
+                OnStatsChanged?.Invoke();
+                OnQuestOrTutorialChanged?.Invoke();
             }
             Notify(RemakeNotifyCategory.Equipment, changed > 0
                 ? $"Đã mặc nhanh {changed} Pháp Khí mạnh hơn!"
@@ -3043,6 +3573,8 @@ namespace KhiVanChiTu.Remake
 
         public int TryQuickMergeSwords(int maxFromLevel = 3)
         {
+            if (Application.isPlaying && Time.unscaledTime - _lastHeavyBatchActionTime < 0.10f) return 0;
+            _lastHeavyBatchActionTime = Time.unscaledTime;
             var save = SaveService.Current;
             int successCount = 0;
             int failCount = 0;
@@ -3057,14 +3589,17 @@ namespace KhiVanChiTu.Remake
                     int guard = 0;
                     while (guard++ < 15)
                     {
-                        int pairCount = 0;
+                        int bagCount = 0;
+                        int eqCount = 0;
                         for (int i = 0; i < save.swordInventoryLevels.Count; i++)
-                            if (save.swordInventoryLevels[i] == lv) pairCount++;
+                            if (save.swordInventoryLevels[i] == lv) bagCount++;
                         for (int i = 0; i < save.equippedSwordLevels.Count; i++)
-                            if (save.equippedSwordLevels[i] == lv) pairCount++;
+                            if (save.equippedSwordLevels[i] == lv) eqCount++;
+                        int pairCount = bagCount + eqCount;
                         double cost = CultivationTable.GetSwordMergeCost(lv);
                         bool isTut = !save.tutorialCompleted && save.totalMerges == 0 && lv == 1;
-                        if (pairCount < 2 || (!isTut && save.linhThach < cost))
+                        // Never sacrifice equipped swords when bag has 0 spare embryos of that level!
+                        if (bagCount < 1 || pairCount < 2 || (!isTut && save.linhThach < cost))
                             break;
 
                         if (TryMergeSwords(lv, false))
@@ -3095,9 +3630,13 @@ namespace KhiVanChiTu.Remake
             {
                 save.tutorialStep = 3;
                 save.tutorialCompleted = true;
-                SaveService.Save();
-                OnQuestOrTutorialChanged?.Invoke();
             }
+            InvalidateStatCache();
+            RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+            RemakeAudioService.Instance?.PlayMergeResult(successCount > 0);
+            SaveService.RequestDeferredSave();
+            OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
 
             int iconLv = highestForged > 0 ? highestForged : 1;
             EmitReveal(new RemakeRevealRecord
@@ -3125,8 +3664,10 @@ namespace KhiVanChiTu.Remake
 
         public void SetAutoDismantleMaxRarity(int maxRarity)
         {
-            SaveService.Current.autoDismantleMaxRarity = Mathf.Clamp(maxRarity, -1, 2);
-            SaveService.Save();
+            int clamped = Mathf.Clamp(maxRarity, -1, 2);
+            if (SaveService.Current.autoDismantleMaxRarity == clamped) return;
+            SaveService.Current.autoDismantleMaxRarity = clamped;
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
 
         }
@@ -3182,11 +3723,19 @@ namespace KhiVanChiTu.Remake
             RecomputePlayerVitals(false);
             RemakeArenaController.Instance?.TriggerFormationResonance(5.5f);
             RemakeAudioService.Instance?.PlayMerge();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
             Notify(RemakeNotifyCategory.Formation, asSubSlot ? $"Đã đặt Trận Phụ: {spec.name}" : $"Đã khai trận: {spec.name}");
             return true;
+        }
+
+        public static long GetAuthoritativeDayKey()
+        {
+            if (RemakeOnlineService.Instance != null)
+                return RemakeOnlineService.Instance.GetAuthoritativeUtcDayKey();
+            var now = DateTime.UtcNow;
+            return now.Year * 10000L + now.Month * 100L + now.Day;
         }
 
         // =========================================================
@@ -3200,7 +3749,7 @@ namespace KhiVanChiTu.Remake
             float pillBonus = selectedQuality.HasValue ? CultivationTable.GetPillBreakthroughBonus(r, selectedQuality.Value) : 0f;
             float peakBonus = CultivationTable.ComputePeakInsightBonus(r, save.subStage, save.peakInsightPoints, out _);
             float daoVanBonus = GetDaoVanLevel("branch_arts") * 0.005f + GetDaoVanLevel("arts_formation") * 0.010f;
-            float hoPhapBonus = Mathf.Clamp(save.hoPhapBonusSteps, 0, 3) * 0.005f;
+            float hoPhapBonus = Mathf.Clamp(save.hoPhapBonusSteps, 0, 3) * 0.01f;
             float ceiling = CultivationTable.GetMaxBreakthroughChanceCeiling(r, selectedQuality);
             float raw = baseChance + pillBonus + peakBonus + daoVanBonus + hoPhapBonus;
             return Mathf.Clamp(Mathf.Min(raw, ceiling), 0.015f, 0.98f);
@@ -3241,9 +3790,14 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.Tribulation, "Đang hồi sinh, vui lòng chờ hoàn tất trước khi Đột Phá!", true);
                 return false;
             }
+            if (save.realmIndex >= CultivationTable.RealmNames.Length - 1 && save.subStage >= 10)
+            {
+                Notify(RemakeNotifyCategory.Breakthrough, "Đã đạt cảnh giới tối thượng Viên Mãn! Không thể đột phá thêm.", true);
+                return false;
+            }
             if (!CultivationTable.RequiresBreakthroughAt(save.subStage))
             {
-                Notify(RemakeNotifyCategory.Breakthrough, "Tầng thường tự động thăng cấp khi đủ 100% Tu Vi! Chỉ cần Đột Phá ở mốc Sơ Kỳ (T3) → Trung Kỳ (T6) → Đỉnh Phong (T10).", true);
+                Notify(RemakeNotifyCategory.Breakthrough, "Các tầng T1–T9 tự động lên cấp khi đủ 100% Tu Vi! Chỉ Đột Phá tại Đỉnh Phong (Tầng 10) để lên Đại Cảnh Giới mới.", true);
                 return false;
             }
             double req = GetRequiredTuViForCurrent();
@@ -3269,8 +3823,10 @@ namespace KhiVanChiTu.Remake
                 pillConsumed = true;
             }
 
+            if (ActiveArenaMode == RemakeArenaMode.PvpDuel) return false;
             if (ActiveArenaMode != RemakeArenaMode.Campaign)
                 ExitChallengeToCampaign();
+            RemakeOnlineService.Instance?.CancelOutgoingDuelInvite();
 
             IsInTribulation = true;
             TribulationTimeRemaining = TribulationDuration;
@@ -3379,9 +3935,14 @@ namespace KhiVanChiTu.Remake
         private bool ResolveBreakthroughInternal(RemakePillQuality? selectedPillQuality, bool pillAlreadyConsumed, bool? preRolledSuccess = null)
         {
             var save = SaveService.Current;
+            if (save.realmIndex >= CultivationTable.RealmNames.Length - 1 && save.subStage >= 10)
+            {
+                Notify(RemakeNotifyCategory.Breakthrough, "Đã đạt cảnh giới tối thượng Viên Mãn!", true);
+                return false;
+            }
             if (!CultivationTable.RequiresBreakthroughAt(save.subStage))
             {
-                Notify(RemakeNotifyCategory.Breakthrough, "Tầng thường sẽ tự động tăng cấp khi đủ 100% Tu Vi!", true);
+                Notify(RemakeNotifyCategory.Breakthrough, "Các tầng T1–T9 tự động lên cấp khi đủ 100% Tu Vi! Chỉ Đột Phá tại Đỉnh Phong (Tầng 10).", true);
                 return false;
             }
             double req = GetRequiredTuViForCurrent();
@@ -3400,7 +3961,7 @@ namespace KhiVanChiTu.Remake
                 _gateCapToastSentForStage = false;
                 if (save.subStage == 4 || save.subStage == 7)
                     save.daoPoints++;
-                if (save.mainQuestIndex == 2) save.mainQuestProgress = save.subStage;
+                if (save.mainQuestIndex == 2) save.mainQuestProgress = save.realmIndex > 0 ? 4 : save.subStage;
 
                 RecomputePlayerVitals(true);
                 RemakeAudioService.Instance?.PlayBreakthrough(false);
@@ -3445,7 +4006,7 @@ namespace KhiVanChiTu.Remake
 
             if (success)
             {
-                save.realmIndex++;
+                save.realmIndex = Mathf.Min(CultivationTable.RealmNames.Length - 1, save.realmIndex + 1);
                 save.subStage = 1;
                 save.tuVi = 0;
                 save.peakInsightPoints = 0;
@@ -3509,14 +4070,16 @@ namespace KhiVanChiTu.Remake
             else
             {
                 float penaltyPct = CultivationTable.GetFailurePenaltyPercent(save.consecutiveBreakthroughFails, pillUsed);
-                if ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.JadeTurtle)
-                    penaltyPct = Mathf.Max(0.30f, penaltyPct - 0.10f);
+                var compPenDef = RemakeGameDatabaseSO.Active?.companions?.GetCompanion((RemakeCompanionId)save.activeCompanionId);
+                float penRed = compPenDef != null ? compPenDef.breakthroughPenaltyReduction : ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.JadeTurtle ? 0.10f : 0f);
+                if (penRed > 0f)
+                    penaltyPct = Mathf.Max(0.30f, penaltyPct - penRed);
                 double tuViLost = Math.Round(req * penaltyPct);
                 save.tuVi = Math.Max(0, save.tuVi - tuViLost);
                 save.peakInsightPoints = Math.Round(save.peakInsightPoints * 0.5);
                 _gateCapToastSentForStage = false;
                 save.consecutiveBreakthroughFails++;
-                save.mindCalmResetUtcTicks = DateTime.UtcNow.AddHours(24).Ticks;
+                save.mindCalmResetUtcTicks = GetAuthoritativeUtcNowTicks() + 24L * TimeSpan.TicksPerHour;
                 PlayerCurrentHp = Math.Max(1.0, Math.Round(PlayerMaxHp * 0.06));
 
                 EmitReveal(new RemakeRevealRecord
@@ -3563,7 +4126,19 @@ namespace KhiVanChiTu.Remake
         }
 
         public float GetSkillCooldownRemaining(int slot) => _skillCooldowns[Mathf.Clamp(slot, 0, 3)];
-        public float GetSkillCooldownTotal(int slot) => SkillBaseCooldowns[Mathf.Clamp(slot, 0, 3)];
+        public float GetSkillCooldownTotal(int slot)
+        {
+            int idx = Mathf.Clamp(slot, 0, 3);
+            var sd = RemakeGameDatabaseSO.Active?.skills?.GetSkill(idx);
+            return sd != null && sd.baseCooldownSec > 0f ? sd.baseCooldownSec : SkillBaseCooldowns[idx];
+        }
+
+        public float GetSkillMpCost(int slot)
+        {
+            int idx = Mathf.Clamp(slot, 0, 3);
+            var sd = RemakeGameDatabaseSO.Active?.skills?.GetSkill(idx);
+            return sd != null && sd.mpCost > 0f ? sd.mpCost : SkillMpCosts[idx];
+        }
 
         public int GetSkillLevel(int slot)
         {
@@ -3587,7 +4162,7 @@ namespace KhiVanChiTu.Remake
                 case 2: s.swordRainAuto = auto; break;
                 default: s.palmAuto = auto; break;
             }
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
 
         }
@@ -3600,7 +4175,7 @@ namespace KhiVanChiTu.Remake
         public bool CanChallengeActBossNow()
         {
             var save = SaveService.Current;
-            if (IsInTribulation || SceneFlowController.Instance?.IsTransitioning == true ||
+            if (IsInTribulation || IsRespawning || IsInInjurySeclusion || SceneFlowController.Instance?.IsTransitioning == true ||
                 ActiveArenaMode != RemakeArenaMode.Campaign || save.activeStage != 9) return false;
             var bossSpec = GetStageSpec((RemakeDifficulty)save.activeDifficulty, save.activeAct, 10);
             return bossSpec.LinearIndex <= save.highestUnlockedLinearStage && IsStageRealmUnlocked(bossSpec);
@@ -3613,10 +4188,11 @@ namespace KhiVanChiTu.Remake
             ActiveArenaMode = RemakeArenaMode.Campaign;
             save.activeStage = 10;
             save.stageWaveKills = 0;
+            ResetStageRunStats();
             PlayerCurrentHp = PlayerMaxHp;
             SetActiveBoss(false, "", 0, 0);
-            SaveService.Save();
-            RemakeArenaController.Instance?.ResetForStageChange();
+            SaveService.RequestDeferredSave();
+            SyncArenaOrReturnToCampaignScene();
             OnStageChanged?.Invoke();
             OnStatsChanged?.Invoke();
             return true;
@@ -3624,8 +4200,9 @@ namespace KhiVanChiTu.Remake
 
         public void SetAutoChallengeBoss(bool enabled)
         {
+            if (SaveService.Current.autoChallengeBoss == enabled) return;
             SaveService.Current.autoChallengeBoss = enabled;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStageChanged?.Invoke();
             Notify(RemakeNotifyCategory.BossCombat, enabled ? "Đã bật Tự Tiến Đánh Thủ Lĩnh X-10!" : "Đã tắt Tự Tiến Thủ Lĩnh (Giữ treo tại X-9).", false, RemakeNotifyZone.DrawerInline);
         }
@@ -3636,13 +4213,13 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             HasKyNgoAvailable = false;
             save.kyNgoClaimedCount++;
-            double ltReward = Math.Round(GetCurrentStageSpec().linhThachPerKill * 18);
+            double ltReward = Math.Round(GetNormalizedStageLinhThachPerKill(GetCurrentStageSpec()) * 18);
 
             if (choiceIndex == 0)
             {
-                save.tuViDoubleBuffEndUtcTicks = DateTime.UtcNow.AddSeconds(90).Ticks;
+                save.tuViDoubleBuffEndUtcTicks = GetAuthoritativeUtcNowTicks() + 90L * TimeSpan.TicksPerSecond;
                 save.linhThach += ltReward;
-                Notify(RemakeNotifyCategory.KyNgo, $"Kỳ Ngộ Linh Tuyền: x2 Tu Vi trong 90s & +{CultivationTable.FormatNumber(ltReward)} LT!", false, RemakeNotifyZone.GrandTop);
+                Notify(RemakeNotifyCategory.KyNgo, $"Kỳ Ngộ Linh Tuyền: x2 Tu Vi (90s) · +{CultivationTable.FormatNumber(ltReward)} LT!", false, RemakeNotifyZone.GrandTop);
             }
             else
             {
@@ -3650,7 +4227,7 @@ namespace KhiVanChiTu.Remake
                 save.herbsByTier[tierIdx] += 4;
                 save.forgeTalismanCount += 1;
                 save.linhThach += ltReward;
-                Notify(RemakeNotifyCategory.KyNgo, $"Kỳ Ngộ Tàng Bảo: +4 Thảo Dược, +1 Phù Rèn & +{CultivationTable.FormatNumber(ltReward)} LT!", false, RemakeNotifyZone.GrandTop);
+                Notify(RemakeNotifyCategory.KyNgo, $"Kỳ Ngộ Tàng Bảo: +4 Thảo Dược · +1 Bùa Hộ Kiếm · +{CultivationTable.FormatNumber(ltReward)} LT!", false, RemakeNotifyZone.GrandTop);
             }
 
             RemakeAudioService.Instance?.PlayBreakthrough();
@@ -3663,17 +4240,22 @@ namespace KhiVanChiTu.Remake
         public void EnsureDailyChallengeReset()
         {
             var save = SaveService.Current;
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastSecretRealmResetDayUtc != todayKey)
+            long todayKey = GetAuthoritativeDayKey();
+            if (todayKey > save.lastSecretRealmResetDayUtc)
             {
                 save.lastSecretRealmResetDayUtc = todayKey;
-                save.secretRealmDailyRemaining = 3;
+                save.secretRealmDailyRemaining = Math.Max(3, save.secretRealmDailyRemaining);
             }
         }
 
         public bool TryStartDemonTowerFloor(int floor)
         {
-            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || SceneFlowController.Instance?.IsTransitioning == true)
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), tạm khóa Vạn Yêu Tháp!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
                 return false;
             var save = SaveService.Current;
             if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.ImmortalTower, save.realmIndex, save.subStage))
@@ -3721,8 +4303,9 @@ namespace KhiVanChiTu.Remake
                 _isEnteringChallenge = false;
                 RemakeArenaController.Instance?.ResetForStageChange();
             }
+            RemakeOnlineService.Instance?.CancelOutgoingDuelInvite();
             OnStageChanged?.Invoke();
-            Notify(RemakeNotifyCategory.ImmortalGate, $"Vào Vạn Yêu Tháp Tầng {nextFloor} ({totalWaves} Đợt · 55s)!", false, RemakeNotifyZone.GrandTop);
+            Notify(RemakeNotifyCategory.ImmortalGate, $"Vào Vạn Yêu Tháp · Tầng {nextFloor} ({totalWaves} đợt · 3 phút)!", false, RemakeNotifyZone.GrandTop);
             return true;
         }
 
@@ -3734,8 +4317,8 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.ImmortalGate, "Hãy vượt ít nhất Tầng 1 Vạn Yêu Tháp để nhận Bổng Lộc!", true);
                 return false;
             }
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastTowerSalaryDayUtc == todayKey)
+            long todayKey = GetAuthoritativeDayKey();
+            if (todayKey <= save.lastTowerSalaryDayUtc)
             {
                 Notify(RemakeNotifyCategory.ImmortalGate, "Hôm nay đã nhận Bổng Lộc Tháp rồi!", true);
                 return false;
@@ -3754,22 +4337,28 @@ namespace KhiVanChiTu.Remake
 
         public void SetSecretHerbGuardMode(bool guardMode)
         {
-            SaveService.Current.secretHerbGuardMode = guardMode ? 1 : 0;
-            SaveService.Save();
+            int v = guardMode ? 1 : 0;
+            if (SaveService.Current.secretHerbGuardMode == v) return;
+            SaveService.Current.secretHerbGuardMode = v;
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
         }
 
         public void SetSecretSwordCoffinChoice(int index)
         {
-            SaveService.Current.secretSwordCoffinIndex = Mathf.Clamp(index, 0, 1);
-            SaveService.Save();
+            int v = Mathf.Clamp(index, 0, 1);
+            if (SaveService.Current.secretSwordCoffinIndex == v) return;
+            SaveService.Current.secretSwordCoffinIndex = v;
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
         }
 
         public void SetSecretOreAutoChoice(int mode)
         {
-            SaveService.Current.secretOreWave2AutoChoice = Mathf.Clamp(mode, 0, 2);
-            SaveService.Save();
+            int v = Mathf.Clamp(mode, 0, 2);
+            if (SaveService.Current.secretOreWave2AutoChoice == v) return;
+            SaveService.Current.secretOreWave2AutoChoice = v;
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
         }
 
@@ -3803,8 +4392,16 @@ namespace KhiVanChiTu.Remake
 
         public bool ResolveOreWave2Decision(bool digDeeper)
         {
-            if (ActiveArenaMode != RemakeArenaMode.SecretRealm || ActiveSecretRealmKind != RemakeSecretRealmKind.OreCavern) return false;
-            if (_secretRealmSettledForCurrentRun) return false;
+            if (ActiveArenaMode != RemakeArenaMode.SecretRealm || ActiveSecretRealmKind != RemakeSecretRealmKind.OreCavern)
+            {
+                IsAwaitingOreWave2Decision = false;
+                return false;
+            }
+            if (_secretRealmSettledForCurrentRun)
+            {
+                IsAwaitingOreWave2Decision = false;
+                return false;
+            }
 
             IsAwaitingOreWave2Decision = false;
             if (digDeeper)
@@ -3824,7 +4421,7 @@ namespace KhiVanChiTu.Remake
         {
             if (ActiveArenaMode != RemakeArenaMode.SecretRealm && !_isEnteringChallenge) return;
             var save = SaveService.Current;
-            save.secretRealmDailyRemaining = Mathf.Min(3, save.secretRealmDailyRemaining + 1);
+            save.secretRealmDailyRemaining = save.secretRealmDailyRemaining + 1;
             ActiveArenaMode = RemakeArenaMode.Campaign;
             _isEnteringChallenge = false;
             _secretRealmSettledForCurrentRun = false;
@@ -3841,8 +4438,13 @@ namespace KhiVanChiTu.Remake
 
         public bool TryEnterSecretRealm(RemakeSecretRealmKind kind, int tier)
         {
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Bế Quan Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), tạm khóa Thái Hư Bí Cảnh!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
             // Strict single-entry lock: block re-entry during transition OR while already in a challenge run!
-            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || SceneFlowController.Instance?.IsTransitioning == true)
+            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
                 return false;
             var save = SaveService.Current;
             if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SecretRealm, save.realmIndex, save.subStage))
@@ -3871,14 +4473,14 @@ namespace KhiVanChiTu.Remake
             ActiveArenaMode = RemakeArenaMode.SecretRealm;
             ActiveSecretRealmKind = kind;
             ActiveSecretRealmTier = tier;
-            ChallengeModeTimeRemaining = 60f;
+            ChallengeModeTimeRemaining = SecretRealmTimeLimit;
             ChallengeKillsRemaining = totalEnemies;
             CurrentWaveIndex = 1;
             TotalWavesInStage = totalWaves;
             WaveEnemiesRemaining = counts[0];
             PlayerCurrentHp = PlayerMaxHp;
             SetActiveBoss(false, "", 0, 0);
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
 
             if (SceneFlowController.Instance != null && SceneFlowController.Instance.IsInGame)
             {
@@ -3903,14 +4505,26 @@ namespace KhiVanChiTu.Remake
                 _isEnteringChallenge = false;
                 RemakeArenaController.Instance?.ResetForStageChange();
             }
+            RemakeOnlineService.Instance?.CancelOutgoingDuelInvite();
             OnStageChanged?.Invoke();
-            Notify(RemakeNotifyCategory.ImmortalGate, $"Tiến vào {title} ({totalWaves} Đợt · 60s)!", false, RemakeNotifyZone.GrandTop);
+            Notify(RemakeNotifyCategory.ImmortalGate, $"Tiến vào {title} ({totalWaves} đợt · 5 phút)!", false, RemakeNotifyZone.GrandTop);
             return true;
         }
 
         public bool TrySweepSecretRealm(RemakeSecretRealmKind kind, int tier)
         {
             var save = SaveService.Current;
+            if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SecretRealm, save.realmIndex, save.subStage))
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Mở khóa Thái Hư Bí Cảnh tại Kim Đan Sơ Kỳ!", true);
+                return false;
+            }
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), tạm khóa Bí Cảnh!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+            tier = Mathf.Clamp(tier, 1, 5);
             EnsureDailyChallengeReset();
             if (save.secretRealmDailyRemaining <= 0)
             {
@@ -3924,7 +4538,7 @@ namespace KhiVanChiTu.Remake
                 return false;
             }
             save.secretRealmDailyRemaining--;
-            GrantSecretRealmRewards(kind, tier);
+            GrantSecretRealmRewards(kind, tier, isSweep: true, includeBonus: false);
             SaveService.Save();
             OnStatsChanged?.Invoke();
             return true;
@@ -3933,7 +4547,11 @@ namespace KhiVanChiTu.Remake
         public void ExitChallengeToCampaign()
         {
             if (ActiveArenaMode == RemakeArenaMode.Campaign) return;
+            FinalizeActivePvpOnAbandon();
+            PendingPvpBattleReport = null;
+            ClearChallengeTransientFlags();
             ActiveArenaMode = RemakeArenaMode.Campaign;
+            ResetStageRunStats();
             SetActiveBoss(false, "", 0, 0);
             PlayerCurrentHp = PlayerMaxHp;
             SyncArenaOrReturnToCampaignScene();
@@ -3955,33 +4573,38 @@ namespace KhiVanChiTu.Remake
 
             if (ActiveArenaMode == RemakeArenaMode.DemonTower)
             {
+                if (_aoeBatchDepth > 0) _challengeTransitionPending = true;
                 var spec = CultivationTable.GetDemonTowerFloorSpec(ActiveChallengeFloor);
-                save.linhThach += spec.rewardLt;
-                save.reforgeStoneCount += (ActiveChallengeFloor % 5 == 0) ? 2 : 1;
-                if (ActiveChallengeFloor % 5 == 0)
+                bool isFirstClear = ActiveChallengeFloor > save.demonTowerHighestFloor;
+                double ltAward = isFirstClear ? spec.rewardLt : Math.Max(40.0, Math.Round(spec.rewardLt * 0.15));
+                save.linhThach += ltAward;
+                if (isFirstClear)
                 {
-                    save.fairyDust += 6 + ActiveChallengeFloor / 5;
-                    int towerHerbTier = Mathf.Clamp(1 + ActiveChallengeFloor / 18, 1, 6);
-                    if (UnityEngine.Random.value <= 0.35f)
-                        save.herbsByTier[towerHerbTier - 1] += 1;
-                    if (UnityEngine.Random.value <= 0.10f)
-                    {
-                        save.legacyTokens++;
-                        Notify(RemakeNotifyCategory.LootDrop, $"Thủ Lĩnh Tháp Tầng {ActiveChallengeFloor} rơi Tàn Hồn Yêu Vương +1!", false, RemakeNotifyZone.CombatTicker);
-                    }
-                    if (UnityEngine.Random.value <= 0.0005f)
-                    {
-                        save.companionEggCount++;
-                        Notify(RemakeNotifyCategory.LootDrop, $"ĐẠI CƠ DUYÊN! Tháp Tầng {ActiveChallengeFloor} rơi Trứng Linh Thú Huyền Thoại!", false, RemakeNotifyZone.GrandTop);
-                    }
-                }
-                if (ActiveChallengeFloor % 10 == 0)
-                {
-                    save.daoPoints++;
-                    save.skillScrollCount++;
-                }
-                if (ActiveChallengeFloor > save.demonTowerHighestFloor)
                     save.demonTowerHighestFloor = ActiveChallengeFloor;
+                    save.reforgeStoneCount += (ActiveChallengeFloor % 5 == 0) ? 2 : 1;
+                    if (ActiveChallengeFloor % 5 == 0)
+                    {
+                        save.fairyDust += 6 + ActiveChallengeFloor / 5;
+                        int towerHerbTier = Mathf.Clamp(1 + ActiveChallengeFloor / 18, 1, 6);
+                        if (UnityEngine.Random.value <= 0.35f)
+                            save.herbsByTier[towerHerbTier - 1] += 1;
+                        if (UnityEngine.Random.value <= 0.10f)
+                        {
+                            save.legacyTokens++;
+                            Notify(RemakeNotifyCategory.LootDrop, $"Thủ Lĩnh Tháp Tầng {ActiveChallengeFloor} rơi Tàn Hồn Yêu Vương +1!", false, RemakeNotifyZone.CombatTicker);
+                        }
+                        if (UnityEngine.Random.value <= 0.0005f)
+                        {
+                            save.companionEggCount++;
+                            Notify(RemakeNotifyCategory.LootDrop, $"ĐẠI CƠ DUYÊN! Tháp Tầng {ActiveChallengeFloor} rơi Trứng Linh Thú Huyền Thoại!", false, RemakeNotifyZone.GrandTop);
+                        }
+                    }
+                    if (ActiveChallengeFloor % 10 == 0)
+                    {
+                        save.daoPoints++;
+                        save.skillScrollCount++;
+                    }
+                }
 
                 RemakeAudioService.Instance?.PlayBreakthrough();
 
@@ -4000,14 +4623,21 @@ namespace KhiVanChiTu.Remake
                     PlayerCurrentHp = PlayerMaxHp;
                     SetActiveBoss(false, "", 0, 0);
                     SaveService.Save();
-                    Notify(RemakeNotifyCategory.ImmortalGate, $"Vượt Tháp T{nextF - 1}! Tự động tiến lên Tầng {nextF} (+{CultivationTable.FormatNumber(spec.rewardLt)} LT)!", false, RemakeNotifyZone.CombatTicker);
+                    Notify(RemakeNotifyCategory.ImmortalGate, $"Vượt Tháp T{nextF - 1}! Tự tiến lên Tầng {nextF} (+{CultivationTable.FormatNumber(ltAward)} LT)!", false, RemakeNotifyZone.CombatTicker);
                     if (_aoeBatchDepth > 0) _batchPendingArenaReset = true;
-                    else RemakeArenaController.Instance?.ResetForStageChange();
+                    else if (SceneFlowController.Instance != null && SceneFlowController.Instance.IsInGame)
+                        SceneFlowController.Instance.TransitionWithinActiveArena($"Vạn Yêu Tháp · Tầng {nextF}", () => RemakeArenaController.Instance?.ResetForStageChange());
+                    else
+                        RemakeArenaController.Instance?.ResetForStageChange();
                 }
                 else
                 {
-                    Notify(RemakeNotifyCategory.ImmortalGate, $"Vượt Tháp Tầng {ActiveChallengeFloor}: +{CultivationTable.FormatNumber(spec.rewardLt)} LT & Đá Tẩy Luyện!", false, RemakeNotifyZone.GrandTop);
+                    Notify(RemakeNotifyCategory.ImmortalGate, isFirstClear
+                        ? $"Vượt Tháp Tầng {ActiveChallengeFloor}: +{CultivationTable.FormatNumber(ltAward)} LT & Bột Tiên!"
+                        : $"Tái chiến Tháp Tầng {ActiveChallengeFloor}: +{CultivationTable.FormatNumber(ltAward)} LT!", false, RemakeNotifyZone.GrandTop);
+                    ClearChallengeTransientFlags();
                     ActiveArenaMode = RemakeArenaMode.Campaign;
+                    ResetStageRunStats();
                     SetActiveBoss(false, "", 0, 0);
                     PlayerCurrentHp = PlayerMaxHp;
                     SaveService.Save();
@@ -4017,6 +4647,7 @@ namespace KhiVanChiTu.Remake
             }
             else if (ActiveArenaMode == RemakeArenaMode.SecretRealm)
             {
+                if (_aoeBatchDepth > 0) _challengeTransitionPending = true;
                 SettleSecretRealmOnce(true);
             }
 
@@ -4042,6 +4673,7 @@ namespace KhiVanChiTu.Remake
             };
             GrantSecretRealmRewards(ActiveSecretRealmKind, ActiveSecretRealmTier, false, earnedBonus);
             ActiveArenaMode = RemakeArenaMode.Campaign;
+            ResetStageRunStats();
             SetActiveBoss(false, "", 0, 0);
             PlayerCurrentHp = PlayerMaxHp;
             SaveService.Save();
@@ -4053,75 +4685,13 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             string title = CultivationTable.GetSecretRealmTierSpec(kind, tier).title;
-            string baseText;
-            string bonusText = "";
-            string iconKey = "Stages/mode_secret_realm";
+            var strategy = SecretRealmRewardRegistry.Resolve(kind);
+            var result = strategy.Grant(
+                new SecretRealmRewardContext(this, save, tier, isSweep, includeBonus, HerbGuardBloomTiers),
+                title);
 
-            switch (kind)
-            {
-                case RemakeSecretRealmKind.SwordTomb:
-                {
-                    int coffinChoice = Mathf.Clamp(save.secretSwordCoffinIndex, 0, 1);
-                    int baseSwordLv = Mathf.Clamp(tier, 1, 5);
-                    save.swordInventoryLevels.Add(baseSwordLv);
-                    save.swordInventoryLevels.Add(Mathf.Max(1, baseSwordLv - 1));
-                    save.codexSwordsMask |= (1 << Mathf.Clamp(baseSwordLv - 1, 0, 9));
-                    save.codexSwordsMask |= (1 << Mathf.Clamp(Mathf.Max(1, baseSwordLv - 1) - 1, 0, 9));
-                    save.forgeTalismanCount += 1;
-                    baseText = $"Cơ bản: +1 Phôi Cấp {baseSwordLv}, +1 Phôi Cấp {Mathf.Max(1, baseSwordLv - 1)} & +1 Phù Rèn";
-                    if (includeBonus && !isSweep)
-                    {
-                        int bonusLv = coffinChoice == 1 ? Mathf.Clamp(baseSwordLv + 1, 1, 6) : baseSwordLv;
-                        save.swordInventoryLevels.Add(bonusLv);
-                        save.codexSwordsMask |= (1 << Mathf.Clamp(bonusLv - 1, 0, 9));
-                        bonusText = $"Thưởng Cổ Kiếm #{coffinChoice + 1}: +1 Phôi Cấp {bonusLv}";
-                    }
-                    InvalidateStatCache();
-                    iconKey = "Stages/secret_sword_coffin_card";
-                    Notify(RemakeNotifyCategory.ImmortalGate, $"Hoàn thành {title}! {baseText}");
-                    break;
-                }
-                case RemakeSecretRealmKind.HerbGarden:
-                {
-                    int hTier = Mathf.Clamp(tier - 1, 0, 5);
-                    int baseHerbs = 5 + tier;
-                    save.herbsByTier[hTier] += baseHerbs;
-                    save.calmIncenseCount += 1;
-                    string hName = ActStageDatabaseSO.GetHerbName(hTier + 1);
-                    baseText = $"Cơ bản: +{baseHerbs} {hName} & +1 Tĩnh Tâm Hương";
-                    if (includeBonus && !isSweep && HerbGuardBloomTiers > 0)
-                    {
-                        int bonusHerbs = HerbGuardBloomTiers * 2;
-                        save.herbsByTier[hTier] += bonusHerbs;
-                        bonusText = $"Thưởng Bảo Hộ Linh Chi (Nở {HerbGuardBloomTiers}/3): +{bonusHerbs} {hName}";
-                    }
-                    iconKey = "Stages/secret_herb_guard_card";
-                    Notify(RemakeNotifyCategory.ImmortalGate, $"Thu {title}: +{baseHerbs} {hName}!");
-                    break;
-                }
-                default:
-                {
-                    int baseOre = 12 * tier;
-                    int baseStones = 1 + tier / 2;
-                    int baseDust = 6 + tier * 4;
-                    save.ore += baseOre;
-                    save.reforgeStoneCount += baseStones;
-                    save.fairyDust += baseDust;
-                    baseText = $"Cơ bản: +{baseOre} Quặng, +{baseDust} Bột Tiên & +{baseStones} Đá Tẩy";
-                    if (includeBonus && !isSweep)
-                    {
-                        int bonusOre = 8 * tier;
-                        int bonusDust = 5 + tier * 2;
-                        save.ore += bonusOre;
-                        save.reforgeStoneCount += 1;
-                        save.fairyDust += bonusDust;
-                        bonusText = $"Thưởng Đào Sâu Tinh Anh: +{bonusOre} Quặng, +{bonusDust} Bột Tiên & +1 Đá Tẩy";
-                    }
-                    iconKey = "Stages/secret_ore_deep_card";
-                    Notify(RemakeNotifyCategory.ImmortalGate, $"Khai {title}: +{baseOre} Quặng & +{baseDust} Bột Tiên!");
-                    break;
-                }
-            }
+            if (!string.IsNullOrEmpty(result.NotifyMessage))
+                Notify(RemakeNotifyCategory.ImmortalGate, result.NotifyMessage);
 
             EmitReveal(new RemakeRevealRecord
             {
@@ -4131,10 +4701,10 @@ namespace KhiVanChiTu.Remake
                 headerTitle = isSweep ? "Càn Quét Bí Cảnh Thành Công" : "Hoàn Thành Thái Hư Bí Cảnh",
                 itemTitle = title,
                 qualityBadge = $"TẦNG {tier}",
-                codexIconKey = iconKey,
+                codexIconKey = string.IsNullOrEmpty(result.IconKey) ? "Stages/mode_secret_realm" : result.IconKey,
                 reusedIconKey = "RouteMilestones",
-                changeLinePrimary = baseText,
-                changeLineSecondary = string.IsNullOrEmpty(bonusText) ? "Thưởng thêm: Không kích hoạt" : bonusText,
+                changeLinePrimary = result.BaseText,
+                changeLineSecondary = string.IsNullOrEmpty(result.BonusText) ? "Thưởng thêm: Không kích hoạt" : result.BonusText,
                 primaryActionLabel = "Về Bí Cảnh",
                 destination = RemakeRevealDestination.SecretRealm
             });
@@ -4147,9 +4717,14 @@ namespace KhiVanChiTu.Remake
 
         public bool TryCastSkill(int slot)
         {
+            if (IsRespawning || IsInTribulation || IsInInjurySeclusion || ActiveArenaMode == RemakeArenaMode.PvpDuel ||
+                (SceneFlowController.Instance != null && SceneFlowController.Instance.IsTransitioning)) return false;
             slot = Mathf.Clamp(slot, 0, 3);
             if (!IsSkillUnlocked(slot)) return false;
-            if (_skillCooldowns[slot] > 0f || PlayerCurrentMp < SkillMpCosts[slot]) return false;
+            var skillDef = RemakeGameDatabaseSO.Active?.skills?.GetSkill(slot);
+            float mpCost = GetSkillMpCost(slot);
+            float cdTotal = GetSkillCooldownTotal(slot);
+            if (_skillCooldowns[slot] > 0f || PlayerCurrentMp < mpCost) return false;
 
             Vector3 targetPos = Vector3.zero;
             if (RemakeArenaController.Instance != null)
@@ -4158,18 +4733,20 @@ namespace KhiVanChiTu.Remake
                 else if (!RemakeArenaController.Instance.TryFindPriorityTargetPos(out targetPos)) return false;
             }
 
-            PlayerCurrentMp -= SkillMpCosts[slot];
-            _skillCooldowns[slot] = SkillBaseCooldowns[slot];
+            PlayerCurrentMp -= mpCost;
+            _skillCooldowns[slot] = cdTotal;
 
             int lv = GetSkillLevel(slot);
-            double awakenMult = lv >= 30 ? 2.2 : lv >= 20 ? 1.65 : lv >= 10 ? 1.3 : 1.0;
-            double coef = slot switch
-            {
-                0 => (3.2 + lv * 0.25),
-                1 => (2.4 + lv * 0.22),
-                2 => (4.2 + lv * 0.32),
-                _ => (5.6 + lv * 0.42)
-            };
+            double awakenMult = skillDef != null ? skillDef.ComputeAwakenMult(lv) : (lv >= 30 ? 2.2 : lv >= 20 ? 1.65 : lv >= 10 ? 1.3 : 1.0);
+            double coef = skillDef != null
+                ? skillDef.ComputeDamageCoef(lv)
+                : slot switch
+                {
+                    0 => (3.2 + lv * 0.25),
+                    1 => (2.4 + lv * 0.22),
+                    2 => (4.2 + lv * 0.32),
+                    _ => (5.6 + lv * 0.42)
+                };
             double dmg = Math.Round(GetTotalSwordAttackPower() * coef * awakenMult);
 
             RemakeAudioService.Instance?.PlaySkill(slot);
@@ -4177,7 +4754,8 @@ namespace KhiVanChiTu.Remake
             BeginAoEDamageBatch();
             try
             {
-                if (BossShieldActive)
+                // Headless EditMode test fallback; in live arena, DamageEnemiesInRadius -> ApplyDamage applies active-skill shield damage once!
+                if (BossShieldActive && RemakeArenaController.Instance == null)
                     ApplyBossShieldDamage(dmg, true);
                 if (slot == 0) OnLoiPhatCast?.Invoke(targetPos, dmg, true);
                 OnSkillCast?.Invoke(slot, targetPos, dmg, true);
@@ -4203,6 +4781,13 @@ namespace KhiVanChiTu.Remake
             }
             var save = SaveService.Current;
             int lv = GetSkillLevel(slot);
+            var skillDef = RemakeGameDatabaseSO.Active?.skills?.GetSkill(slot);
+            int maxSkillLv = skillDef != null && skillDef.maxLevel > 0 ? skillDef.maxLevel : 50;
+            if (lv >= maxSkillLv)
+            {
+                Notify(RemakeNotifyCategory.Skill, $"Kỹ năng đã đạt cấp tối đa (Lv.{maxSkillLv})!", false, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
             int scrollCost = CultivationTable.GetSkillUpgradeScrollCost(lv);
             if (save.skillScrollCount < scrollCost)
             {
@@ -4219,15 +4804,18 @@ namespace KhiVanChiTu.Remake
                 case 2: save.swordRainLevel = nextLv; break;
                 default: save.palmLevel = nextLv; break;
             }
-            string[] skillNames = { "Lôi Phạt", "Âm Dương Trận", "Vạn Kiếm Quy Tông", "Ấn Chưởng" };
-            string[] skillIcons = { "SkillThunder", "SkillYinYang", "SkillSword", "SkillPalm" };
-            double oldCoef = slot switch { 0 => 3.2 + lv * 0.25, 1 => 2.4 + lv * 0.22, 2 => 4.2 + lv * 0.32, _ => 5.6 + lv * 0.42 };
-            double newCoef = slot switch { 0 => 3.2 + nextLv * 0.25, 1 => 2.4 + nextLv * 0.22, 2 => 4.2 + nextLv * 0.32, _ => 5.6 + nextLv * 0.42 };
-            double oldWake = lv >= 30 ? 2.2 : lv >= 20 ? 1.65 : lv >= 10 ? 1.3 : 1.0;
-            double newWake = nextLv >= 30 ? 2.2 : nextLv >= 20 ? 1.65 : nextLv >= 10 ? 1.3 : 1.0;
+            string[] fallbackNames = { "Lôi Phạt", "Âm Dương Trận", "Vạn Kiếm Quy Tông", "Ấn Chưởng" };
+            string[] fallbackIcons = { "SkillThunder", "SkillYinYang", "SkillSword", "SkillPalm" };
+            string skName = skillDef != null && !string.IsNullOrEmpty(skillDef.displayName) ? skillDef.displayName : fallbackNames[slot];
+            string skIcon = skillDef != null && !string.IsNullOrEmpty(skillDef.reusedIconKey) ? skillDef.reusedIconKey : fallbackIcons[slot];
+            float skCd = GetSkillCooldownTotal(slot);
+            double oldCoef = skillDef != null ? skillDef.ComputeDamageCoef(lv) : slot switch { 0 => 3.2 + lv * 0.25, 1 => 2.4 + lv * 0.22, 2 => 4.2 + lv * 0.32, _ => 5.6 + lv * 0.42 };
+            double newCoef = skillDef != null ? skillDef.ComputeDamageCoef(nextLv) : slot switch { 0 => 3.2 + nextLv * 0.25, 1 => 2.4 + nextLv * 0.22, 2 => 4.2 + nextLv * 0.32, _ => 5.6 + nextLv * 0.42 };
+            double oldWake = skillDef != null ? skillDef.ComputeAwakenMult(lv) : (lv >= 30 ? 2.2 : lv >= 20 ? 1.65 : lv >= 10 ? 1.3 : 1.0);
+            double newWake = skillDef != null ? skillDef.ComputeAwakenMult(nextLv) : (nextLv >= 30 ? 2.2 : nextLv >= 20 ? 1.65 : nextLv >= 10 ? 1.3 : 1.0);
 
             InvalidateStatCache();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
             string wakeMsg = (nextLv == 10 || nextLv == 20 || nextLv == 30) ? " (THỨC TỈNH ĐỘT BIẾN!)" : "";
@@ -4236,17 +4824,17 @@ namespace KhiVanChiTu.Remake
                 category = RemakeRevealCategory.SkillUpgrade,
                 isSuccess = true,
                 headerTitle = string.IsNullOrEmpty(wakeMsg) ? "Thăng Cấp Kỹ Năng" : "Kỹ Năng Thức Tỉnh!",
-                itemTitle = skillNames[slot],
+                itemTitle = skName,
                 qualityBadge = $"CẤP {nextLv}",
-                reusedIconKey = skillIcons[slot],
+                reusedIconKey = skIcon,
                 changeLinePrimary = $"Cấp {lv} → Cấp {nextLv}",
-                changeLineSecondary = $"Hệ số ST: {Math.Round(oldCoef * oldWake * 100):0}% → {Math.Round(newCoef * newWake * 100):0}% · Hồi {SkillBaseCooldowns[slot]:0}s",
+                changeLineSecondary = $"Hệ số ST: {Math.Round(oldCoef * oldWake * 100):0}% → {Math.Round(newCoef * newWake * 100):0}% · Hồi {skCd:0}s",
                 waitDurationSec = RemakeVisualTuningSO.Active.quickActionWaitSec,
                 primaryActionLabel = "Xem Kỹ Năng",
                 destination = RemakeRevealDestination.Skills,
                 targetIndex = slot
             });
-            Notify(RemakeNotifyCategory.Skill, $"Nâng {skillNames[slot]} lên Cấp {nextLv}{wakeMsg}!");
+            Notify(RemakeNotifyCategory.Skill, $"Nâng {skName} lên Cấp {nextLv}{wakeMsg}!");
             return true;
         }
 
@@ -4272,7 +4860,7 @@ namespace KhiVanChiTu.Remake
             save.daoPoints += q.rewardDaoPoints;
             if (q.rewardSwordLevel > 0)
             {
-                save.swordInventoryLevels.Add(q.rewardSwordLevel);
+                AddSwordToBagOrOverflow(q.rewardSwordLevel);
                 save.codexSwordsMask |= (1 << Mathf.Clamp(q.rewardSwordLevel - 1, 0, 9));
                 InvalidateStatCache();
             }
@@ -4291,7 +4879,7 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             bool already = (save.claimedPioneerMilestonesMask & (1 << m.index)) != 0;
-            return !already && (save.realmIndex >= m.reqRealmIndex || save.highestUnlockedLinearStage >= m.reqLinearStage);
+            return !already && save.realmIndex >= m.reqRealmIndex && save.highestUnlockedLinearStage >= m.reqLinearStage;
         }
 
         public bool TryClaimPioneerMilestone(int index)
@@ -4316,7 +4904,7 @@ namespace KhiVanChiTu.Remake
             save.skillScrollCount += m.rewardSkillScrolls;
             save.calmIncenseCount += m.rewardCalmIncense;
             RemakeAudioService.Instance?.PlayBreakthrough();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.QuestDiary, $"Nhận {m.title}: +{CultivationTable.FormatNumber(m.rewardLinhThach)} LT & +{m.rewardDaoPoints} Đạo Vận!");
             return true;
@@ -4349,26 +4937,37 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             var stage = GetCurrentStageSpec();
+            EnsureStatCache();
             double offMult = 1.0 + GetDaoVanLevel("branch_cultivation") * 0.05 + GetDaoVanLevel("cult_offline") * 0.14;
-            double kills = Math.Max(0, seconds * Math.Max(0.25, save.measuredKillsPerSec) * efficiency * offMult);
+            double clampedKps = Math.Max(0.25, Math.Min(2.5, save.measuredKillsPerSec));
+            double kills = Math.Max(0, seconds * clampedKps * efficiency * offMult);
             if (kills < 1.0) return;
 
-            double totalTuVi = Math.Round(kills * stage.tuViPerKill * GetTuViMultiplier());
-            double totalLt = Math.Round(kills * stage.linhThachPerKill * GetLinhThachMultiplier());
+            // Offline catchup MUST use normal-stage equivalent rates (never 18x/20x Boss rewards) & exclude temporary 90s x2 Ky Ngo buff!
+            double unitTuVi = stage.isBossStage ? Math.Max(1.0, Math.Round(stage.tuViPerKill / 18.0)) : stage.tuViPerKill;
+            double unitLt = stage.isBossStage ? Math.Max(1.0, Math.Round(stage.linhThachPerKill / 20.0)) : stage.linhThachPerKill;
+            double totalTuVi = Math.Round(kills * unitTuVi * _cachedTuViMultNoKyNgo);
+            double totalLt = Math.Round(kills * unitLt * GetLinhThachMultiplier());
             AddTuViWithAutoLevel(totalTuVi);
             save.linhThach += totalLt;
 
-            int herbs = stage.isBossStage ? Mathf.FloorToInt((float)(kills * Mathf.Clamp(stage.herbDropRate, 0f, 0.35f))) : 0;
+            int herbs = stage.isBossStage ? Mathf.Min(24, Mathf.FloorToInt((float)((kills / 40.0) * Mathf.Clamp(stage.herbDropRate, 0f, 0.35f)))) : 0;
             if (herbs > 0) save.herbsByTier[Mathf.Clamp(stage.herbTier - 1, 0, 5)] += herbs;
 
             float strictSwordRate = Mathf.Clamp(stage.swordDropRate, 0.001f, 0.004f);
             int embryos = Mathf.Min(10, Mathf.FloorToInt((float)(kills * strictSwordRate)));
+            int prevSwordMask = save.codexSwordsMask;
             for (int i = 0; i < embryos; i++)
+            {
                 AddSwordToBagOrOverflow(stage.swordDropMinLevel);
+                save.codexSwordsMask |= (1 << Mathf.Clamp(stage.swordDropMinLevel - 1, 0, 9));
+            }
+            if (save.codexSwordsMask != prevSwordMask) InvalidateStatCache();
 
             CheckMindCalmReset();
             SaveService.Save();
             OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
 
             LastOfflineSummary = new OfflineCatchupSummary
             {
@@ -4414,14 +5013,16 @@ namespace KhiVanChiTu.Remake
             SaveService.Save();
             RemakeAudioService.Instance?.PlayBreakthrough();
             OnStatsChanged?.Invoke();
+            OnQuestOrTutorialChanged?.Invoke();
             Notify(RemakeNotifyCategory.QuestDiary, $"Nhận thêm +50% Bế Quan: +{CultivationTable.FormatNumber(extraTv)} Tu Vi & +{CultivationTable.FormatNumber(extraLt)} LT!");
             return true;
         }
 
         public void SetAutoClimbDemonTower(bool enabled)
         {
+            if (SaveService.Current.autoClimbDemonTower == enabled) return;
             SaveService.Current.autoClimbDemonTower = enabled;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.ImmortalGate, enabled ? "Vạn Yêu Tháp: Đã bật Tự Leo Tầng Kế!" : "Vạn Yêu Tháp: Đã tắt Tự Leo Tầng.");
         }
@@ -4478,7 +5079,7 @@ namespace KhiVanChiTu.Remake
             save.linhThach += ltGain;
             save.forgeTalismanCount += 1;
             InvalidateStatCache();
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             EmitReveal(new RemakeRevealRecord
             {
                 category = RemakeRevealCategory.CodexUnlock,
@@ -4508,7 +5109,7 @@ namespace KhiVanChiTu.Remake
             {
                 save.activeCompanionId = 0;
                 RecomputePlayerVitals(false);
-                SaveService.Save();
+                SaveService.RequestDeferredSave();
                 OnStatsChanged?.Invoke();
                 return true;
             }
@@ -4522,12 +5123,12 @@ namespace KhiVanChiTu.Remake
             bool isOwned = (save.unlockedCompanionsMask & bit) != 0;
             if (!isOwned)
             {
-                Notify(RemakeNotifyCategory.Companion, $"Linh Thú {spec.name} cực hiếm mùa ra mắt! Hãy săn Thủ Lĩnh (0.15%) hoặc đổi Trứng Linh Thú Huyền Thoại trong Truyền Thừa để ấp nở.", true, RemakeNotifyZone.DrawerInline);
+                Notify(RemakeNotifyCategory.Companion, $"Chưa sở hữu {spec.name}! Săn Thủ Lĩnh (0.05%) hoặc đổi Trứng tại Truyền Thừa.", true, RemakeNotifyZone.DrawerInline);
                 return false;
             }
             save.activeCompanionId = (int)id;
             RecomputePlayerVitals(false);
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Companion, $"Đã xuất chiến Linh Thú: {spec.name}!");
@@ -4539,7 +5140,7 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             if (save.companionEggCount <= 0)
             {
-                Notify(RemakeNotifyCategory.Companion, "Thiếu Trứng Linh Thú Huyền Thoại (hiện có 0)! Săn Thủ Lĩnh (0.15%) hoặc đổi tại Truyền Thừa.", true, RemakeNotifyZone.DrawerInline);
+                Notify(RemakeNotifyCategory.Companion, "Thiếu Trứng Linh Thú! Săn Thủ Lĩnh (0.05%) hoặc đổi tại Truyền Thừa.", true, RemakeNotifyZone.DrawerInline);
                 return false;
             }
             save.companionEggCount--;
@@ -4554,13 +5155,14 @@ namespace KhiVanChiTu.Remake
                 save.legacyTokens += 4;
                 SaveService.Save();
                 OnStatsChanged?.Invoke();
-                Notify(RemakeNotifyCategory.Companion, "Đã sở hữu đủ 4 Linh Thú! Trứng hóa thành +4 Tàn Hồn Yêu Vương.");
+                Notify(RemakeNotifyCategory.Companion, "Đã đủ 4 Linh Thú! Trứng hóa thành +4 Tàn Hồn Yêu Vương.");
                 return true;
             }
 
             RemakeCompanionId hatched = unowned[UnityEngine.Random.Range(0, unowned.Count)];
             save.unlockedCompanionsMask |= (1 << (int)hatched);
-            if (save.activeCompanionId == 0) save.activeCompanionId = (int)hatched;
+            if (save.activeCompanionId == 0 && CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Companions, save.realmIndex, save.subStage))
+                save.activeCompanionId = (int)hatched;
             var spec = CultivationTable.GetCompanionSpec(hatched);
             RecomputePlayerVitals(false);
             SaveService.Save();
@@ -4593,7 +5195,7 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             var stage = GetCurrentStageSpec();
             double kps = Math.Max(0.45, save != null ? save.measuredKillsPerSec : 0.45);
-            return Math.Round(stage.linhThachPerKill * GetLinhThachMultiplier() * kps * 3600.0);
+            return Math.Round(GetNormalizedStageLinhThachPerKill(stage) * GetLinhThachMultiplier() * kps * 3600.0);
         }
 
         public void GetTotalEquipSlotEnhanceBonuses(
@@ -4655,6 +5257,18 @@ namespace KhiVanChiTu.Remake
         {
             EnsureStatCache();
             var save = SaveService.Current;
+            bool ridingNow = IsSwordRidingActive;
+            int skillHash = save != null
+                ? ((save.loiPhatLevel & 0xFF) | ((save.yinYangLevel & 0xFF) << 8) | ((save.swordRainLevel & 0xFF) << 16) | ((save.palmLevel & 0xFF) << 24))
+                : 0;
+            if (_cachedCombatPower >= 10.0 &&
+                _cachedCpMaxHp == PlayerMaxHp &&
+                _cachedCpRiding == ridingNow &&
+                _cachedCpSkillHash == skillHash)
+            {
+                return _cachedCombatPower;
+            }
+
             double critMult = 1.0 + _cachedCritChance * (_cachedCritDmgMult - 1.0);
             double penBossMult = 1.0 + _cachedArmorPen * 0.25 + Math.Max(0.0, _cachedBossMult - 1.0) * 0.20;
             // Include CDR (cult_enlightenment) in effective Skill DPS factor
@@ -4664,25 +5278,31 @@ namespace KhiVanChiTu.Remake
             if (save != null)
             {
                 float formAmp = 1f + GetDaoVanLevel("arts_formation") * 0.12f;
-                if (save.activeMainFormation >= 0) procMult += 0.08 * formAmp;
+                if (save.activeMainFormation >= 0 && CultivationTable.IsFeatureUnlocked(RemakeFeatureId.Formation1, save.realmIndex, save.subStage))
+                    procMult += 0.08 * formAmp;
                 if (save.activeSubFormation >= 0 && save.activeSubFormation != save.activeMainFormation &&
                     CultivationTable.IsFeatureUnlocked(RemakeFeatureId.FormationSubSlot, save.realmIndex, save.subStage))
                     procMult += 0.04 * formAmp;
-                if (save.swordRidingUnlocked && save.swordRidingLevel > 0)
+                if (ridingNow)
                 {
                     int rTier = CultivationTable.GetSwordRidingTier(save.swordRidingLevel);
-                    if (rTier >= 1) procMult += 0.06; // Tier 2 sword trail AoE
-                    if (rTier >= 4) procMult += 0.14; // Tier 5 sword domain AoE
+                    if (rTier >= 1) procMult += 0.06; // Tier 2 sword trail AoE (active while riding)
+                    if (rTier >= 4) procMult += 0.14; // Tier 5 sword domain AoE (active while riding)
                 }
             }
-            double dps = GetTotalSwordAttackPower() * _cachedSwordSpeedMult * critMult * penBossMult * skillMult * procMult;
-            // Include Evasion (Sword Riding), Body Leech & Body Regen in Effective HP
-            float evasion = save != null && save.swordRidingUnlocked && save.swordRidingLevel > 0
+            double realCycleSec = Math.Max(0.70, 1.85 / Math.Max(0.5, _cachedSwordSpeedMult));
+            double dps = (GetTotalSwordAttackPower() / realCycleSec) * critMult * penBossMult * skillMult * procMult;
+            // Include Evasion (active Sword Riding), Body Leech & Body Regen in Effective HP
+            float evasion = ridingNow
                 ? CultivationTable.GetSwordRidingEvasion(save.swordRidingLevel)
                 : 0f;
             float sustainMult = 1f + _cachedBodyLeechPct * 2.2f + GetDaoVanLevel("branch_body") * 0.015f;
             double effectiveHp = (PlayerMaxHp * sustainMult) / Math.Max(0.22, (1.0 - _cachedDamageReduction) * (1.0 - evasion * 0.65));
-            return Math.Max(10.0, Math.Round(dps * 4.5 + effectiveHp * 0.45));
+            _cachedCpMaxHp = PlayerMaxHp;
+            _cachedCpRiding = ridingNow;
+            _cachedCpSkillHash = skillHash;
+            _cachedCombatPower = Math.Max(10.0, Math.Round(dps * 4.5 + effectiveHp * 0.22));
+            return _cachedCombatPower;
         }
 
         public bool IsFeatureTutorialCompleted(RemakeFeatureId fid)
@@ -4704,12 +5324,198 @@ namespace KhiVanChiTu.Remake
         public void EnsureDailyPvpReset()
         {
             var save = SaveService.Current;
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastPvpResetDayUtc != todayKey)
+            long todayKey = GetAuthoritativeDayKey();
+            if (SaveService.IsDebugUnlimitedProfileActive)
+            {
+                save.lastPvpResetDayUtc = todayKey;
+                save.pvpDailyRemaining = 999;
+                return;
+            }
+            if (todayKey > save.lastPvpResetDayUtc)
             {
                 save.lastPvpResetDayUtc = todayKey;
                 save.pvpDailyRemaining = 5;
             }
+        }
+
+        public PvpBattleReport PendingPvpBattleReport { get; private set; }
+        private bool _pvpReportFinalized;
+
+        public bool TryStartPvpTurnBasedDuel(PvpFighterSnapshot opponentSnap, bool isFriendlyDuel = false)
+        {
+            var save = SaveService.Current;
+            if (opponentSnap == null) return false;
+            bool isDebugUnlimited = SaveService.IsDebugUnlimitedProfileActive;
+            if (isDebugUnlimited)
+            {
+                save.injurySeclusionEndUtcSeconds = 0;
+                save.pvpDailyRemaining = 999;
+            }
+            if (!isFriendlyDuel && !isDebugUnlimited)
+            {
+                if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.PvpArena, save.realmIndex, save.subStage))
+                {
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Luận Kiếm Đài mở ở Nguyên Anh Tầng 5!", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+                EnsureDailyPvpReset();
+                if (save.pvpDailyRemaining <= 0)
+                {
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Đã hết 5 lượt Luận Kiếm hôm nay! Quay lại ngày mai.", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+            }
+
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), chưa thể tỷ thí!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Hãy hoàn tất hoạt động hiện tại trước khi lên Luận Kiếm Đài!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+
+            if (!isFriendlyDuel && !isDebugUnlimited)
+            {
+                save.pvpDailyRemaining = Mathf.Max(0, save.pvpDailyRemaining - 1);
+                SaveService.Save();
+            }
+
+            var playerSnap = PvpFighterSnapshot.BuildFromLocalPlayer(save, this);
+            int seed = Environment.TickCount ^ (opponentSnap.daoName != null ? opponentSnap.daoName.GetHashCode() : 17);
+            PendingPvpBattleReport = PvpTurnBattleSimulator.Simulate(
+                playerSnap,
+                opponentSnap,
+                seed,
+                isFriendlyDuel,
+                GetNormalizedStageLinhThachPerKill(GetCurrentStageSpec()));
+            _pvpReportFinalized = false;
+
+            return LaunchPvpArenaWithReport(PendingPvpBattleReport, opponentSnap.daoName);
+        }
+
+        public bool TryStartRealtimePvpDuel(
+            PvpFighterSnapshot challengerSnap,
+            PvpFighterSnapshot defenderSnap,
+            int sharedSeed,
+            bool viewerIsChallenger)
+        {
+            if (challengerSnap == null || defenderSnap == null) return false;
+            if (IsInInjurySeclusion)
+            {
+                Notify(RemakeNotifyCategory.Warning, $"Đang Trị Thương (còn {FormatCountdownMmSs(InjurySeclusionRemainingSec)}), chưa thể tỷ thí!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+            if (_isEnteringChallenge || ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning || SceneFlowController.Instance?.IsTransitioning == true)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Hãy hoàn tất hoạt động hiện tại trước khi bước lên Luận Kiếm Đài!", true, RemakeNotifyZone.GrandTop);
+                return false;
+            }
+
+            PendingPvpBattleReport = PvpTurnBattleSimulator.SimulateCanonical(
+                challengerSnap,
+                defenderSnap,
+                sharedSeed,
+                viewerIsChallenger,
+                isFriendlyDuel: true,
+                stageBaseLtPerKill: GetNormalizedStageLinhThachPerKill(GetCurrentStageSpec()),
+                isRealtimeChallenge: true);
+            _pvpReportFinalized = false;
+            string oppName = PendingPvpBattleReport.opponent != null ? PendingPvpBattleReport.opponent.daoName : "Đạo Hữu";
+            return LaunchPvpArenaWithReport(PendingPvpBattleReport, oppName);
+        }
+
+        private bool LaunchPvpArenaWithReport(PvpBattleReport report, string opponentDaoName)
+        {
+            ActiveArenaMode = RemakeArenaMode.PvpDuel;
+            SetActiveBoss(false, "", 0, 0);
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
+
+            if (SceneFlowController.Instance != null && SceneFlowController.Instance.IsInGame)
+            {
+                bool switched = SceneFlowController.Instance.SwitchToArenaScene(
+                    SceneFlowController.WorldPvpArenaScene,
+                    $"Luận Kiếm Đài · {opponentDaoName}",
+                    onFailed: () =>
+                    {
+                        FinalizePvpDuelResult(PendingPvpBattleReport);
+                        ActiveArenaMode = RemakeArenaMode.Campaign;
+                        OnStageChanged?.Invoke();
+                    });
+                if (!switched)
+                {
+                    FinalizePvpDuelResult(PendingPvpBattleReport);
+                    ActiveArenaMode = RemakeArenaMode.Campaign;
+                    OnStageChanged?.Invoke();
+                }
+            }
+            else
+            {
+                FinalizePvpDuelResult(PendingPvpBattleReport);
+                ActiveArenaMode = RemakeArenaMode.Campaign;
+            }
+            return true;
+        }
+
+        public void FinalizePvpDuelResult(PvpBattleReport report)
+        {
+            if (report == null || _pvpReportFinalized) return;
+            _pvpReportFinalized = true;
+            var save = SaveService.Current;
+            if (!report.isFriendlyDuel)
+            {
+                if (report.playerWon)
+                {
+                    save.pvpWins++;
+                    save.swordPrestigePoints += report.prestigeEarned;
+                    save.linhThach += report.linhThachEarned;
+                    RemakeAudioService.Instance?.PlayBreakthrough();
+                }
+                else
+                {
+                    save.swordPrestigePoints += report.prestigeEarned;
+                    RemakeAudioService.Instance?.PlayClick();
+                }
+                SaveService.Save();
+            }
+            else if (report.isRealtimeChallenge)
+            {
+                if (report.playerWon)
+                {
+                    save.pvpWins++;
+                    SaveService.Save();
+                    RemakeAudioService.Instance?.PlayBreakthrough();
+                }
+                else
+                {
+                    // Phase 9 Real-Time Tỷ Thí Penalty: Loser enters 5-minute Healing Seclusion (skipped for Debug Unlimited account!)
+                    if (!SaveService.IsDebugUnlimitedProfileActive)
+                        StartInjurySeclusion(InjurySeclusionDurationSec);
+                }
+            }
+            else
+            {
+                if (report.playerWon) RemakeAudioService.Instance?.PlayBreakthrough();
+                else RemakeAudioService.Instance?.PlayClick();
+            }
+            OnStatsChanged?.Invoke();
+        }
+
+        public void ExitPvpDuelToCampaign()
+        {
+            if (PendingPvpBattleReport != null && !_pvpReportFinalized)
+                FinalizePvpDuelResult(PendingPvpBattleReport);
+            PendingPvpBattleReport = null;
+            ActiveArenaMode = RemakeArenaMode.Campaign;
+            ResetStageRunStats();
+            PlayerCurrentHp = PlayerMaxHp;
+            SetActiveBoss(false, "", 0, 0);
+            SyncArenaOrReturnToCampaignScene();
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
         }
 
         public bool TryChallengePvpOpponent(string opponentName, double opponentPower)
@@ -4726,66 +5532,46 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.ImmortalGate, "Đã hết 5 lượt Luận Kiếm hôm nay! Quay lại ngày mai.", true);
                 return false;
             }
-            save.pvpDailyRemaining--;
-            double myPower = GetPlayerCombatPowerEstimate();
-            double ratio = myPower / Math.Max(1.0, opponentPower);
-            float winChance = Mathf.Clamp((float)(0.50 + (ratio - 1.0) * 0.65), 0.12f, 0.96f);
-            bool won = UnityEngine.Random.value <= winChance;
-            if (won)
-            {
-                save.pvpWins++;
-                int prestige = 85;
-                double lt = Math.Round(GetCurrentStageSpec().linhThachPerKill * 24);
-                save.swordPrestigePoints += prestige;
-                save.linhThach += lt;
-                RemakeAudioService.Instance?.PlayBreakthrough();
-                Notify(RemakeNotifyCategory.ImmortalGate, $"Chiến thắng {opponentName}! +{prestige} Kiếm Vọng & +{CultivationTable.FormatNumber(lt)} LT!");
-                RemakeOnlineService.Instance?.BroadcastThienDaoAnnouncement($"{save.daoName} vừa đánh bại {opponentName} tại Luận Kiếm Đài!");
-            }
-            else
-            {
-                int prestige = 30;
-                save.swordPrestigePoints += prestige;
-                RemakeAudioService.Instance?.PlayClick();
-                Notify(RemakeNotifyCategory.ImmortalGate, $"Thất bại trước {opponentName}! Nhận +{prestige} Kiếm Vọng an ủi.", true);
-            }
-            SaveService.Save();
-            OnStatsChanged?.Invoke();
-            return won;
+            var opp = PvpFighterSnapshot.BuildFromProfileOrFallback(null, opponentName, CultivationTable.GetRealmShortName(save.realmIndex, save.subStage), opponentPower, save.realmIndex);
+            if (!TryStartPvpTurnBasedDuel(opp, isFriendlyDuel: false)) return false;
+            return PendingPvpBattleReport != null ? PendingPvpBattleReport.playerWon : true;
         }
 
         public bool TryBuyPvpReward(int rewardIdx)
         {
+            if (rewardIdx < 0 || rewardIdx > 4) return false;
             var save = SaveService.Current;
+            // Allow re-equipping already-owned frames for free regardless of current Prestige!
+            if (rewardIdx == 3 && (save.unlockedFramesMask & (1 << 1)) != 0)
+                return TryEquipAvatarFrame(1);
+            if (rewardIdx == 4 && (save.unlockedFramesMask & (1 << 2)) != 0)
+                return TryEquipAvatarFrame(2);
+
             int cost = rewardIdx switch { 0 => 120, 1 => 140, 2 => 180, 3 => 350, _ => 600 };
             if (save.swordPrestigePoints < cost)
             {
                 Notify(RemakeNotifyCategory.ImmortalGate, $"Thiếu {cost} Điểm Kiếm Vọng!", true);
                 return false;
             }
-            if (rewardIdx == 3 && (save.unlockedFramesMask & (1 << 1)) != 0)
-            {
-                return TryEquipAvatarFrame(1);
-            }
-            if (rewardIdx == 4 && (save.unlockedFramesMask & (1 << 2)) != 0)
-            {
-                return TryEquipAvatarFrame(2);
-            }
             save.swordPrestigePoints -= cost;
             switch (rewardIdx)
             {
-                case 0: save.forgeTalismanCount += 2; Notify(RemakeNotifyCategory.ImmortalGate, "Đổi thành công +2 Phù Rèn Kiếm!"); break;
-                case 1: save.reforgeStoneCount += 3; Notify(RemakeNotifyCategory.ImmortalGate, "Đổi thành công +3 Đá Tẩy Luyện!"); break;
+                case 0: save.forgeTalismanCount += 2; Notify(RemakeNotifyCategory.ImmortalGate, "Đổi thành công +2 Bùa Hộ Kiếm!"); break;
+                case 1: save.fairyDust += 15; Notify(RemakeNotifyCategory.ImmortalGate, "Đổi thành công +15 Bột Tiên!"); break;
                 case 2: save.calmIncenseCount += 1; Notify(RemakeNotifyCategory.ImmortalGate, "Đổi thành công +1 Tĩnh Tâm Hương!"); break;
                 case 3:
                     save.unlockedFramesMask |= (1 << 1);
                     save.equippedAvatarFrame = 1;
-                    Notify(RemakeNotifyCategory.ImmortalGate, "Mở khóa & đeo Khung Avatar Kiếm Thánh!");
+                    RecomputePlayerVitals(false);
+                    BroadcastCombatPowerDeltaNow();
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Đã đeo Khung Kiếm Thánh (+8% Công · +5% Máu · +4% Bạo)!");
                     break;
                 default:
                     save.unlockedFramesMask |= (1 << 2);
                     save.equippedAvatarFrame = 2;
-                    Notify(RemakeNotifyCategory.ImmortalGate, "Mở khóa & đeo Khung Avatar Thiên Đạo Chí Tôn!");
+                    RecomputePlayerVitals(false);
+                    BroadcastCombatPowerDeltaNow();
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Đã đeo Khung Thiên Đạo Chí Tôn (+10% Công · +10% Máu · +5% Bạo)!");
                     break;
             }
             SaveService.Save();
@@ -4797,23 +5583,97 @@ namespace KhiVanChiTu.Remake
         public bool TryEquipAvatarFrame(int frameId)
         {
             var save = SaveService.Current;
-            int bit = 1 << Mathf.Clamp(frameId, 0, 2);
-            if ((save.unlockedFramesMask & bit) == 0) return false;
-            save.equippedAvatarFrame = Mathf.Clamp(frameId, 0, 2);
-            SaveService.Save();
+            save.unlockedFramesMask |= CultivationTable.FreeAvatarFramesMask;
+            int clamped = Mathf.Clamp(frameId, 0, CultivationTable.MaxAvatarFrameId);
+            int bit = 1 << clamped;
+            if ((save.unlockedFramesMask & bit) == 0)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Khung VIP này cần mở khóa tại Tiệm Kiếm Vọng (Luận Kiếm Đài)!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            if (save.equippedAvatarFrame == clamped) return true;
+            save.equippedAvatarFrame = clamped;
+            RecomputePlayerVitals(false);
+            BroadcastCombatPowerDeltaNow();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
-            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Khung Avatar!");
+            var fm = CultivationTable.GetAvatarFrameMeta(clamped);
+            string bonusTxt = string.IsNullOrEmpty(fm.bonusLabel) ? "" : $" ({fm.bonusLabel})";
+            Notify(RemakeNotifyCategory.QuestDiary, $"Đã đeo khung {fm.name}{bonusTxt}!", false, RemakeNotifyZone.DrawerInline);
             return true;
+        }
+
+        public bool TryEquipAvatar(int avatarId)
+        {
+            var save = SaveService.Current;
+            int clamped = Mathf.Clamp(avatarId, 0, CultivationTable.MaxAvatarId);
+            if (save.equippedAvatarId == clamped) return true;
+            save.equippedAvatarId = clamped;
+            SaveService.RequestDeferredSave();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Ảnh Đại Diện mới!", false, RemakeNotifyZone.DrawerInline);
+            return true;
+        }
+
+        public bool HasUnseenEquipment()
+        {
+            var save = SaveService.Current;
+            if (save == null || save.equipmentBag == null || save.equipmentBag.Count == 0) return false;
+            if (save.seenEquipmentUids == null) save.seenEquipmentUids = new List<string>();
+            for (int i = 0; i < save.equipmentBag.Count; i++)
+            {
+                var item = save.equipmentBag[i];
+                if (item == null || string.IsNullOrEmpty(item.uid)) continue;
+                if (!save.seenEquipmentUids.Contains(item.uid))
+                    return true;
+            }
+            return false;
+        }
+
+        public void MarkAllEquipmentSeen()
+        {
+            var save = SaveService.Current;
+            if (save == null || save.equipmentBag == null) return;
+            if (save.seenEquipmentUids == null) save.seenEquipmentUids = new List<string>();
+            bool changed = false;
+            // Prune stale UIDs no longer in bag so list never grows unbounded
+            var bagSet = new HashSet<string>();
+            for (int i = 0; i < save.equipmentBag.Count; i++)
+            {
+                var it = save.equipmentBag[i];
+                if (it != null && !string.IsNullOrEmpty(it.uid)) bagSet.Add(it.uid);
+            }
+            for (int i = save.seenEquipmentUids.Count - 1; i >= 0; i--)
+            {
+                if (!bagSet.Contains(save.seenEquipmentUids[i]))
+                {
+                    save.seenEquipmentUids.RemoveAt(i);
+                    changed = true;
+                }
+            }
+            foreach (string uid in bagSet)
+            {
+                if (!save.seenEquipmentUids.Contains(uid))
+                {
+                    save.seenEquipmentUids.Add(uid);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                SaveService.RequestDeferredSave();
+                OnStatsChanged?.Invoke();
+            }
         }
 
         private void CheckMindCalmReset()
         {
             var save = SaveService.Current;
-            if (save.consecutiveBreakthroughFails > 0 && save.mindCalmResetUtcTicks > 0 && DateTime.UtcNow.Ticks >= save.mindCalmResetUtcTicks)
+            if (save.consecutiveBreakthroughFails > 0 && save.mindCalmResetUtcTicks > 0 && GetAuthoritativeUtcNowTicks() >= save.mindCalmResetUtcTicks)
             {
                 save.consecutiveBreakthroughFails = 0;
                 save.mindCalmResetUtcTicks = 0;
-                Notify(RemakeNotifyCategory.Breakthrough, "Trấn Tâm 24h hoàn tất: Đạo tâm đã khôi phục bình ổn!", false, RemakeNotifyZone.GrandTop);
+                Notify(RemakeNotifyCategory.Breakthrough, "Trấn Tâm 24h hoàn tất · Đạo tâm bình ổn!", false, RemakeNotifyZone.GrandTop);
             }
         }
 
@@ -4821,22 +5681,37 @@ namespace KhiVanChiTu.Remake
         {
             InvalidateStatCache();
             var save = SaveService.Current;
-            int realm = save.realmIndex;
+            int realm = Mathf.Clamp(save.realmIndex, 0, CultivationTable.RealmNames.Length - 1);
             GetTotalEquipSlotEnhanceBonuses(out _, out _, out double enhFlatHp, out float enhMaxHpPct, out _);
             double baseHp = 220.0 * Math.Pow(2.3, realm) + save.subStage * 28.0 * Math.Pow(1.8, realm);
             double flatBody = GetDaoVanLevel("branch_body") * 140.0 * Math.Pow(1.6, realm) + enhFlatHp;
-            int ownedPets = CountBits(save.unlockedCompanionsMask, 4);
+            // Companion bits are 1..4 (AzureCrane..ThunderSpirit)
+            int ownedPets = CountBits(save.unlockedCompanionsMask >> 1, 4);
             float alchemistHpPct = Mathf.Max(0, save.alchemistRank - 1) * 0.03f;
+            float frameHpPct = CultivationTable.GetAvatarFrameMeta(save.equippedAvatarFrame).hpPct;
+            var compHpDef = RemakeGameDatabaseSO.Active?.companions?.GetCompanion((RemakeCompanionId)save.activeCompanionId);
+            float compHpBonus = compHpDef != null ? compHpDef.maxHpPct : ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.JadeTurtle ? 0.15f : 0f);
             float pctMult = 1f + GetDaoVanLevel("branch_body") * 0.06f
                 + alchemistHpPct
+                + frameHpPct
                 + ownedPets * 0.05f
-                + ((RemakeCompanionId)save.activeCompanionId == RemakeCompanionId.JadeTurtle ? 0.15f : 0f)
+                + compHpBonus
                 + (GetEquipmentStatSum(RemakeEquipStatType.MaxHpPct) + enhMaxHpPct) / 100f
                 + GetFormationBonus(f => f.maxHpPct) / 100f;
             int huyenVu = GetEquipSetCount(RemakeEquipSet.HuyenVu);
-            if (huyenVu >= 2) pctMult += 0.12f;
-            if (huyenVu >= 4) pctMult += 0.25f;
-            if (huyenVu >= 6) pctMult += 0.35f;
+            var hvSet = RemakeGameDatabaseSO.Active?.equipment?.GetSet(RemakeEquipSet.HuyenVu);
+            if (hvSet != null)
+            {
+                float d1 = 0f, d2 = 0f, hvHp = 0f, d3 = 0f, d4 = 0f;
+                hvSet.AccumulateBonuses(huyenVu, ref d1, ref d2, ref hvHp, ref d3, ref d4);
+                pctMult += hvHp;
+            }
+            else
+            {
+                if (huyenVu >= 2) pctMult += 0.12f;
+                if (huyenVu >= 4) pctMult += 0.25f;
+                if (huyenVu >= 6) pctMult += 0.35f;
+            }
 
             PlayerMaxHp = Math.Round((baseHp + flatBody) * pctMult);
             PlayerCurrentHp = fillToMax ? PlayerMaxHp : Math.Min(PlayerMaxHp, Math.Max(1, PlayerCurrentHp));
@@ -4858,12 +5733,12 @@ namespace KhiVanChiTu.Remake
             return questIdx switch
             {
                 1 => save.totalMerges > 0 ? 1 : 0,
-                2 => save.subStage,
+                2 => save.realmIndex > 0 ? 4 : save.subStage,
                 3 => GetDaoVanLevel("core_daotam") >= 1 ? 1 : 0,
-                4 => hasAnyTrucCoPill ? 1 : 0,
+                4 => (hasAnyTrucCoPill || (save.codexPillsMask & 1) != 0 || save.realmIndex >= 1) ? 1 : 0,
                 5 => save.bossAct1Cleared ? 1 : 0,
                 6 => save.realmIndex >= 1 ? 1 : 0,
-                7 => save.activeAct >= 1 ? 1 : 0,
+                7 => (save.activeAct >= 1 || save.activeDifficulty >= 1 || save.highestUnlockedLinearStage >= 10) ? 1 : 0,
                 8 => (save.activeMainFormation >= 0 && save.equippedGear.Count > 0) ? 1 : 0,
                 9 => save.highestUnlockedLinearStage >= 20 ? 1 : 0,
                 10 => save.realmIndex >= 2 ? 1 : 0,
@@ -4882,10 +5757,7 @@ namespace KhiVanChiTu.Remake
 
         private static DaoVanNodeSpec FindNodeSpec(string id)
         {
-            var all = RemakeCatalogs.StarterDaoVanNodes;
-            for (int i = 0; i < all.Count; i++)
-                if (all[i].id == id) return all[i];
-            return null;
+            return RemakeCatalogs.FindDaoVanNodeById(id);
         }
 
         private bool RemoveOneSwordFromBag(int level)
@@ -4896,7 +5768,7 @@ namespace KhiVanChiTu.Remake
             return false;
         }
 
-        private void AddPill(int realmTarget, RemakePillQuality q, int qty)
+        internal void AddPill(int realmTarget, RemakePillQuality q, int qty)
         {
             var list = SaveService.Current.pills;
             for (int i = 0; i < list.Count; i++)

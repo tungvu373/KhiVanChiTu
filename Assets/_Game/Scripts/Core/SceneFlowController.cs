@@ -19,6 +19,7 @@ namespace KhiVanChiTu.Remake
         public const string WorldSecretSwordScene = "06_World_Secret_SwordTomb";
         public const string WorldSecretHerbScene = "07_World_Secret_HerbGarden";
         public const string WorldSecretOreScene = "08_World_Secret_OreCavern";
+        public const string WorldPvpArenaScene = "09_World_PvpArena";
         public const string UiOverlayScene = "99_UI_Overlay";
 
         public static string GetWorldSceneForAct(int actIndex) => Mathf.Clamp(actIndex, 0, 2) switch
@@ -48,6 +49,7 @@ namespace KhiVanChiTu.Remake
                 WorldSecretSwordScene => RemakeAmbienceZone.SecretSword,
                 WorldSecretHerbScene => RemakeAmbienceZone.SecretHerb,
                 WorldSecretOreScene => RemakeAmbienceZone.SecretOre,
+                WorldPvpArenaScene => RemakeAmbienceZone.Act3JadePeaks,
                 _ => RemakeAmbienceZone.Act1Meadow
             };
         }
@@ -60,7 +62,8 @@ namespace KhiVanChiTu.Remake
             bool isChallenge = sceneName == WorldDemonTowerScene ||
                                sceneName == WorldSecretSwordScene ||
                                sceneName == WorldSecretHerbScene ||
-                               sceneName == WorldSecretOreScene;
+                               sceneName == WorldSecretOreScene ||
+                               sceneName == WorldPvpArenaScene;
             if (isChallenge) audio.PlayBossMusic();
             else audio.PlayGameMusic();
         }
@@ -68,8 +71,30 @@ namespace KhiVanChiTu.Remake
         public bool IsTransitioning { get; private set; }
         public bool IsInGame { get; private set; }
         public string ActiveWorldSceneName { get; private set; }
+        public static bool SkipMinTransitionBeatForTest = false;
+        public const float MinTransitionCurtainSec = 0.42f;
 
         public event Action<bool, float, string> OnLoadingOverlayChanged;
+
+        /// <summary>
+        /// Phase 10: Single source of truth for flushing EVERY active combat skill, pooled VFX, DontDestroyOnLoad
+        /// barrage (WanJian), @vibeggvn hit-flash/lightning/afterimage, PvP duel coroutine, loot orb, and pending
+        /// arena skill tick BEFORE and AFTER any Stage, Tower, Secret Realm, or PvP transition!
+        /// </summary>
+        public static void FlushAllCombatAndVfxForTransition()
+        {
+            if (Time.timeScale != 1f) Time.timeScale = 1f;
+            PvpDuelArenaController.Instance?.AbortAndFlushForTransition();
+            EquipmentCharacterPreviewStage.SetActiveIfExists(false);
+            RemakeWanJianGateVfx.Instance?.StopAllImmediately();
+            RemakeCombatFeelController.Instance?.ClearAllForTransition();
+            RemakeVfxPool.Instance?.ClearTransientEffects();
+            RemakeLootOrbPool.Instance?.ClearAll();
+            RemakePlayerActionController.Instance?.CancelTransientActionsForTransition();
+            RemakeArenaController.Instance?.FlushAllPendingCombatForTransition();
+            GameplayEngine.Instance?.CancelActiveCombatSkillsForTransition();
+            BootOverlayController.CloseActiveInlineVietnameseInput();
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
@@ -106,11 +131,20 @@ namespace KhiVanChiTu.Remake
             StartCoroutine(TransitionToGameplayRoutine(GetWorldSceneForAct(save.activeAct)));
         }
 
+        private int _pendingActSwitch = -1;
+        private bool _pendingReturnToMenu;
+        private bool _pendingReturnSkipSave;
+
         public void SwitchWorldAct(int actIndex)
         {
             string target = GetWorldSceneForAct(actIndex);
-            if (!IsTransitioning && ActiveWorldSceneName != target)
-                StartCoroutine(SwitchWorldSceneRoutine(target, ActStageDatabaseSO.GetActLabel(actIndex)));
+            if (ActiveWorldSceneName == target) return;
+            if (IsTransitioning)
+            {
+                _pendingActSwitch = actIndex;
+                return;
+            }
+            StartCoroutine(SwitchWorldSceneRoutine(target, ActStageDatabaseSO.GetActLabel(actIndex)));
         }
 
         public bool SwitchToArenaScene(string targetSceneName, string displayTitle, Action onFailed = null)
@@ -122,13 +156,91 @@ namespace KhiVanChiTu.Remake
             }
             if (ActiveWorldSceneName == targetSceneName)
             {
-                RemakeVfxPool.Instance?.ClearTransientEffects();
-                RemakeLootOrbPool.Instance?.ClearAll();
-                RemakeArenaController.Instance?.ResetForStageChange();
-                return true;
+                return TransitionWithinActiveArena(displayTitle, () =>
+                {
+                    RemakeArenaController.Instance?.ResetForStageChange();
+                    GameplayEngine.Instance?.NotifyArenaReady();
+                }, () =>
+                {
+                    // Start PvP playback AFTER the loading curtain drops so Turn 1 is never hidden!
+                    if (targetSceneName == WorldPvpArenaScene && PvpDuelArenaController.Instance != null && GameplayEngine.Instance?.PendingPvpBattleReport != null)
+                        PvpDuelArenaController.Instance.BeginDuelPlayback(GameplayEngine.Instance.PendingPvpBattleReport);
+                });
             }
             StartCoroutine(SwitchWorldSceneRoutine(targetSceneName, displayTitle, onFailed));
             return true;
+        }
+
+        /// <summary>
+        /// Phase 10: Thorough loading transition for same-scene jumps (Campaign Stage 1-1->1-2, Demon Tower Floor N->N+1,
+        /// Secret Realm re-entry, or PvP rematch). Raises opaque loading curtain, flushes ALL old-map skills & VFX,
+        /// applies clean stage reset, and reveals the fresh arena with zero leaked projectiles or particles!
+        /// </summary>
+        public bool TransitionWithinActiveArena(string destinationTitle, Action applyStageReset, Action onComplete = null)
+        {
+            if (IsTransitioning)
+            {
+                if (IsInGame)
+                {
+                    applyStageReset?.Invoke();
+                    onComplete?.Invoke();
+                }
+                return false;
+            }
+            if (!Application.isPlaying || !isActiveAndEnabled)
+            {
+                FlushAllCombatAndVfxForTransition();
+                applyStageReset?.Invoke();
+                FlushAllCombatAndVfxForTransition();
+                onComplete?.Invoke();
+                return true;
+            }
+            StartCoroutine(TransitionSameSceneStageRoutine(destinationTitle, applyStageReset, onComplete));
+            return true;
+        }
+
+        private IEnumerator TransitionSameSceneStageRoutine(string destinationTitle, Action applyStageReset, Action onComplete)
+        {
+            IsTransitioning = true;
+            float startT = Time.unscaledTime;
+            string title = string.IsNullOrEmpty(destinationTitle) ? "Đấu Trường Tu Luyện" : destinationTitle;
+            OnLoadingOverlayChanged?.Invoke(true, 0.16f, $"Đang thu hồi linh lực · {title}...");
+
+            // 1. Flush ALL combat skills, particles, DontDestroyOnLoad WanJian & CombatFeel BEFORE reset!
+            FlushAllCombatAndVfxForTransition();
+            yield return null;
+
+            OnLoadingOverlayChanged?.Invoke(true, 0.52f, $"Đang khai mở {title}...");
+            applyStageReset?.Invoke();
+            // 2. Second flush guarantees zero stray effects survived Awake/Reset!
+            RemakeWanJianGateVfx.Instance?.StopAllImmediately();
+            RemakeCombatFeelController.Instance?.ClearAllForTransition();
+            RemakeVfxPool.Instance?.ClearTransientEffects();
+            yield return null;
+
+            OnLoadingOverlayChanged?.Invoke(true, 0.86f, $"Sẵn sàng tiến vào {title}...");
+            if (!SkipMinTransitionBeatForTest)
+            {
+                while (Time.unscaledTime - startT < MinTransitionCurtainSec)
+                {
+                    float frac = Mathf.Clamp01((Time.unscaledTime - startT) / MinTransitionCurtainSec);
+                    OnLoadingOverlayChanged?.Invoke(true, Mathf.Lerp(0.55f, 0.98f, frac), $"Sẵn sàng tiến vào {title}...");
+                    yield return null;
+                }
+            }
+
+            OnLoadingOverlayChanged?.Invoke(true, 1f, title);
+            yield return null;
+            OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
+            IsTransitioning = false;
+            onComplete?.Invoke();
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
         }
 
         public void ReturnToCampaignWorld()
@@ -137,9 +249,18 @@ namespace KhiVanChiTu.Remake
             SwitchToArenaScene(GetWorldSceneForAct(act), ActStageDatabaseSO.GetActLabel(act));
         }
 
-        public void ReturnToMainMenu()
+        public void ReturnToMainMenu(bool skipSave = false, bool forceQueue = false)
         {
-            if (!IsTransitioning) StartCoroutine(ReturnToMainMenuRoutine());
+            if (IsTransitioning)
+            {
+                if (forceQueue)
+                {
+                    _pendingReturnToMenu = true;
+                    _pendingReturnSkipSave = skipSave;
+                }
+                return;
+            }
+            StartCoroutine(ReturnToMainMenuRoutine(skipSave));
         }
 
         private IEnumerator LoadMainMenuRoutine()
@@ -167,8 +288,11 @@ namespace KhiVanChiTu.Remake
         private IEnumerator OpenCharacterSelectRoutine()
         {
             IsTransitioning = true;
-            if (IsInGame) SaveService.Save();
+            if (IsInGame && SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                SaveService.Save();
+            GameplayEngine.Instance?.FinalizeActivePvpOnAbandon();
             IsInGame = false;
+            FlushAllCombatAndVfxForTransition();
             OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang mở Động Phủ Chọn Nhân Vật...");
 
             yield return UnloadAllInstancesOfScene(MainMenuScene);
@@ -187,29 +311,38 @@ namespace KhiVanChiTu.Remake
             }
 
             SetActiveSceneByName(CharacterSelectScene);
+            RemakeAudioService.Instance?.RestoreBaseAmbience();
             RemakeAudioService.Instance?.PlayMenuMusic();
             RemakeAudioService.Instance?.SetAmbienceZone(RemakeAmbienceZone.MenuMountain);
             GraphicsSettingsService.Instance?.ApplyFromSave();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
         }
 
         private IEnumerator TransitionToGameplayRoutine(string worldSceneName)
         {
             IsTransitioning = true;
-            OnLoadingOverlayChanged?.Invoke(true, 0.1f, "Đang thu dọn sảnh chính...");
+            string actLabel = ActStageDatabaseSO.GetActLabel(SaveService.Current != null ? SaveService.Current.activeAct : 0);
+            OnLoadingOverlayChanged?.Invoke(true, 0.1f, "Đang chuẩn bị tiến vào...");
 
             yield return UnloadAllInstancesOfScene(MainMenuScene);
             yield return UnloadAllInstancesOfScene(CharacterSelectScene);
             CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
-            OnLoadingOverlayChanged?.Invoke(true, 0.35f, "Đang mở Đồng Cỏ Thanh Vân...");
+            OnLoadingOverlayChanged?.Invoke(true, 0.35f, $"Đang mở {actLabel}...");
             if (!IsSceneLoaded(worldSceneName))
             {
                 yield return LoadSceneAdditiveAsync(worldSceneName, p =>
-                    OnLoadingOverlayChanged?.Invoke(true, 0.35f + p * 0.40f, "Đang tải Đấu Trường Vực 1..."));
+                    OnLoadingOverlayChanged?.Invoke(true, 0.35f + p * 0.40f, $"Đang tải {actLabel}..."));
             }
             ActiveWorldSceneName = worldSceneName;
             SetActiveSceneByName(worldSceneName);
@@ -229,28 +362,50 @@ namespace KhiVanChiTu.Remake
             GameplayEngine.Instance?.NotifyArenaReady();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
+            CompleteTransitionAndDrainPending();
+        }
+
+        private void CompleteTransitionAndDrainPending()
+        {
             IsTransitioning = false;
+            if (_pendingReturnToMenu)
+            {
+                bool skip = _pendingReturnSkipSave;
+                _pendingReturnToMenu = false;
+                _pendingReturnSkipSave = false;
+                StartCoroutine(ReturnToMainMenuRoutine(skip));
+            }
+            else if (_pendingActSwitch >= 0)
+            {
+                int queuedAct = _pendingActSwitch;
+                _pendingActSwitch = -1;
+                SwitchWorldAct(queuedAct);
+            }
         }
 
         private IEnumerator SwitchWorldSceneRoutine(string nextWorldSceneName, string displayTitle, Action onFailed = null)
         {
             IsTransitioning = true;
             IsInGame = false;
-            RemakeVfxPool.Instance?.ClearTransientEffects();
-            RemakeLootOrbPool.Instance?.ClearAll();
+            float startT = Time.unscaledTime;
             string title = string.IsNullOrEmpty(displayTitle) ? nextWorldSceneName : displayTitle;
-            OnLoadingOverlayChanged?.Invoke(true, 0.15f, $"Đang thu hồi đấu trường & chuyển tới {title}...");
+            OnLoadingOverlayChanged?.Invoke(true, 0.12f, $"Đang thu hồi trận địa · Chuyển tới {title}...");
+
+            // 1. Flush EVERY skill, DontDestroyOnLoad VFX, PvP duel & monster BEFORE unloading old world!
+            FlushAllCombatAndVfxForTransition();
+            yield return null;
 
             string prevWorldScene = ActiveWorldSceneName;
             if (!string.IsNullOrEmpty(prevWorldScene) && IsSceneLoaded(prevWorldScene))
             {
-                yield return SceneManager.UnloadSceneAsync(prevWorldScene);
+                yield return UnloadAllInstancesOfScene(prevWorldScene);
+                CodexArtLoader.ReleaseSceneBackgrounds();
                 yield return Resources.UnloadUnusedAssets();
             }
 
             OnLoadingOverlayChanged?.Invoke(true, 0.45f, $"Đang dựng {title}...");
             yield return LoadSceneAdditiveAsync(nextWorldSceneName, p =>
-                OnLoadingOverlayChanged?.Invoke(true, 0.45f + p * 0.50f, $"Đang tải {title}..."));
+                OnLoadingOverlayChanged?.Invoke(true, 0.45f + p * 0.45f, $"Đang tải {title}..."));
 
             if (!IsSceneLoaded(nextWorldSceneName))
             {
@@ -265,7 +420,7 @@ namespace KhiVanChiTu.Remake
                     ApplyWorldAudioForScene(prevWorldScene);
                 }
                 OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
-                IsTransitioning = false;
+                CompleteTransitionAndDrainPending();
                 onFailed?.Invoke();
                 yield break;
             }
@@ -273,22 +428,41 @@ namespace KhiVanChiTu.Remake
             ActiveWorldSceneName = nextWorldSceneName;
             SetActiveSceneByName(nextWorldSceneName);
 
+            // 2. Post-load hygiene flush guarantees ZERO cross-map skills/VFX survive into new arena!
+            RemakeWanJianGateVfx.Instance?.StopAllImmediately();
+            RemakeCombatFeelController.Instance?.ClearAllForTransition();
+            RemakeVfxPool.Instance?.ClearTransientEffects();
+            RemakeLootOrbPool.Instance?.ClearAll();
+
             IsInGame = true;
             ApplyWorldAudioForScene(nextWorldSceneName);
             GraphicsSettingsService.Instance?.ApplyFromSave();
             GameplayEngine.Instance?.NotifyArenaReady();
+
+            if (!SkipMinTransitionBeatForTest)
+            {
+                while (Time.unscaledTime - startT < MinTransitionCurtainSec)
+                {
+                    float frac = Mathf.Clamp01((Time.unscaledTime - startT) / MinTransitionCurtainSec);
+                    OnLoadingOverlayChanged?.Invoke(true, Mathf.Lerp(0.88f, 0.99f, frac), $"Hoàn tất chuẩn bị · {title}...");
+                    yield return null;
+                }
+            }
+            OnLoadingOverlayChanged?.Invoke(true, 1f, title);
+            yield return null;
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
-            IsTransitioning = false;
+            CompleteTransitionAndDrainPending();
         }
 
-        private IEnumerator ReturnToMainMenuRoutine()
+        private IEnumerator ReturnToMainMenuRoutine(bool skipSave = false)
         {
             IsTransitioning = true;
-            SaveService.Save();
+            GameplayEngine.Instance?.FinalizeActivePvpOnAbandon();
+            if (!skipSave && IsInGame && SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                SaveService.Save();
             IsInGame = false;
-            RemakeVfxPool.Instance?.ClearTransientEffects();
-            RemakeLootOrbPool.Instance?.ClearAll();
-            OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang lưu Tu Vi & rời Đấu Trường...");
+            FlushAllCombatAndVfxForTransition();
+            OnLoadingOverlayChanged?.Invoke(true, 0.15f, "Đang lưu & trở về Sơn Môn...");
 
             yield return UnloadAllInstancesOfScene(UiOverlayScene);
             yield return UnloadAllInstancesOfScene(CharacterSelectScene);
@@ -296,6 +470,7 @@ namespace KhiVanChiTu.Remake
                 yield return UnloadAllInstancesOfScene(ActiveWorldSceneName);
             ActiveWorldSceneName = null;
 
+            CodexArtLoader.ReleaseSceneBackgrounds();
             yield return Resources.UnloadUnusedAssets();
 
             if (!IsSceneLoaded(MainMenuScene))
@@ -307,6 +482,7 @@ namespace KhiVanChiTu.Remake
             RemakeAudioService.Instance?.RestoreBaseAmbience();
             RemakeAudioService.Instance?.PlayMenuMusic();
             RemakeAudioService.Instance?.SetAmbienceZone(RemakeAmbienceZone.MenuMountain);
+            GraphicsSettingsService.Instance?.ApplyFromSave();
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             IsTransitioning = false;

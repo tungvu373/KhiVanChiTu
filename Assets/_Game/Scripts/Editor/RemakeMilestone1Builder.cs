@@ -107,7 +107,7 @@ namespace KhiVanChiTu.Remake.Editor
             int texUpdated = 0;
             int audUpdated = 0;
 
-            void OptimizeTexFolder(string folder, int webGlMaxSize)
+            void OptimizeTexFolder(string folder, int webGlMaxSize, TextureImporterFormat webFmt = TextureImporterFormat.ASTC_8x8)
             {
                 if (!AssetDatabase.IsValidFolder(folder)) return;
                 string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { folder });
@@ -116,12 +116,18 @@ namespace KhiVanChiTu.Remake.Editor
                     string p = AssetDatabase.GUIDToAssetPath(g);
                     var imp = AssetImporter.GetAtPath(p) as TextureImporter;
                     if (imp == null) continue;
+                    // Keep player Chibi 3D character textures at 512px ASTC_6x6 for crystal clarity!
+                    bool isPlayerModelTex = p.IndexOf("Female_Chibi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            p.IndexOf("Male_Chibi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            p.IndexOf("9slice", StringComparison.OrdinalIgnoreCase) >= 0;
+                    int targetSz = isPlayerModelTex ? Mathf.Max(webGlMaxSize, 512) : webGlMaxSize;
+                    TextureImporterFormat targetFmt = isPlayerModelTex ? TextureImporterFormat.ASTC_6x6 : webFmt;
                     var w = imp.GetPlatformTextureSettings("WebGL");
-                    if (w.overridden && w.maxTextureSize == webGlMaxSize && w.format == TextureImporterFormat.ASTC_6x6 && w.compressionQuality == 50)
+                    if (w.overridden && w.maxTextureSize == targetSz && w.format == targetFmt && w.compressionQuality == 50)
                         continue;
                     w.overridden = true;
-                    w.maxTextureSize = webGlMaxSize;
-                    w.format = TextureImporterFormat.ASTC_6x6;
+                    w.maxTextureSize = targetSz;
+                    w.format = targetFmt;
                     w.compressionQuality = 50;
                     imp.SetPlatformTextureSettings(w);
                     imp.SaveAndReimport();
@@ -167,20 +173,33 @@ namespace KhiVanChiTu.Remake.Editor
             AssetDatabase.StartAssetEditing();
             try
             {
-                OptimizeTexFolder("Assets/UI/GameIcons", 256);
-                OptimizeTexFolder("Assets/Holotna/Mountain/Textures", 512);
-                OptimizeTexFolder("Assets/_Game/Resources/BakedMaps", 512);
-                OptimizeTexFolder("Assets/_Game/Prefabs/Optimized", 512);
-                OptimizeTexFolder("Assets/_Game/Data/MeadowDefaultArt", 512);
-                OptimizeTexFolder("Assets/Free Slash VFX", 512);
-                OptimizeTexFolder("Assets/Eric VFX Studio", 512);
-                OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 512);
-                OptimizeTexFolder("Assets/ithappy", 512);
-                OptimizeTexFolder("Assets/SimpleNaturePack", 512);
-                OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 512);
-                OptimizeTexFolder("Assets/BrokenVector", 512);
-                OptimizeAudioFolder("Assets/Sounds", 0.35f, 22050, false);
-                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.35f, 22050, true);
+                OptimizeTexFolder("Assets/UI/GameIcons", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/GuiParts", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Backgrounds", 512, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Map", 512, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Stages", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Avatars", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Frames", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/ChatEmotes", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/HUD", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Pills", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Equipment", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Monsters", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Formations", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/DaoVan", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Holotna/Mountain/Textures", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/BakedMaps", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Prefabs/Optimized", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Data/MeadowDefaultArt", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Free Slash VFX", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Eric VFX Studio", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/JMO Assets/Cartoon FX Remaster/CFXR Assets/Graphics", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/ithappy", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/SimpleNaturePack", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/BrokenVector", 256, TextureImporterFormat.ASTC_8x8);
+                OptimizeAudioFolder("Assets/Sounds", 0.30f, 22050, false);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.30f, 22050, true);
             }
             finally
             {
@@ -233,6 +252,7 @@ namespace KhiVanChiTu.Remake.Editor
                     ScenesRoot + "/06_World_Secret_SwordTomb.unity",
                     ScenesRoot + "/07_World_Secret_HerbGarden.unity",
                     ScenesRoot + "/08_World_Secret_OreCavern.unity",
+                    ScenesRoot + "/09_World_PvpArena.unity",
                     ScenesRoot + "/99_UI_Overlay.unity"
                 };
 
@@ -250,6 +270,77 @@ namespace KhiVanChiTu.Remake.Editor
                     throw new InvalidOperationException($"WebGL build failed: {report.summary.result} (errors={report.summary.totalErrors})");
                 }
                 Debug.Log($"[RemakeM1Builder] WebGL LAN build succeeded -> {outDir} ({report.summary.totalSize / (1024f * 1024f):0.2} MB)");
+            }
+            finally
+            {
+                RestoreLegacyUnusedResourcesAfterWebGlBuild(hiddenLegacyFolders);
+                PlayerSettings.WebGL.dataCaching = prevDataCaching;
+                PlayerSettings.runInBackground = prevRunInBackground;
+            }
+        }
+
+        [MenuItem("KhiVan/Remake/Build Production VPS WebGL (Builds/VpsWeb)")]
+        public static void BuildVpsWebGl()
+        {
+            OptimizeWebGlTexturesAndAudio();
+            string outDir = Path.GetFullPath("Builds/VpsWeb");
+            if (Directory.Exists(outDir))
+            {
+                try { Directory.Delete(outDir, true); } catch { }
+            }
+            Directory.CreateDirectory(outDir);
+
+            bool prevRunInBackground = PlayerSettings.runInBackground;
+            bool prevDataCaching = PlayerSettings.WebGL.dataCaching;
+            var hiddenLegacyFolders = HideLegacyUnusedResourcesForWebGlBuild();
+            try
+            {
+                var mobileUrp = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
+                if (mobileUrp != null && mobileUrp.supportsHDR)
+                {
+                    mobileUrp.supportsHDR = false;
+                    EditorUtility.SetDirty(mobileUrp);
+                    AssetDatabase.SaveAssets();
+                }
+                PlayerSettings.WebGL.template = "PROJECT:KhiVanDaylight";
+                PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
+                PlayerSettings.WebGL.decompressionFallback = true;
+                PlayerSettings.WebGL.dataCaching = true;
+                PlayerSettings.WebGL.initialMemorySize = 32;
+                PlayerSettings.WebGL.maximumMemorySize = 512;
+                PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
+                PlayerSettings.runInBackground = true;
+
+                var scenes = new[]
+                {
+                    ScenesRoot + "/00_Boot.unity",
+                    ScenesRoot + "/01_MainMenu.unity",
+                    ScenesRoot + "/01b_CharacterSelect.unity",
+                    ScenesRoot + "/02_World_Act1_Meadow.unity",
+                    ScenesRoot + "/03_World_Act2_Wasteland.unity",
+                    ScenesRoot + "/04_World_Act3_JadePeaks.unity",
+                    ScenesRoot + "/05_World_DemonTower.unity",
+                    ScenesRoot + "/06_World_Secret_SwordTomb.unity",
+                    ScenesRoot + "/07_World_Secret_HerbGarden.unity",
+                    ScenesRoot + "/08_World_Secret_OreCavern.unity",
+                    ScenesRoot + "/09_World_PvpArena.unity",
+                    ScenesRoot + "/99_UI_Overlay.unity"
+                };
+
+                var opts = new BuildPlayerOptions
+                {
+                    scenes = scenes,
+                    locationPathName = outDir,
+                    target = BuildTarget.WebGL,
+                    options = BuildOptions.None
+                };
+
+                var report = BuildPipeline.BuildPlayer(opts);
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                {
+                    throw new InvalidOperationException($"VPS WebGL build failed: {report.summary.result} (errors={report.summary.totalErrors})");
+                }
+                Debug.Log($"[RemakeM1Builder] VPS WebGL build succeeded -> {outDir} ({report.summary.totalSize / (1024f * 1024f):0.2} MB)");
             }
             finally
             {
@@ -420,10 +511,10 @@ namespace KhiVanChiTu.Remake.Editor
                 fallbackPath,
                 "RemakeFont_SymbolFallbackSDF",
                 samplingPointSize: 64,
-                atlasPadding: 6,
+                atlasPadding: 9,
                 atlasSize: 1024,
                 normalStyle: 0f,
-                boldStyle: 0.35f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: null,
                 forceRebuild: forceRebuild);
@@ -432,11 +523,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBeVietnamSemiBold,
                 semiBoldPath,
                 "RemakeFont_UiSemiBoldSDF",
-                samplingPointSize: 56,
-                atlasPadding: 6,
+                samplingPointSize: 64,
+                atlasPadding: 9,
                 atlasSize: 2048,
                 normalStyle: 0f,
-                boldStyle: 0.15f,
+                boldStyle: 0.12f,
                 boldSpacing: 0f,
                 fallback: fallbackFont,
                 forceRebuild: forceRebuild);
@@ -445,11 +536,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathCormorantBold,
                 cormorantPath,
                 "RemakeFont_CormorantBoldSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
+                samplingPointSize: 64,
+                atlasPadding: 11,
                 atlasSize: 2048,
-                normalStyle: 0.10f,
-                boldStyle: 0.18f,
+                normalStyle: 0f,
+                boldStyle: 0.08f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -458,11 +549,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathCharmBold,
                 charmPath,
                 "RemakeFont_CharmBoldSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
-                atlasSize: 1024,
-                normalStyle: 0.04f,
-                boldStyle: 0.12f,
+                samplingPointSize: 56,
+                atlasPadding: 10,
+                atlasSize: 2048,
+                normalStyle: 0f,
+                boldStyle: 0.08f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -471,11 +562,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBabylonicaRegular,
                 babylonicaPath,
                 "RemakeFont_BabylonicaSDF",
-                samplingPointSize: 48,
-                atlasPadding: 5,
-                atlasSize: 1024,
-                normalStyle: 0.44f,
-                boldStyle: 0.56f,
+                samplingPointSize: 56,
+                atlasPadding: 10,
+                atlasSize: 2048,
+                normalStyle: 0.12f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: semiBoldFont,
                 forceRebuild: forceRebuild);
@@ -484,11 +575,11 @@ namespace KhiVanChiTu.Remake.Editor
                 FontPathBeVietnamRegular,
                 baseUiPath,
                 "RemakeFontSDF",
-                samplingPointSize: 56,
-                atlasPadding: 6,
+                samplingPointSize: 64,
+                atlasPadding: 9,
                 atlasSize: 2048,
                 normalStyle: 0f,
-                boldStyle: 0.35f,
+                boldStyle: 0.20f,
                 boldSpacing: 0f,
                 fallback: fallbackFont,
                 forceRebuild: forceRebuild);
@@ -523,7 +614,9 @@ namespace KhiVanChiTu.Remake.Editor
 
             var existing = AssetDatabase.LoadAssetAtPath<FontAsset>(assetPath);
             bool sourceMatches = existing != null && existing.sourceFontFile == sourceFont &&
-                existing.atlasWidth == atlasSize && existing.atlasHeight == atlasSize;
+                existing.atlasWidth == atlasSize && existing.atlasHeight == atlasSize &&
+                existing.atlasPadding == atlasPadding &&
+                Mathf.RoundToInt(existing.faceInfo.pointSize) == samplingPointSize;
             if (existing != null && sourceMatches && !forceRebuild)
             {
                 ConfigureFontAssetProperties(existing, normalStyle, boldStyle, boldSpacing, fallback);
@@ -1884,7 +1977,7 @@ namespace KhiVanChiTu.Remake.Editor
 
             // IMPORTANT: Dual-gender CultivatorPlayer root (Female + Male optimized prefabs, switched live by SaveService.Current.gender!)
             GameObject playerGo = new GameObject("CultivatorPlayer");
-            playerGo.transform.position = Vector3.zero;
+            playerGo.transform.position = new Vector3(0f, 0f, -2.5f);
             playerGo.transform.rotation = Quaternion.identity;
             playerGo.transform.localScale = Vector3.one * 1.25f;
             playerGo.AddComponent<RemakePlayerActionController>();
@@ -2016,11 +2109,12 @@ namespace KhiVanChiTu.Remake.Editor
             SetSerializedObjectEnum(envCtrl, "worldTheme", (int)theme);
 
             var groundRenderers = new List<Renderer>();
-            for (int c = 0; c < 3; c++)
+            // 5 contiguous ground chunks covering Z = -26 .. +114 for Linear Multi-Stage maps (A -> B -> C -> Boss)
+            for (int c = 0; c < 5; c++)
             {
                 var chunk = new GameObject($"GroundChunk_{c}");
                 chunk.transform.SetParent(envGo.transform, false);
-                chunk.transform.position = new Vector3(0f, 0f, (c - 1) * 28f);
+                chunk.transform.position = new Vector3(0f, 0f, -12f + c * 28f);
                 chunk.isStatic = true;
                 chunk.AddComponent<MeshFilter>().sharedMesh = art.groundChunkMesh;
                 var mr = chunk.AddComponent<MeshRenderer>();
@@ -2032,7 +2126,12 @@ namespace KhiVanChiTu.Remake.Editor
             var propsRoot = new GameObject("ChallengeArenaProps");
             propsRoot.transform.SetParent(envGo.transform, false);
             var codexPropRenderers = new List<Renderer>();
-            BuildChallengePerimeterProps(propsRoot.transform, theme, art, codexPropRenderers);
+            var linearStageDefs = BuildChallengePerimeterProps(propsRoot.transform, theme, art, codexPropRenderers);
+
+            var linearGo = new GameObject("LinearStageController");
+            var linearCtrl = linearGo.AddComponent<RemakeLinearStageController>();
+            linearCtrl.ConfigureStagesFromBuilder(linearStageDefs);
+            EditorUtility.SetDirty(linearCtrl);
 
             int moteThemeIdx = theme == MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden ? 0
                 : theme == MeadowEnvironmentController.WorldThemePreset.DemonTower ? 1 : 2;
@@ -2042,8 +2141,8 @@ namespace KhiVanChiTu.Remake.Editor
             sky.name = "ChallengeSkyDome";
             UnityEngine.Object.DestroyImmediate(sky.GetComponent<Collider>());
             sky.transform.SetParent(envGo.transform, false);
-            sky.transform.position = new Vector3(0f, -6f, 12f);
-            sky.transform.localScale = new Vector3(110f, 75f, 110f);
+            sky.transform.position = new Vector3(0f, -6f, 36f);
+            sky.transform.localScale = new Vector3(195f, 95f, 195f);
             var skyMr = sky.GetComponent<MeshRenderer>();
             skyMr.sharedMaterial = art.skyMat;
             skyMr.shadowCastingMode = ShadowCastingMode.Off;
@@ -2055,7 +2154,7 @@ namespace KhiVanChiTu.Remake.Editor
             SetSerializedObjectField(envCtrl, "arenaCamera", cam);
 
             GameObject playerGo = new GameObject("CultivatorPlayer");
-            playerGo.transform.position = Vector3.zero;
+            playerGo.transform.position = new Vector3(0f, 0f, -2.5f);
             playerGo.transform.rotation = Quaternion.identity;
             playerGo.transform.localScale = Vector3.one * 1.25f;
             playerGo.AddComponent<RemakePlayerActionController>();
@@ -2127,7 +2226,7 @@ namespace KhiVanChiTu.Remake.Editor
             EditorSceneManager.SaveScene(sc, scenePath);
         }
 
-        private static void BuildChallengePerimeterProps(
+        private static RemakeLinearStageController.StageNodeDef[] BuildChallengePerimeterProps(
             Transform parent,
             MeadowEnvironmentController.WorldThemePreset theme,
             MeadowDefaultAssets art,
@@ -2155,8 +2254,29 @@ namespace KhiVanChiTu.Remake.Editor
                 m.enableInstancing = true;
             });
 
-            LowPolyWorldMapBuilder.BuildChallengeArenaProps(
+            return LowPolyWorldMapBuilder.BuildChallengeArenaProps(
                 parent, theme, plazaMat, rimMat, art.swordAccentMat, art.oreAccentMat, bank, codexPropRenderers);
+        }
+
+        [MenuItem("KhiVanChiTu/Rebuild 4 Linear Challenge Scenes (Tower + Secret Realms)")]
+        public static void RebuildLinearChallengeScenesOnly()
+        {
+            var defaultArt = CreateOrUpdateDefaultMeadowArt();
+            var volumeProfile = CreateOrUpdateDaylightVolumeProfile();
+            var flyingSwordGo = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabsRoot + "/Player/RemakeFlyingSword.prefab");
+            var flyingSwordPrefab = flyingSwordGo != null ? flyingSwordGo.GetComponent<RemakeFlyingSwordActor>() : null;
+            string[] act1Paths = { DataRoot + "/Monsters/Act1_Wolf.asset", DataRoot + "/Monsters/Act1_Bird.asset", DataRoot + "/Monsters/Act1_Turtle.asset", DataRoot + "/Monsters/Act1_Boss_Guardian.asset" };
+            string[] act2Paths = { DataRoot + "/Monsters/Act2_Scorpion.asset", DataRoot + "/Monsters/Act2_Bear.asset", DataRoot + "/Monsters/Act2_SandTurtle.asset", DataRoot + "/Monsters/Act2_Boss_Overlord.asset" };
+            string[] act3Paths = { DataRoot + "/Monsters/Act3_ThunderSpirit.asset", DataRoot + "/Monsters/Act3_JadeCrane.asset", DataRoot + "/Monsters/Act3_JadeTurtle.asset", DataRoot + "/Monsters/Act3_Boss_Archon.asset" };
+
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.DemonTower, ScenesRoot + "/05_World_DemonTower.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretSwordTomb, ScenesRoot + "/06_World_Secret_SwordTomb.unity", defaultArt, volumeProfile, flyingSwordPrefab, act3Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretHerbGarden, ScenesRoot + "/07_World_Secret_HerbGarden.unity", defaultArt, volumeProfile, flyingSwordPrefab, act1Paths);
+            BuildChallengeArenaScene(MeadowEnvironmentController.WorldThemePreset.SecretOreCavern, ScenesRoot + "/08_World_Secret_OreCavern.unity", defaultArt, volumeProfile, flyingSwordPrefab, act2Paths);
+
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.OpenScene(ScenesRoot + "/00_Boot.unity", OpenSceneMode.Single);
+            Debug.Log("[RemakeM1Builder] Rebuilt all 4 Linear Multi-Stage Challenge Scenes (05_World_DemonTower, 06_World_Secret_SwordTomb, 07_World_Secret_HerbGarden, 08_World_Secret_OreCavern)!");
         }
 
         private static void BuildHolotnaPerimeterEnvironment(
@@ -2300,6 +2420,7 @@ namespace KhiVanChiTu.Remake.Editor
                 new EditorBuildSettingsScene(ScenesRoot + "/06_World_Secret_SwordTomb.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/07_World_Secret_HerbGarden.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/08_World_Secret_OreCavern.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/09_World_PvpArena.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/99_UI_Overlay.unity", true)
             };
             EditorUtility.SetDirty(bp);

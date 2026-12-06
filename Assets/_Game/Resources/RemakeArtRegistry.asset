@@ -612,3 +612,163 @@ MonoBehaviour:
     key: VFX/vfx_jade_shield_shard
     displayName: "Sprite M\u1EA3nh Ng\u1ECDc H\u1ED9 Th\u1EC3 Boss"
     isMilestone1Priority: 0
+  - code: K_AV01
+    key: Avatars/avatar_12d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #01"
+    isMilestone1Priority: 0
+  - code: K_AV02
+    key: Avatars/avatar_22d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #02"
+    isMilestone1Priority: 0
+  - code: K_AV03
+    key: Avatars/avatar_32d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #03"
+    isMilestone1Priority: 0
+  - code: K_AV04
+    key: Avatars/avatar_42d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #04"
+    isMilestone1Priority: 0
+  - code: K_AV05
+    key: Avatars/avatar_52d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #05"
+    isMilestone1Priority: 0
+  - code: K_AV06
+    key: Avatars/avatar_62d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #06"
+    isMilestone1Priority: 0
+  - code: K_AV07
+    key: Avatars/avatar_72d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #07"
+    isMilestone1Priority: 0
+  - code: K_AV08
+    key: Avatars/avatar_82d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #08"
+    isMilestone1Priority: 0
+  - code: K_AV09
+    key: Avatars/avatar_92d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #09"
+    isMilestone1Priority: 0
+  - code: K_AV10
+    key: Avatars/avatar_102d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #10"
+    isMilestone1Priority: 0
+  - code: K_AV11
+    key: Avatars/avatar_112d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #11"
+    isMilestone1Priority: 0
+  - code: K_AV12
+    key: Avatars/avatar_122d
+    displayName: "Avatar Ti\xEAn Hi\u1EC7p #12"
+    isMilestone1Priority: 0
+  - code: K_FR01
+    key: Frames/frame_12d
+    displayName: Khung Avatar #01
+    isMilestone1Priority: 0
+  - code: K_FR02
+    key: Frames/frame_22d
+    displayName: Khung Avatar #02
+    isMilestone1Priority: 0
+  - code: K_FR03
+    key: Frames/frame_32d
+    displayName: Khung Avatar #03
+    isMilestone1Priority: 0
+  - code: K_FR04
+    key: Frames/frame_42d
+    displayName: Khung Avatar #04
+    isMilestone1Priority: 0
+  - code: K_FR05
+    key: Frames/frame_52d
+    displayName: Khung Avatar #05
+    isMilestone1Priority: 0
+  - code: K_FR06
+    key: Frames/frame_62d
+    displayName: Khung Avatar #06
+    isMilestone1Priority: 0
+  - code: K_FR07
+    key: Frames/frame_72d
+    displayName: Khung Avatar #07
+    isMilestone1Priority: 0
+  - code: K_FR08
+    key: Frames/frame_82d
+    displayName: Khung Avatar #08
+    isMilestone1Priority: 0
+  - code: K_FR09
+    key: Frames/frame_92d
+    displayName: Khung Avatar #09
+    isMilestone1Priority: 0
+  - code: K_FR10
+    key: Frames/frame_102d
+    displayName: Khung Avatar #10
+    isMilestone1Priority: 0
+  - code: K_FR11
+    key: Frames/frame_112d
+    displayName: Khung Avatar #11
+    isMilestone1Priority: 0
+  - code: K_FR12
+    key: Frames/frame_122d
+    displayName: Khung Avatar #12
+    isMilestone1Priority: 0
+  - code: K_EM01
+    key: ChatEmotes/emote_12d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #01"
+    isMilestone1Priority: 0
+  - code: K_EM02
+    key: ChatEmotes/emote_22d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #02"
+    isMilestone1Priority: 0
+  - code: K_EM03
+    key: ChatEmotes/emote_32d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #03"
+    isMilestone1Priority: 0
+  - code: K_EM04
+    key: ChatEmotes/emote_42d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #04"
+    isMilestone1Priority: 0
+  - code: K_EM05
+    key: ChatEmotes/emote_52d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #05"
+    isMilestone1Priority: 0
+  - code: K_EM06
+    key: ChatEmotes/emote_62d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #06"
+    isMilestone1Priority: 0
+  - code: K_EM07
+    key: ChatEmotes/emote_72d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #07"
+    isMilestone1Priority: 0
+  - code: K_EM08
+    key: ChatEmotes/emote_82d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #08"
+    isMilestone1Priority: 0
+  - code: K_EM09
+    key: ChatEmotes/emote_92d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #09"
+    isMilestone1Priority: 0
+  - code: K_EM10
+    key: ChatEmotes/emote_102d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #10"
+    isMilestone1Priority: 0
+  - code: K_EM11
+    key: ChatEmotes/emote_112d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #11"
+    isMilestone1Priority: 0
+  - code: K_EM12
+    key: ChatEmotes/emote_122d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #12"
+    isMilestone1Priority: 0
+  - code: K_EM13
+    key: ChatEmotes/emote_132d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #13"
+    isMilestone1Priority: 0
+  - code: K_EM14
+    key: ChatEmotes/emote_142d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #14"
+    isMilestone1Priority: 0
+  - code: K_EM15
+    key: ChatEmotes/emote_152d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #15"
+    isMilestone1Priority: 0
+  - code: K_EM16
+    key: ChatEmotes/emote_162d
+    displayName: "Bi\u1EC3u C\u1EA3m Chat #16"
+    isMilestone1Priority: 0

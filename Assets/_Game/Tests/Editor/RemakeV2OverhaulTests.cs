@@ -287,13 +287,14 @@ namespace KhiVanChiTu.Remake.Tests
                 var save = SaveService.Current;
                 save.hasCreatedCharacter = true;
                 save.realmIndex = 0;
-                save.subStage = 3; // So Ky -> Trung Ky gate!
+                save.subStage = 10; // Dinh Phong -> Dai Canh Gioi moi!
                 save.tuVi = engine.GetRequiredTuViForCurrent();
 
                 int strikeEvents = 0;
                 bool resolvedCalled = false;
+                bool resolvedSuccess = false;
                 engine.OnTribulationStrike += (_, __) => strikeEvents++;
-                engine.OnBreakthroughResolved += (_, __) => resolvedCalled = true;
+                engine.OnBreakthroughResolved += (ok, __) => { resolvedCalled = true; resolvedSuccess = ok; };
 
                 Assert.IsTrue(engine.IsBreakthroughReady);
                 Assert.IsTrue(engine.TryStartTribulation(null));
@@ -311,7 +312,17 @@ namespace KhiVanChiTu.Remake.Tests
                 Assert.IsFalse(engine.IsInTribulation);
                 Assert.That(strikeEvents, Is.EqualTo(GameplayEngine.TribulationStrikesTotal));
                 Assert.IsTrue(resolvedCalled);
-                Assert.That(save.subStage, Is.EqualTo(4));
+                if (resolvedSuccess)
+                {
+                    Assert.That(save.realmIndex, Is.EqualTo(1));
+                    Assert.That(save.subStage, Is.EqualTo(1));
+                }
+                else
+                {
+                    Assert.That(save.realmIndex, Is.EqualTo(0));
+                    Assert.That(save.subStage, Is.EqualTo(10));
+                    Assert.That(save.consecutiveBreakthroughFails, Is.EqualTo(1));
+                }
             }
             finally
             {
@@ -332,28 +343,30 @@ namespace KhiVanChiTu.Remake.Tests
                 save.subStage = 1;
                 save.tuVi = 0;
 
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(1));
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(2));
-                Assert.IsTrue(CultivationTable.RequiresBreakthroughAt(3));  // So Ky -> Trung Ky
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(4));
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(5));
-                Assert.IsTrue(CultivationTable.RequiresBreakthroughAt(6));  // Trung Ky -> Dinh Phong
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(7));
-                Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(9));
-                Assert.IsTrue(CultivationTable.RequiresBreakthroughAt(10)); // Dinh Phong -> Dai Canh Gioi
+                for (int floor = 1; floor <= 9; floor++)
+                    Assert.IsFalse(CultivationTable.RequiresBreakthroughAt(floor), $"Floor T{floor} must auto-level without breakthrough");
+                Assert.IsTrue(CultivationTable.RequiresBreakthroughAt(10), "Only Dinh Phong (T10) requires major realm breakthrough");
 
-                // Feed enough TuVi via monster kills to auto-advance T1 -> T2 -> T3 and cap at T3 gate
-                save.tuVi = CultivationTable.GetRequiredTuVi(0, 1) + CultivationTable.GetRequiredTuVi(0, 2) + CultivationTable.GetRequiredTuVi(0, 3) + 500;
+                // Feed enough TuVi via monster kills to auto-advance all the way T1 -> T10 and stop ONLY at T10 Peak gate
+                double totalToPeak = 0;
+                for (int floor = 1; floor <= 10; floor++)
+                    totalToPeak += CultivationTable.GetRequiredTuVi(0, floor);
+                int daoPointsBefore = save.daoPoints;
+                save.tuVi = totalToPeak + 500;
                 engine.OnMonsterKilled(null, false, null);
 
-                Assert.That(save.subStage, Is.EqualTo(3), "Should auto-advance T1->T2->T3 and stop at So Ky gate (T3)");
-                Assert.IsTrue(engine.IsBreakthroughReady, "Breakthrough should be ready at T3 100%");
-                Assert.IsTrue(engine.TryAttemptBreakthrough(null), "Gate T3->T4 should resolve cleanly");
-                Assert.That(save.subStage, Is.EqualTo(4));
+                Assert.That(save.subStage, Is.EqualTo(10), "Should auto-advance T1..T9 and stop ONLY at Dinh Phong (T10)");
+                Assert.That(save.daoPoints, Is.EqualTo(daoPointsBefore + 2), "Crossing T4 & T7 via auto-level must still grant +2 Dao Points");
+                Assert.IsTrue(engine.IsBreakthroughReady, "Breakthrough should appear ONLY at T10 100%");
 
-                // Non-gate floor T4 cannot invoke breakthrough manually
-                save.tuVi = CultivationTable.GetRequiredTuVi(0, 4);
-                Assert.IsFalse(engine.IsBreakthroughReady, "T4 is not a breakthrough gate");
+                // Non-peak floor (e.g. T3, T6, T9) must never show breakthrough or allow manual tribulation
+                save.subStage = 3;
+                save.tuVi = CultivationTable.GetRequiredTuVi(0, 3);
+                Assert.IsFalse(engine.IsBreakthroughReady, "T3 must NOT trigger breakthrough");
+                Assert.IsFalse(engine.TryStartTribulation(null));
+                save.subStage = 6;
+                save.tuVi = CultivationTable.GetRequiredTuVi(0, 6);
+                Assert.IsFalse(engine.IsBreakthroughReady, "T6 must NOT trigger breakthrough");
                 Assert.IsFalse(engine.TryStartTribulation(null));
             }
             finally
@@ -602,22 +615,22 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.That(cBoss, Is.EqualTo(new[] { 80, 1 }));
             Assert.IsTrue(bBoss);
 
-            // Demon Tower normal (128-180 pure horde) vs floor-5 Boss (75 guards + 1 Boss)
+            // Demon Tower: 3 linear stages per floor (A -> B -> C; Boss on every 5th floor)
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 3, out int wTNorm, out int[] cTNorm, out bool bTNorm);
-            Assert.That(wTNorm, Is.EqualTo(2));
-            Assert.GreaterOrEqual(cTNorm[0] + cTNorm[1], 128);
+            Assert.That(wTNorm, Is.EqualTo(3));
+            Assert.GreaterOrEqual(cTNorm[0] + cTNorm[1] + cTNorm[2], 100);
             Assert.IsFalse(bTNorm);
 
             GameplayEngine.GetWavePlan(RemakeArenaMode.DemonTower, false, 5, out int wTBoss, out int[] cTBoss, out bool bTBoss);
-            Assert.That(wTBoss, Is.EqualTo(2));
-            Assert.That(cTBoss, Is.EqualTo(new[] { 75, 1 }));
+            Assert.That(wTBoss, Is.EqualTo(3));
+            Assert.That(cTBoss[2], Is.EqualTo(1));
             Assert.IsTrue(bTBoss);
 
-            // Secret Realm: 2 waves (64+68 = 132 pure horde enemies)
+            // Secret Realm: 4 linear stages (A -> B -> C -> Boss Guardian!)
             GameplayEngine.GetWavePlan(RemakeArenaMode.SecretRealm, false, 1, out int wSr, out int[] cSr, out bool bSr);
-            Assert.That(wSr, Is.EqualTo(2));
-            Assert.That(cSr, Is.EqualTo(new[] { 64, 68 }));
-            Assert.IsFalse(bSr);
+            Assert.That(wSr, Is.EqualTo(4));
+            Assert.That(cSr, Is.EqualTo(new[] { 24, 30, 34, 1 }));
+            Assert.IsTrue(bSr);
 
             // Dedicated scene mapping for 3 Secret Realms + Demon Tower
             Assert.That(SceneFlowController.GetWorldSceneForSecretRealm(RemakeSecretRealmKind.SwordTomb), Is.EqualTo(SceneFlowController.WorldSecretSwordScene));
@@ -647,12 +660,15 @@ namespace KhiVanChiTu.Remake.Tests
                 save.equipmentBag.Clear();
 
                 save.equippedSwordLevels.Add(4);
+                save.equippedSwordLevels.Add(2);
                 Assert.Greater(engine.GetTotalSwordAttackPower(), 0);
                 Assert.IsTrue(engine.TryUnequipSword(0));
-                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(0));
+                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(1));
                 Assert.That(save.swordInventoryLevels.Count, Is.EqualTo(1));
                 Assert.That(save.swordInventoryLevels[0], Is.EqualTo(4));
-                Assert.That(engine.GetTotalSwordAttackPower(), Is.EqualTo(0), "Zero equipped swords should deal 0 sword attack power");
+                // Anti-dupe C1: must refuse unequipping the final remaining equipped sword!
+                Assert.IsFalse(engine.TryUnequipSword(0), "Cannot unequip the final remaining equipped sword (anti-dupe guard)");
+                Assert.That(save.equippedSwordLevels.Count, Is.EqualTo(1));
 
                 var crown = new RemakeEquipmentItem
                 {
@@ -688,14 +704,15 @@ namespace KhiVanChiTu.Remake.Tests
                 var save = SaveService.Current;
                 save.hasCreatedCharacter = true;
                 save.realmIndex = 0;
-                save.subStage = 3; // Guaranteed So Ky -> Trung Ky gate
+                save.subStage = 10; // Only Dinh Phong (T10) triggers tribulation
                 save.tuVi = engine.GetRequiredTuViForCurrent();
 
                 bool outcomeAnnounced = false;
+                bool resolvedSuccess = false;
                 double lastStrikeHp = double.MaxValue;
                 int strikesObserved = 0;
 
-                engine.OnBreakthroughResolved += (_, __) => outcomeAnnounced = true;
+                engine.OnBreakthroughResolved += (ok, __) => { outcomeAnnounced = true; resolvedSuccess = ok; };
                 engine.OnTribulationStrike += (idx, total) =>
                 {
                     Assert.IsFalse(outcomeAnnounced, "Outcome must NOT be announced before all lightning strikes complete");
@@ -718,12 +735,22 @@ namespace KhiVanChiTu.Remake.Tests
                 Assert.LessOrEqual(engine.PlayerCurrentHp, fullHp * 0.10, "HP must be drained nearly empty (<10%) after 9th strike");
                 Assert.GreaterOrEqual(engine.PlayerCurrentHp, 1.0);
 
-                // Finish remaining 1.5s -> announces success & refills HP!
+                // Finish remaining 1.5s -> announces outcome & updates state!
                 engine.AdvanceTribulation(2.0f);
                 Assert.IsFalse(engine.IsInTribulation);
                 Assert.IsTrue(outcomeAnnounced);
-                Assert.That(save.subStage, Is.EqualTo(4));
-                Assert.That(engine.PlayerCurrentHp, Is.EqualTo(engine.PlayerMaxHp).Within(1.0));
+                if (resolvedSuccess)
+                {
+                    Assert.That(save.realmIndex, Is.EqualTo(1));
+                    Assert.That(save.subStage, Is.EqualTo(1));
+                    Assert.That(engine.PlayerCurrentHp, Is.EqualTo(engine.PlayerMaxHp).Within(1.0));
+                }
+                else
+                {
+                    Assert.That(save.realmIndex, Is.EqualTo(0));
+                    Assert.That(save.subStage, Is.EqualTo(10));
+                    Assert.That(engine.PlayerCurrentHp, Is.LessThanOrEqualTo(engine.PlayerMaxHp * 0.07));
+                }
             }
             finally
             {

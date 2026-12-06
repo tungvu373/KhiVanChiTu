@@ -71,7 +71,54 @@ namespace KhiVanChiTu.Remake
             return used;
         }
 
-        private bool AddSwordToBagOrOverflow(int swordLevel)
+        private const int MaxOverflowStacks = 50;
+
+        private static void LiquidateOverflowEntry(RemakeSaveData save, RemakeOverflowItem oldest)
+        {
+            if (save == null || oldest == null) return;
+            if (oldest.itemKind == "equip_ore")
+            {
+                // Safely liquidate excess ore overflow as modest LT (never treat ore count as a Lv.10 Sword!)
+                save.linhThach += Math.Max(1, oldest.intArg) * 25.0;
+                return;
+            }
+            string dismantleKind = oldest.itemKind == "equip" ? "equip" : "sword";
+            save.linhThach += CultivationTable.GetDismantleYieldLt(dismantleKind, Math.Max(1, oldest.intArg), Math.Max(1, oldest.qty));
+        }
+
+        public void AddEquipOreToOverflow(RemakeSaveData save, int oreAmount, string title)
+        {
+            if (save == null) return;
+            int amt = Mathf.Max(1, oreAmount);
+            if (save.overflowItemInbox == null) save.overflowItemInbox = new List<RemakeOverflowItem>();
+            // Stack all equip_ore entries into a single compact inbox stack for Cloud Sync & anti-bloat!
+            for (int i = 0; i < save.overflowItemInbox.Count; i++)
+            {
+                var ov = save.overflowItemInbox[i];
+                if (ov != null && ov.itemKind == "equip_ore")
+                {
+                    ov.intArg = Mathf.Max(1, ov.intArg) + amt;
+                    ov.qty = Mathf.Max(1, ov.qty) + 1;
+                    ov.title = $"Trang Bị Đầy Kho → +{ov.intArg} Quặng";
+                    return;
+                }
+            }
+            if (save.overflowItemInbox.Count >= MaxOverflowStacks)
+            {
+                var oldest = save.overflowItemInbox[0];
+                save.overflowItemInbox.RemoveAt(0);
+                LiquidateOverflowEntry(save, oldest);
+            }
+            save.overflowItemInbox.Add(new RemakeOverflowItem
+            {
+                itemKind = "equip_ore",
+                title = string.IsNullOrEmpty(title) ? $"Trang Bị Đầy Kho → +{amt} Quặng" : title,
+                intArg = amt,
+                qty = 1
+            });
+        }
+
+        internal bool AddSwordToBagOrOverflow(int swordLevel)
         {
             var save = SaveService.Current;
             swordLevel = Mathf.Clamp(swordLevel, 1, 10);
@@ -80,6 +127,23 @@ namespace KhiVanChiTu.Remake
             {
                 save.swordInventoryLevels.Add(swordLevel);
                 return true;
+            }
+            // Stack identical overflow sword entries so overflowItemInbox stays compact for Cloud Sync!
+            for (int i = 0; i < save.overflowItemInbox.Count; i++)
+            {
+                var ov = save.overflowItemInbox[i];
+                if (ov != null && ov.itemKind == "sword" && ov.intArg == swordLevel)
+                {
+                    ov.qty = Mathf.Max(1, ov.qty) + 1;
+                    return false;
+                }
+            }
+            if (save.overflowItemInbox.Count >= MaxOverflowStacks)
+            {
+                // Auto-liquidate oldest overflow entry safely so cloud payload never bloats past cap
+                var oldest = save.overflowItemInbox[0];
+                save.overflowItemInbox.RemoveAt(0);
+                LiquidateOverflowEntry(save, oldest);
             }
             save.overflowItemInbox.Add(new RemakeOverflowItem
             {
@@ -132,7 +196,7 @@ namespace KhiVanChiTu.Remake
             var save = SaveService.Current;
             int bit = 1 << Mathf.Clamp(swordLevel - 1, 0, 9);
             save.lockedSwordLevelsMask ^= bit;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             bool locked = (save.lockedSwordLevelsMask & bit) != 0;
             Notify(RemakeNotifyCategory.SwordPath, locked
@@ -147,6 +211,56 @@ namespace KhiVanChiTu.Remake
             return TryEquipGear(uid);
         }
 
+        public bool TryDismantleSingleSword(int bagIndex)
+        {
+            var save = SaveService.Current;
+            if (save == null || save.swordInventoryLevels == null || bagIndex < 0 || bagIndex >= save.swordInventoryLevels.Count)
+                return false;
+            int lv = Mathf.Clamp(save.swordInventoryLevels[bagIndex], 1, 10);
+            if (IsSwordLevelLocked(lv))
+            {
+                Notify(RemakeNotifyCategory.SwordPath, $"Phôi Kiếm Lv.{lv} đang bị khóa (mở khóa trong Kho Đồ để tách).", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            double yieldLt = CultivationTable.GetDismantleYieldLt("sword", lv, 1);
+            save.swordInventoryLevels.RemoveAt(bagIndex);
+            save.linhThach += yieldLt;
+            InvalidateStatCache();
+            SaveService.RequestDeferredSave();
+            RemakeAudioService.Instance?.PlayMerge();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.SwordPath, $"Đã tách Phôi Kiếm Lv.{lv} → +{CultivationTable.FormatNumber(yieldLt)} Linh Thạch!", false, RemakeNotifyZone.DrawerInline);
+            return true;
+        }
+
+        public bool TryDismantleEquippedSword(int equippedIndex)
+        {
+            var save = SaveService.Current;
+            if (save == null || save.equippedSwordLevels == null || equippedIndex < 0 || equippedIndex >= save.equippedSwordLevels.Count)
+                return false;
+            if (save.equippedSwordLevels.Count <= 1)
+            {
+                Notify(RemakeNotifyCategory.SwordPath, "Cần giữ lại ít nhất 1 Phi Kiếm xuất trận, không thể tách!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            int lv = Mathf.Clamp(save.equippedSwordLevels[equippedIndex], 1, 10);
+            if (IsSwordLevelLocked(lv))
+            {
+                Notify(RemakeNotifyCategory.SwordPath, $"Phi Kiếm Lv.{lv} đang bị khóa (mở khóa trong Kho Đồ để tách).", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+            double yieldLt = CultivationTable.GetDismantleYieldLt("sword", lv, 1);
+            save.equippedSwordLevels.RemoveAt(equippedIndex);
+            save.linhThach += yieldLt;
+            InvalidateStatCache();
+            RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
+            SaveService.RequestDeferredSave();
+            RemakeAudioService.Instance?.PlayMerge();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.SwordPath, $"Đã tách Phi Kiếm Lv.{lv} → +{CultivationTable.FormatNumber(yieldLt)} Linh Thạch!", false, RemakeNotifyZone.DrawerInline);
+            return true;
+        }
+
         public bool ToggleEquipmentLock(string uid)
         {
             var save = SaveService.Current;
@@ -154,7 +268,7 @@ namespace KhiVanChiTu.Remake
             int idx = save.equipmentBag.FindIndex(x => x != null && x.uid == uid);
             if (idx < 0) return false;
             save.equipmentBag[idx].isLocked = !save.equipmentBag[idx].isLocked;
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, save.equipmentBag[idx].isLocked
                 ? "Đã khóa trang bị (bảo vệ khỏi Phân Rã)."
@@ -202,9 +316,9 @@ namespace KhiVanChiTu.Remake
                     title = "Tàn Hồn Yêu Vương",
                     badgeText = "TRUYỀN THỪA",
                     countText = $"x{save.legacyTokens}",
-                    description = "Linh hồn tinh túy kết tinh từ Thủ Lĩnh Vực, Vạn Yêu Tháp và Yêu Thú Tinh Anh. Vật phẩm cốt lõi của sự kiện Truyền Thừa.",
-                    usageHint = "Dùng trong bảng Truyền Thừa (cụm Thế Giới) để đổi Cổ Kiếm Truyền Thừa, Trứng Linh Thú & Bùa Hộ Kiếm.",
-                    codexIconKey = "HUD/icon_immortal_gate",
+                    description = "Rơi từ Thủ Lĩnh Vực, Vạn Yêu Tháp & Tinh Anh.",
+                    usageHint = "Đổi Thánh Vật & Trứng Linh Thú trong Truyền Thừa.",
+                    codexIconKey = "HUD/nav_immortal_gate",
                     reusedIconKey = "RouteAchievements",
                     tierOrRarity = 3,
                     quantity = save.legacyTokens,
@@ -264,8 +378,8 @@ namespace KhiVanChiTu.Remake
                         title = $"Phôi Phi Kiếm Cấp {lv}",
                         badgeText = $"CẤP {lv}",
                         countText = $"x{counts[lv]}",
-                        description = $"Kiếm phôi linh thiết Cấp {lv} (Công cơ bản {CultivationTable.FormatNumber(swordAtk)}). Ghép 2 thanh cùng cấp trong Kiếm Lộ để rèn lên Cấp {Mathf.Min(10, lv + 1)}, dùng làm nguyên liệu Đột Phá Bậc Ngự Kiếm, hoặc phân rã thu Linh Thạch.",
-                        usageHint = "Mở Kiếm Lộ để trang bị / ghép cấp cao hơn, hoặc chọn Phân Rã để đổi Linh Thạch.",
+                        description = $"Công gốc {CultivationTable.FormatNumber(swordAtk)} · Dùng ghép lên Cấp {Mathf.Min(10, lv + 1)} hoặc nâng Ngự Kiếm.",
+                        usageHint = "Mở Kiếm Lộ để trang bị / ghép, hoặc Phân Rã lấy LT.",
                         codexIconKey = $"Swords/sword_3d_icon_{lv:00}",
                         reusedIconKey = $"Sword{lv:00}",
                         tierOrRarity = lv,
@@ -301,8 +415,8 @@ namespace KhiVanChiTu.Remake
                         title = $"{rName} · {sName} (Bậc {eq.tier})",
                         badgeText = rName.ToUpperInvariant(),
                         countText = eq.isLocked ? "Khóa" : $"T{eq.tier}",
-                        description = $"Pháp bảo vị trí {sName} phẩm chất {rName}{setStr}. Chỉ số phụ: {(statParts.Count > 0 ? string.Join(", ", statParts) : "Thuộc tính cơ bản")}.",
-                        usageHint = "Mặc vào 6 ô Pháp Bảo trong mục Trang Bị để tăng Lực Chiến & kích hiệu ứng Bộ, hoặc Phân Rã lấy Linh Thạch.",
+                        description = $"{rName} · {sName}{setStr}: {(statParts.Count > 0 ? string.Join(" · ", statParts) : "Thuộc tính cơ bản")}",
+                        usageHint = "Mở Trang Bị để mặc / so sánh, hoặc Phân Rã.",
                         codexIconKey = ic.codexKey,
                         reusedIconKey = ic.reusedKey,
                         tierOrRarity = (int)eq.rarity,
@@ -325,6 +439,7 @@ namespace KhiVanChiTu.Remake
                     if (save.herbsByTier[t] <= 0) continue;
                     int tier = t + 1;
                     string hName = ActStageDatabaseSO.GetHerbName(tier);
+                    ActStageDatabaseSO.GetHerbIcons(tier, out string herbCodex, out string herbReused);
                     list.Add(new RemakeInventoryItemEntry
                     {
                         itemKey = $"herb:{tier}",
@@ -333,10 +448,10 @@ namespace KhiVanChiTu.Remake
                         title = hName,
                         badgeText = $"BẬC {tier}",
                         countText = $"x{save.herbsByTier[t]}",
-                        description = $"Dược thảo linh khí Bậc {tier} chỉ rơi từ Thủ Lĩnh Vực & Tháp tương ứng cảnh giới. Nguyên liệu bắt buộc để luyện Đan Đột Phá.",
-                        usageHint = "Dùng trong Luyện Đan để nung Đan Đột Phá tăng tỉ lệ vượt bình cảnh, hoặc Phân Rã lấy Linh Thạch.",
-                        codexIconKey = $"Herbs/herb_tier_{tier}",
-                        reusedIconKey = "RouteAlchemy",
+                        description = $"Nguyên liệu Luyện Đan Đột Phá Bậc {tier} (rơi từ Thủ Lĩnh).",
+                        usageHint = "Mở Luyện Đan để nung đan, hoặc Phân Rã lấy LT.",
+                        codexIconKey = herbCodex,
+                        reusedIconKey = herbReused,
                         tierOrRarity = tier,
                         quantity = save.herbsByTier[t],
                         canDismantle = true,
@@ -356,7 +471,7 @@ namespace KhiVanChiTu.Remake
                     if (p == null || p.count <= 0) continue;
                     string pName = CultivationTable.GetPillNameForRealmBreakthrough(p.realmTarget);
                     string qName = CultivationTable.GetPillQualityName(p.quality);
-                    float bonusPct = CultivationTable.GetPillBreakthroughBonus(p.quality) * 100f;
+                    float bonusPct = CultivationTable.GetPillBreakthroughBonus(p.realmTarget, p.quality) * 100f;
                     list.Add(new RemakeInventoryItemEntry
                     {
                         itemKey = $"pill:{p.realmTarget}:{(int)p.quality}",
@@ -366,16 +481,16 @@ namespace KhiVanChiTu.Remake
                         badgeText = qName,
                         countText = $"x{p.count}",
                         description = p.quality == RemakePillQuality.PheDan
-                            ? $"Phế Đan nung lỗi của {pName}. Không tăng tỉ lệ đột phá nhưng có thể phân rã thu hồi Linh Thạch."
-                            : $"Linh Đan phẩm chất {qName} giúp cộng thêm +{bonusPct:0}% xác suất thành công khi Đột Phá bình cảnh tương ứng.",
-                        usageHint = "Chọn dùng khi bấm Đột Phá bình cảnh để giảm rủi ro thất bại, hoặc Phân Rã các viên dư/Phế Đan.",
-                        codexIconKey = CultivationTable.GetPillCodexKey(p.realmTarget),
+                            ? "Phế Đan · Không tăng tỉ lệ Đột Phá."
+                            : $"+{bonusPct:0.#}% tỉ lệ thành công khi Đột Phá.",
+                        usageHint = p.quality == RemakePillQuality.PheDan ? "Phân Rã để thu Linh Thạch." : "Chọn dùng trong bảng Đột Phá, hoặc Phân Rã.",
+                        codexIconKey = p.quality == RemakePillQuality.PheDan ? "Pills/pill_00_waste" : CultivationTable.GetPillCodexKey(p.realmTarget),
                         reusedIconKey = "RouteAlchemy",
                         tierOrRarity = (int)p.quality,
                         quantity = p.count,
                         canDismantle = true,
                         isLocked = false,
-                        dismantleYieldLt = CultivationTable.GetDismantleYieldLt("pill", (int)p.quality, p.count),
+                        dismantleYieldLt = CultivationTable.GetPillRefineLinhThachYield(p.realmTarget, p.quality) * p.count,
                         intArg = p.realmTarget,
                         intArg2 = (int)p.quality
                     });
@@ -390,13 +505,13 @@ namespace KhiVanChiTu.Remake
                     itemKey = "mat:ore",
                     categoryKey = "material",
                     categoryLabel = "Nguyên Liệu",
-                    title = "Huyền Thiết Khoáng",
-                    badgeText = "KHOÁNG",
+                    title = "Huyền Thiết Quặng",
+                    badgeText = "QUẶNG",
                     countText = $"x{save.ore}",
-                    description = "Tinh khoáng nguyên chất rèn từ yêu thú & Tinh Thiết Động. Dùng để cường hóa 6 ô Trang Bị và nâng cấp Level Ngự Kiếm (Trúc Cơ+).",
-                    usageHint = "Dùng trực tiếp tại bảng Trang Bị (Cường Hóa) và bảng Ngự Kiếm (Nâng Cấp).",
-                    codexIconKey = "Materials/mat_spirit_ore",
-                    reusedIconKey = "RouteForge",
+                    description = "Cường hóa 6 ô Trang Bị & nâng cấp Ngự Kiếm.",
+                    usageHint = "Dùng trực tiếp tại Trang Bị và Ngự Kiếm.",
+                    codexIconKey = "",
+                    reusedIconKey = "Ore",
                     tierOrRarity = 1,
                     quantity = save.ore,
                     canDismantle = false
@@ -409,11 +524,11 @@ namespace KhiVanChiTu.Remake
                     itemKey = "mat:fairydust",
                     categoryKey = "material",
                     categoryLabel = "Nguyên Liệu",
-                    title = "Bột Tiên Tinh Khiết",
+                    title = "Bột Tiên",
                     badgeText = "TẨY LUYỆN",
                     countText = $"x{save.fairyDust}",
-                    description = "Tinh phấn tiên khí dùng để Tẩy Luyện & khóa dòng thuộc tính cực phẩm của Trang Bị.",
-                    usageHint = "Mở mục Trang Bị → bấm nút Tẩy Luyện để sử dụng Bột Tiên.",
+                    description = "Tẩy Luyện & khóa dòng thuộc tính Trang Bị.",
+                    usageHint = "Mở Trang Bị → Tẩy Luyện.",
                     codexIconKey = "Equipment/mat_reforge_stone",
                     reusedIconKey = "Dust",
                     tierOrRarity = 2,
@@ -428,12 +543,12 @@ namespace KhiVanChiTu.Remake
                     itemKey = "mat:herbdust",
                     categoryKey = "material",
                     categoryLabel = "Nguyên Liệu",
-                    title = "Linh Dược Bột",
-                    badgeText = "DƯỢC BỘT",
+                    title = "Dược Trần",
+                    badgeText = "CHÂN HỎA",
                     countText = $"x{save.herbDust}",
-                    description = "Tinh bột linh dược dùng để bồi dưỡng Đan Hỏa trong Luyện Đan giúp tăng xác suất nung ra Thượng Phẩm / Cực Phẩm.",
-                    usageHint = "Dùng trong bảng Luyện Đan để nâng cấp cấp bậc Đan Hỏa.",
-                    codexIconKey = "Herbs/herb_tier_1",
+                    description = "Tế Chân Hỏa để tăng tỉ lệ nung Đan phẩm cao.",
+                    usageHint = "Mở Luyện Đan → Tế Chân Hỏa.",
+                    codexIconKey = "Pills/flame_1_mortal",
                     reusedIconKey = "RouteAlchemy",
                     tierOrRarity = 1,
                     quantity = save.herbDust,
@@ -450,10 +565,10 @@ namespace KhiVanChiTu.Remake
                     title = "Bùa Hộ Kiếm",
                     badgeText = "+10% RÈN",
                     countText = $"x{save.forgeTalismanCount}",
-                    description = "Phù chú quý hiếm tăng thêm +10% tỉ lệ thành công cho 1 lượt ghép Phôi Kiếm trong Kiếm Lộ.",
-                    usageHint = "Tích chọn sử dụng Bùa Hộ Kiếm ngay trước khi bấm Rèn trong bảng Kiếm Lộ.",
+                    description = "+10% tỉ lệ thành công cho 1 lượt Rèn Phi Kiếm.",
+                    usageHint = "Tích chọn Bùa Hộ Kiếm trong bảng Kiếm Lộ.",
                     codexIconKey = "Equipment/mat_forge_talisman",
-                    reusedIconKey = "RouteForge",
+                    reusedIconKey = "RouteMerge",
                     tierOrRarity = 2,
                     quantity = save.forgeTalismanCount,
                     canDismantle = false
@@ -466,13 +581,13 @@ namespace KhiVanChiTu.Remake
                     itemKey = "mat:reforge",
                     categoryKey = "material",
                     categoryLabel = "Bảo Thạch",
-                    title = "Tẩy Luyện Thạch",
+                    title = "Đá Tẩy Luyện",
                     badgeText = "TẨY LUYỆN",
                     countText = $"x{save.reforgeStoneCount}",
-                    description = "Linh thạch tẩy tủy dùng để gieo lại các dòng chỉ số phụ của Trang Bị nhằm săn dòng Công Kiếm & Chí Mạng cao.",
-                    usageHint = "Bấm nút Tẩy Luyện trên món đồ mong muốn trong bảng Trang Bị.",
+                    description = "Gieo lại dòng chỉ số phụ Trang Bị.",
+                    usageHint = "Mở Trang Bị → Tẩy Luyện.",
                     codexIconKey = "Equipment/mat_reforge_stone",
-                    reusedIconKey = "RouteForge",
+                    reusedIconKey = "Dust",
                     tierOrRarity = 2,
                     quantity = save.reforgeStoneCount,
                     canDismantle = false
@@ -488,10 +603,10 @@ namespace KhiVanChiTu.Remake
                     title = "Tàn Quyển Công Pháp",
                     badgeText = "KỸ NĂNG",
                     countText = $"x{save.skillScrollCount}",
-                    description = "Tàn quyển cổ ghi chép kiếm quyết dùng để thăng cấp 4 Đại Kỹ Năng (Lôi Phạt, Âm Dương, Vạn Kiếm, Ấn Chưởng).",
-                    usageHint = "Dùng trong bảng Kỹ Năng để nâng cấp sát thương & rút ngắn hồi chiêu.",
-                    codexIconKey = "HUD/nav_skills",
-                    reusedIconKey = "RouteCultivation",
+                    description = "Nâng cấp 4 Đại Kỹ Năng chiến đấu.",
+                    usageHint = "Mở Kỹ Năng → bấm Nâng Cấp.",
+                    codexIconKey = "Equipment/mat_skill_scroll",
+                    reusedIconKey = "RouteProgression",
                     tierOrRarity = 2,
                     quantity = save.skillScrollCount,
                     canDismantle = false
@@ -507,9 +622,9 @@ namespace KhiVanChiTu.Remake
                     title = "Tĩnh Tâm Hương",
                     badgeText = "TRẤN TÂM",
                     countText = $"x{save.calmIncenseCount}",
-                    description = "Linh hương an thần giúp xóa lập tức số lần thất bại Đột Phá liên tiếp, đưa mức phạt Tu Vi trở về mốc thấp nhất (-50%).",
-                    usageHint = "Dùng trực tiếp tại bảng Đột Phá trước khi thử độ kiếp lại.",
-                    codexIconKey = "HUD/nav_breakthrough",
+                    description = "Xóa chuỗi thất bại Đột Phá (đưa phạt về -50%).",
+                    usageHint = "Mở Đột Phá → Thắp Tĩnh Tâm Hương.",
+                    codexIconKey = "Equipment/mat_calm_incense",
                     reusedIconKey = "RouteAlchemy",
                     tierOrRarity = 2,
                     quantity = save.calmIncenseCount,
@@ -558,18 +673,59 @@ namespace KhiVanChiTu.Remake
             totalLt = 0;
             totalFairyDust = 0;
             totalOre = 0;
-            if (selectedKeys == null || selectedKeys.Count == 0) return;
-            var entries = BuildUnifiedInventoryEntries();
-            for (int i = 0; i < entries.Count; i++)
+            var save = SaveService.Current;
+            if (save == null || selectedKeys == null || selectedKeys.Count == 0) return;
+            var keySet = selectedKeys as HashSet<string> ?? new HashSet<string>(selectedKeys, StringComparer.Ordinal);
+
+            // Direct evaluation over save data (zero full inventory string/description allocations!)
+            if (save.swordInventoryLevels != null && save.swordInventoryLevels.Count > 0)
             {
-                var e = entries[i];
-                if (!e.canDismantle || e.isLocked) continue;
-                if (!selectedKeys.Contains(e.itemKey)) continue;
-                matchedStacks++;
-                totalItemQty += Mathf.Max(1, e.quantity);
-                totalLt += e.dismantleYieldLt;
-                totalFairyDust += e.dismantleYieldFairyDust;
-                totalOre += e.dismantleYieldOre;
+                int[] counts = new int[11];
+                for (int i = 0; i < save.swordInventoryLevels.Count; i++)
+                    counts[Mathf.Clamp(save.swordInventoryLevels[i], 1, 10)]++;
+                for (int lv = 1; lv <= 10; lv++)
+                {
+                    if (counts[lv] <= 0 || IsSwordLevelLocked(lv)) continue;
+                    if (!keySet.Contains($"sword:{lv}")) continue;
+                    matchedStacks++;
+                    totalItemQty += counts[lv];
+                    totalLt += CultivationTable.GetDismantleYieldLt("sword", lv, counts[lv]);
+                }
+            }
+            if (save.equipmentBag != null)
+            {
+                for (int i = 0; i < save.equipmentBag.Count; i++)
+                {
+                    var eq = save.equipmentBag[i];
+                    if (eq == null || eq.isLocked || !keySet.Contains($"eq:{eq.uid}")) continue;
+                    matchedStacks++;
+                    totalItemQty++;
+                    totalLt += CultivationTable.GetDismantleYieldLt("equip", (int)eq.rarity, 1);
+                    totalFairyDust += CultivationTable.GetDismantleFairyDust("equip", (int)eq.rarity, 1);
+                    totalOre += 2 + (int)eq.rarity * 3;
+                }
+            }
+            if (save.herbsByTier != null)
+            {
+                for (int t = 0; t < save.herbsByTier.Length; t++)
+                {
+                    int qty = save.herbsByTier[t];
+                    if (qty <= 0 || !keySet.Contains($"herb:{t + 1}")) continue;
+                    matchedStacks++;
+                    totalItemQty += qty;
+                    totalLt += CultivationTable.GetDismantleYieldLt("herb", t + 1, qty);
+                }
+            }
+            if (save.pills != null)
+            {
+                for (int i = 0; i < save.pills.Count; i++)
+                {
+                    var p = save.pills[i];
+                    if (p == null || p.count <= 0 || !keySet.Contains($"pill:{p.realmTarget}:{(int)p.quality}")) continue;
+                    matchedStacks++;
+                    totalItemQty += p.count;
+                    totalLt += CultivationTable.GetPillRefineLinhThachYield(p.realmTarget, p.quality) * p.count;
+                }
             }
         }
 
@@ -593,57 +749,57 @@ namespace KhiVanChiTu.Remake
                 return false;
             }
             var save = SaveService.Current;
-            var entries = BuildUnifiedInventoryEntries();
-            for (int i = 0; i < entries.Count; i++)
-            {
-                var e = entries[i];
-                if (!e.canDismantle || e.isLocked || !selectedKeys.Contains(e.itemKey)) continue;
+            var keySet = selectedKeys as HashSet<string> ?? new HashSet<string>(selectedKeys, StringComparer.Ordinal);
 
-                if (e.categoryKey == "sword")
+            if (save.swordInventoryLevels != null && save.swordInventoryLevels.Count > 0)
+            {
+                for (int lv = 1; lv <= 10; lv++)
                 {
-                    int removed = save.swordInventoryLevels.RemoveAll(lv => lv == e.intArg);
+                    if (IsSwordLevelLocked(lv) || !keySet.Contains($"sword:{lv}")) continue;
+                    int targetLv = lv;
+                    int removed = save.swordInventoryLevels.RemoveAll(x => x == targetLv);
                     if (removed > 0)
                     {
                         dismantledQty += removed;
-                        gainedLt += CultivationTable.GetDismantleYieldLt("sword", e.intArg, removed);
+                        gainedLt += CultivationTable.GetDismantleYieldLt("sword", lv, removed);
                     }
                 }
-                else if (e.categoryKey == "equip")
+            }
+            if (save.equipmentBag != null)
+            {
+                for (int i = save.equipmentBag.Count - 1; i >= 0; i--)
                 {
-                    int idx = save.equipmentBag.FindIndex(x => x != null && x.uid == e.equipUid && !x.isLocked);
-                    if (idx >= 0)
-                    {
-                        var eq = save.equipmentBag[idx];
-                        save.equipmentBag.RemoveAt(idx);
-                        dismantledQty++;
-                        gainedLt += CultivationTable.GetDismantleYieldLt("equip", (int)eq.rarity, 1);
-                        gainedFairyDust += CultivationTable.GetDismantleFairyDust("equip", (int)eq.rarity, 1);
-                        gainedOre += 2 + (int)eq.rarity * 3;
-                    }
+                    var eq = save.equipmentBag[i];
+                    if (eq == null || eq.isLocked || !keySet.Contains($"eq:{eq.uid}")) continue;
+                    if (ActiveReforgePreview != null && ActiveReforgePreview.itemUid == eq.uid)
+                        ActiveReforgePreview = null;
+                    save.equipmentBag.RemoveAt(i);
+                    dismantledQty++;
+                    gainedLt += CultivationTable.GetDismantleYieldLt("equip", (int)eq.rarity, 1);
+                    gainedFairyDust += CultivationTable.GetDismantleFairyDust("equip", (int)eq.rarity, 1);
+                    gainedOre += 2 + (int)eq.rarity * 3;
                 }
-                else if (e.categoryKey == "herb")
+            }
+            if (save.herbsByTier != null)
+            {
+                for (int t = 0; t < save.herbsByTier.Length; t++)
                 {
-                    int tIdx = Mathf.Clamp(e.intArg - 1, 0, save.herbsByTier.Length - 1);
-                    int qty = save.herbsByTier[tIdx];
-                    if (qty > 0)
-                    {
-                        save.herbsByTier[tIdx] = 0;
-                        dismantledQty += qty;
-                        gainedLt += CultivationTable.GetDismantleYieldLt("herb", e.intArg, qty);
-                    }
+                    int qty = save.herbsByTier[t];
+                    if (qty <= 0 || !keySet.Contains($"herb:{t + 1}")) continue;
+                    save.herbsByTier[t] = 0;
+                    dismantledQty += qty;
+                    gainedLt += CultivationTable.GetDismantleYieldLt("herb", t + 1, qty);
                 }
-                else if (e.categoryKey == "pill")
+            }
+            if (save.pills != null)
+            {
+                for (int pIdx = save.pills.Count - 1; pIdx >= 0; pIdx--)
                 {
-                    for (int pIdx = save.pills.Count - 1; pIdx >= 0; pIdx--)
-                    {
-                        var p = save.pills[pIdx];
-                        if (p != null && p.realmTarget == e.intArg && (int)p.quality == e.intArg2 && p.count > 0)
-                        {
-                            dismantledQty += p.count;
-                            gainedLt += CultivationTable.GetDismantleYieldLt("pill", e.intArg2, p.count);
-                            save.pills.RemoveAt(pIdx);
-                        }
-                    }
+                    var p = save.pills[pIdx];
+                    if (p == null || p.count <= 0 || !keySet.Contains($"pill:{p.realmTarget}:{(int)p.quality}")) continue;
+                    dismantledQty += p.count;
+                    gainedLt += CultivationTable.GetPillRefineLinhThachYield(p.realmTarget, p.quality) * p.count;
+                    save.pills.RemoveAt(pIdx);
                 }
             }
 
@@ -656,8 +812,8 @@ namespace KhiVanChiTu.Remake
             save.linhThach += gainedLt;
             save.fairyDust += gainedFairyDust;
             save.ore += gainedOre;
-            _statCacheDirty = true;
-            SaveService.Save();
+            InvalidateStatCache();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
 
@@ -715,7 +871,7 @@ namespace KhiVanChiTu.Remake
             save.swordRidingLevel = 1;
             save.swordRidingActive = true;
             MarkFeatureTutorialCompleted(RemakeFeatureId.SwordRiding);
-            _statCacheDirty = true;
+            InvalidateStatCache();
             SaveService.Save();
             RemakeAudioService.Instance?.PlayBreakthrough();
             OnStatsChanged?.Invoke();
@@ -761,8 +917,8 @@ namespace KhiVanChiTu.Remake
             if (swCount > 0) ConsumeSwordsAtOrAboveLevel(swLv, swCount);
             save.swordRidingLevel = nextLv;
             int newTier = CultivationTable.GetSwordRidingTier(nextLv);
-            _statCacheDirty = true;
-            SaveService.Save();
+            InvalidateStatCache();
+            SaveService.RequestDeferredSave();
             if (newTier > prevTier)
             {
                 RemakeAudioService.Instance?.PlayBreakthrough();
@@ -787,8 +943,8 @@ namespace KhiVanChiTu.Remake
             }
             bool next = explicitState ?? !save.swordRidingActive;
             save.swordRidingActive = next;
-            _statCacheDirty = true;
-            SaveService.Save();
+            InvalidateStatCache();
+            SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.SwordPath, next
                 ? $"Khởi động Ngự Kiếm · {CultivationTable.GetSwordRidingTierName(save.swordRidingLevel)} (Tốc +{CultivationTable.GetSwordRidingMoveBonus(save.swordRidingLevel) * 100f:0}%)!"
@@ -850,7 +1006,7 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.Equipment, "Kho Đồ vẫn đầy! Hãy mở thêm ô bằng Linh Thạch hoặc phân rã bớt trang bị.", true, RemakeNotifyZone.DrawerInline);
                 return 0;
             }
-            SaveService.Save();
+            SaveService.RequestDeferredSave();
             RemakeAudioService.Instance?.PlayMerge();
             OnStatsChanged?.Invoke();
             Notify(RemakeNotifyCategory.Equipment, $"Đã nhận {claimed} vật phẩm từ Hòm Tạm vào Kho Đồ!", false, RemakeNotifyZone.DrawerInline);
@@ -934,17 +1090,7 @@ namespace KhiVanChiTu.Remake
             save.legacyTokens -= spec.costLegacyTokens;
             save.linhThach -= spec.costLinhThach;
             if (spec.costSwordCount > 0)
-            {
-                int toConsume = spec.costSwordCount;
-                for (int i = save.swordInventoryLevels.Count - 1; i >= 0 && toConsume > 0; i--)
-                {
-                    if (save.swordInventoryLevels[i] >= spec.costSwordMinLevel)
-                    {
-                        save.swordInventoryLevels.RemoveAt(i);
-                        toConsume--;
-                    }
-                }
-            }
+                ConsumeSwordsAtOrAboveLevel(spec.costSwordMinLevel, spec.costSwordCount);
 
             IncrementLegacyExchangeCount(spec.id);
             switch (spec.rewardKind)
@@ -1007,8 +1153,8 @@ namespace KhiVanChiTu.Remake
         {
             var save = SaveService.Current;
             if (save == null) return;
-            long todayKey = DateTime.UtcNow.Year * 1000L + DateTime.UtcNow.DayOfYear;
-            if (save.lastShopResetDayUtc != todayKey)
+            long todayKey = GetAuthoritativeDayKey();
+            if (todayKey > save.lastShopResetDayUtc)
             {
                 save.lastShopResetDayUtc = todayKey;
                 save.shopDailyRefreshCount = 0;
@@ -1093,85 +1239,10 @@ namespace KhiVanChiTu.Remake
 
             AddShopPurchasedCount(itemId, qty);
             int totalUnits = spec.quantityPerPurchase * qty;
-            string grantedSummary;
-            string iconKey = spec.codexIconKey;
-
-            switch (spec.kind)
-            {
-                case RemakeShopItemKind.HerbsCurrentRealm:
-                {
-                    int targetR = Mathf.Clamp(save.realmIndex, 0, 7);
-                    int herbTier = CultivationTable.GetPillRequiredHerbTier(targetR);
-                    int tIdx = Mathf.Clamp(herbTier - 1, 0, save.herbsByTier.Length - 1);
-                    save.herbsByTier[tIdx] += totalUnits;
-                    string hName = ActStageDatabaseSO.GetHerbName(herbTier);
-                    iconKey = $"Herbs/herb_tier_{herbTier}";
-                    grantedSummary = $"+{totalUnits} {hName}";
-                    break;
-                }
-                case RemakeShopItemKind.SpiritOre:
-                    save.ore += totalUnits;
-                    grantedSummary = $"+{totalUnits} Huyền Thiết Khoáng";
-                    break;
-                case RemakeShopItemKind.FairyDust:
-                    save.fairyDust += totalUnits;
-                    grantedSummary = $"+{totalUnits} Bột Tiên";
-                    break;
-                case RemakeShopItemKind.SwordEmbryoPack:
-                {
-                    int minLv = Mathf.Clamp(1 + save.realmIndex / 3, 1, 3);
-                    int overflowCount = 0;
-                    for (int k = 0; k < totalUnits; k++)
-                    {
-                        int lv = Mathf.Clamp(minLv + (k % 2 == 1 && minLv < 3 ? 1 : 0), 1, 3);
-                        if (!AddSwordToBagOrOverflow(lv)) overflowCount++;
-                        save.codexSwordsMask |= (1 << Mathf.Clamp(lv - 1, 0, 9));
-                    }
-                    grantedSummary = overflowCount > 0
-                        ? $"+{totalUnits} Phôi Kiếm ({overflowCount} vào Kho Lưu Trữ)"
-                        : $"+{totalUnits} Phôi Kiếm";
-                    break;
-                }
-                case RemakeShopItemKind.SecretRealmTicket:
-                    save.secretRealmDailyRemaining += totalUnits;
-                    grantedSummary = $"+{totalUnits} Lượt Bí Cảnh (Còn {save.secretRealmDailyRemaining} lượt)";
-                    break;
-                case RemakeShopItemKind.ForgeTalisman:
-                    save.forgeTalismanCount += totalUnits;
-                    grantedSummary = $"+{totalUnits} Bùa Hộ Kiếm";
-                    break;
-                case RemakeShopItemKind.SkillScroll:
-                    save.skillScrollCount += totalUnits;
-                    grantedSummary = $"+{totalUnits} Tàn Quyển Công Pháp";
-                    break;
-                case RemakeShopItemKind.CalmIncense:
-                    save.calmIncenseCount += totalUnits;
-                    grantedSummary = $"+{totalUnits} Tĩnh Tâm Hương";
-                    break;
-                case RemakeShopItemKind.BreakthroughPillBox:
-                {
-                    int targetR = Mathf.Clamp(save.realmIndex, 0, 7);
-                    int thuongCount = 0;
-                    int trungCount = 0;
-                    for (int k = 0; k < totalUnits; k++)
-                    {
-                        var q = UnityEngine.Random.value <= 0.30f ? RemakePillQuality.ThuongPham : RemakePillQuality.TrungPham;
-                        AddPill(targetR, q, 1);
-                        if (q == RemakePillQuality.ThuongPham) thuongCount++; else trungCount++;
-                    }
-                    save.codexPillsMask |= (1 << targetR);
-                    string pName = CultivationTable.GetPillNameForRealmBreakthrough(targetR);
-                    iconKey = CultivationTable.GetPillCodexKey(targetR);
-                    grantedSummary = thuongCount > 0 && trungCount > 0
-                        ? $"+{trungCount} Trung & +{thuongCount} Thượng {pName}"
-                        : thuongCount > 0 ? $"+{thuongCount} {pName} (Thượng Phẩm)" : $"+{trungCount} {pName} (Trung Phẩm)";
-                    break;
-                }
-                default:
-                    save.companionEggCount += totalUnits;
-                    grantedSummary = $"+{totalUnits} Trứng Linh Thú Huyền Thoại";
-                    break;
-            }
+            var fulfiller = ShopItemFulfillerRegistry.Resolve(spec.kind);
+            var fulfilled = fulfiller.Fulfill(new ShopFulfillContext(this, save, spec, totalUnits));
+            string grantedSummary = fulfilled.GrantedSummary;
+            string iconKey = string.IsNullOrEmpty(fulfilled.IconKey) ? spec.codexIconKey : fulfilled.IconKey;
 
             InvalidateStatCache();
             SaveService.Save();

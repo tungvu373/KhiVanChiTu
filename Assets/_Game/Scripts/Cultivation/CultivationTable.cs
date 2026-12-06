@@ -45,6 +45,8 @@ namespace KhiVanChiTu.Remake
 
         public static double GetRealmTotalTuVi(int realmIndex)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null && rDef.baseTotalTuVi > 0) return rDef.baseTotalTuVi;
             return BaseRealmTotalTuVi[Mathf.Clamp(realmIndex, 0, BaseRealmTotalTuVi.Length - 1)];
         }
 
@@ -131,18 +133,20 @@ namespace KhiVanChiTu.Remake
                 targetPageNumber = InventoryMaxPages;
                 return -1;
             }
+            var costs = RemakeGameDatabaseSO.Active?.cultivation?.inventoryRowUnlockCostsLt;
+            double[] costTable = (costs != null && costs.Length >= 12) ? costs : InventoryRowUnlockCostsLt;
             if (cur < InventoryPageSize)
             {
                 int rowStep = Mathf.Clamp((cur - 8) / 4, 0, 2);
                 slotsAdded = Mathf.Min(4, InventoryPageSize - cur);
                 targetPageNumber = 1;
-                return InventoryRowUnlockCostsLt[rowStep];
+                return costTable[rowStep];
             }
             int unlockedPages = cur / InventoryPageSize; // 1..9
-            int costIdx = Mathf.Clamp(3 + (unlockedPages - 1), 3, InventoryRowUnlockCostsLt.Length - 1);
+            int costIdx = Mathf.Clamp(3 + (unlockedPages - 1), 3, costTable.Length - 1);
             slotsAdded = InventoryPageSize;
             targetPageNumber = unlockedPages + 1;
-            return InventoryRowUnlockCostsLt[costIdx];
+            return costTable[costIdx];
         }
 
         public static double GetNextInventoryRowUnlockCost(int currentUnlockedSlots)
@@ -181,39 +185,68 @@ namespace KhiVanChiTu.Remake
 
         public static string GetSwordRidingTierName(int level)
         {
-            return SwordRidingTierNames[GetSwordRidingTier(level)];
+            int tier = GetSwordRidingTier(level);
+            var list = RemakeGameDatabaseSO.Active?.swords?.swordRidingTiers;
+            if (list != null && tier < list.Count && list[tier] != null && !string.IsNullOrEmpty(list[tier].displayName))
+                return list[tier].displayName;
+            return SwordRidingTierNames[tier];
         }
 
         public static float GetSwordRidingMoveBonus(int level)
         {
             if (level <= 0) return 0f;
-            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
-            return 0.15f + (lv - 1) * (0.50f / 49f); // +15% -> +65%
+            var swDb = RemakeGameDatabaseSO.Active?.swords;
+            int maxLv = swDb != null && swDb.swordRidingMaxLevel > 1 ? swDb.swordRidingMaxLevel : SwordRidingMaxLevel;
+            float min = swDb != null ? swDb.ridingMoveMin : 0.15f;
+            float max = swDb != null ? swDb.ridingMoveMax : 0.65f;
+            int lv = Mathf.Clamp(level, 1, maxLv);
+            return min + (lv - 1) * ((max - min) / (maxLv - 1f));
         }
 
         public static float GetSwordRidingArmorPen(int level)
         {
             if (level <= 0) return 0f;
-            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
-            return 0.08f + (lv - 1) * (0.52f / 49f); // +8% -> +60% Xuyen Giap (counters StoneArmor Elite!)
+            var swDb = RemakeGameDatabaseSO.Active?.swords;
+            int maxLv = swDb != null && swDb.swordRidingMaxLevel > 1 ? swDb.swordRidingMaxLevel : SwordRidingMaxLevel;
+            float min = swDb != null ? swDb.ridingArmorPenMin : 0.08f;
+            float max = swDb != null ? swDb.ridingArmorPenMax : 0.60f;
+            int lv = Mathf.Clamp(level, 1, maxLv);
+            return min + (lv - 1) * ((max - min) / (maxLv - 1f));
         }
 
         public static float GetSwordRidingDamageBonus(int level)
         {
             if (level <= 0) return 0f;
-            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
-            return 0.08f + (lv - 1) * (1.12f / 49f); // +8% -> +120% All Sword Damage
+            var swDb = RemakeGameDatabaseSO.Active?.swords;
+            int maxLv = swDb != null && swDb.swordRidingMaxLevel > 1 ? swDb.swordRidingMaxLevel : SwordRidingMaxLevel;
+            float min = swDb != null ? swDb.ridingDamageMin : 0.08f;
+            float max = swDb != null ? swDb.ridingDamageMax : 1.20f;
+            int lv = Mathf.Clamp(level, 1, maxLv);
+            return min + (lv - 1) * ((max - min) / (maxLv - 1f));
         }
 
         public static float GetSwordRidingEvasion(int level)
         {
             if (level <= 0) return 0f;
-            int lv = Mathf.Clamp(level, 1, SwordRidingMaxLevel);
-            return 0.05f + (lv - 1) * (0.20f / 49f); // +5% -> +25% Evasion while riding
+            var swDb = RemakeGameDatabaseSO.Active?.swords;
+            int maxLv = swDb != null && swDb.swordRidingMaxLevel > 1 ? swDb.swordRidingMaxLevel : SwordRidingMaxLevel;
+            float min = swDb != null ? swDb.ridingEvasionMin : 0.05f;
+            float max = swDb != null ? swDb.ridingEvasionMax : 0.25f;
+            int lv = Mathf.Clamp(level, 1, maxLv);
+            return min + (lv - 1) * ((max - min) / (maxLv - 1f));
         }
 
         public static void GetSwordRidingUnlockCost(out double ltCost, out int oreCost, out int swordLevel, out int swordCount)
         {
+            var swDb = RemakeGameDatabaseSO.Active?.swords;
+            if (swDb != null)
+            {
+                ltCost = swDb.ridingUnlockLt;
+                oreCost = swDb.ridingUnlockOre;
+                swordLevel = swDb.ridingUnlockSwordLevel;
+                swordCount = swDb.ridingUnlockSwordCount;
+                return;
+            }
             ltCost = 35_000;
             oreCost = 12;
             swordLevel = 1;
@@ -241,6 +274,21 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public static double GetPillRefineLinhThachYield(int targetRealmIndex, RemakePillQuality quality)
+        {
+            double brewCost = GetPillBrewLinhThachCost(Mathf.Clamp(targetRealmIndex, 0, 7));
+            double ratio = quality switch
+            {
+                RemakePillQuality.PheDan => 0.15,
+                RemakePillQuality.HaPham => 0.42,
+                RemakePillQuality.TrungPham => 0.55,
+                RemakePillQuality.ThuongPham => 0.68,
+                RemakePillQuality.CucPham => 0.81,
+                _ => 0.42
+            };
+            return Math.Max(40.0, Math.Round(brewCost * ratio));
+        }
+
         public static double GetDismantleYieldLt(string itemKind, int tierOrRarity, int qty = 1)
         {
             int q = Mathf.Max(1, qty);
@@ -259,6 +307,8 @@ namespace KhiVanChiTu.Remake
         {
             if (itemKind != "equip") return 0;
             int q = Mathf.Max(1, qty);
+            var rarCfg = RemakeGameDatabaseSO.Active?.equipment?.GetRarity((RemakeRarity)Mathf.Clamp(tierOrRarity, 0, 4));
+            if (rarCfg != null) return rarCfg.dismantleFairyDust * q;
             int perEquip = Mathf.Clamp(tierOrRarity, 0, 4) switch
             {
                 0 => 2,
@@ -270,7 +320,12 @@ namespace KhiVanChiTu.Remake
             return perEquip * q;
         }
 
-        public static int GetReforgeMaxLockedStats(RemakeRarity rarity) => rarity >= RemakeRarity.Dia ? 2 : 1;
+        public static int GetReforgeMaxLockedStats(RemakeRarity rarity)
+        {
+            var rarCfg = RemakeGameDatabaseSO.Active?.equipment?.GetRarity(rarity);
+            if (rarCfg != null) return rarCfg.maxReforgeLocks;
+            return rarity >= RemakeRarity.Dia ? 2 : 1;
+        }
 
         public static int GetReforgeFairyDustCost(RemakeRarity rarity, int lockedCount)
         {
@@ -304,6 +359,8 @@ namespace KhiVanChiTu.Remake
         /// </summary>
         public static int GetSkillUpgradeScrollCost(int currentLevel)
         {
+            var skillDb = RemakeGameDatabaseSO.Active?.skills;
+            if (skillDb != null) return skillDb.GetUpgradeScrollCost(currentLevel);
             int lv = Mathf.Max(1, currentLevel);
             if (lv <= 5) return 1;
             if (lv <= 10) return 2;
@@ -317,34 +374,62 @@ namespace KhiVanChiTu.Remake
             600, 2_200, 7_500, 24_000, 75_000, 220_000, 680_000, 2_100_000, 6_500_000
         };
 
+        private static readonly string[,] CachedRealmDisplayNames = BuildRealmDisplayNameCache();
+        private static readonly string[,] CachedRealmShortNames = BuildRealmShortNameCache();
+
+        private static string[,] BuildRealmDisplayNameCache()
+        {
+            var table = new string[RealmNames.Length, 10];
+            for (int r = 0; r < RealmNames.Length; r++)
+            {
+                string rName = RealmNames[r];
+                for (int s = 1; s <= 10; s++)
+                {
+                    string phase = s <= 3 ? "Sơ Kỳ" : s <= 6 ? "Trung Kỳ" : s < 10 ? "Đỉnh Phong" : "Đỉnh Phong Viên Mãn";
+                    table[r, s - 1] = $"{rName} Tầng {s} ({phase})";
+                }
+            }
+            return table;
+        }
+
+        private static string[,] BuildRealmShortNameCache()
+        {
+            var table = new string[RealmNames.Length, 10];
+            for (int r = 0; r < RealmNames.Length; r++)
+            {
+                string rName = RealmNames[r];
+                for (int s = 1; s <= 10; s++)
+                    table[r, s - 1] = $"{rName} · T{s}";
+            }
+            return table;
+        }
+
         public static string GetRealmDisplayName(int realmIndex, int subStage)
         {
-            string rName = RealmNames[Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1)];
-            int s = Mathf.Clamp(subStage, 1, 10);
-            string phase = s <= 3 ? "Sơ Kỳ" : s <= 6 ? "Trung Kỳ" : s < 10 ? "Đỉnh Phong" : "Đỉnh Phong Viên Mãn";
-            return $"{rName} Tầng {s} ({phase})";
+            int r = Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1);
+            int s = Mathf.Clamp(subStage, 1, 10) - 1;
+            return CachedRealmDisplayNames[r, s];
         }
 
         public static string GetRealmShortName(int realmIndex, int subStage)
         {
-            string rName = RealmNames[Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1)];
-            return $"{rName} · T{Mathf.Clamp(subStage, 1, 10)}";
+            int r = Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1);
+            int s = Mathf.Clamp(subStage, 1, 10) - 1;
+            return CachedRealmShortNames[r, s];
         }
 
         /// <summary>
-        /// Chi yeu cau Dot Pha tai cac moc binh canh: So Ky (T3->T4), Trung Ky (T6->T7), Dinh Phong (T10->Dai Canh Gioi).
-        /// Cac tang thuong (1->2, 2->3, 4->5, 5->6, 7->8, 8->9, 9->10) tu dong tang cap khi du 100% Tu Vi.
+        /// Chi yeu cau Dot Pha tai Dinh Phong (T10 -> Dai Canh Gioi moi).
+        /// Tat ca cac tang T1..T9 tu dong tang cap khi du 100% Tu Vi.
         /// </summary>
         public static bool RequiresBreakthroughAt(int subStage)
         {
-            return subStage == 3 || subStage == 6 || subStage >= 10;
+            return subStage >= 10;
         }
 
         public static string GetBreakthroughGateTitle(int realmIndex, int subStage)
         {
             string rName = RealmNames[Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1)];
-            if (subStage == 3) return $"{rName}: Sơ Kỳ → Trung Kỳ";
-            if (subStage == 6) return $"{rName}: Trung Kỳ → Đỉnh Phong";
             if (subStage >= 10)
             {
                 string nextR = RealmNames[Mathf.Clamp(realmIndex + 1, 0, RealmNames.Length - 1)];
@@ -357,18 +442,25 @@ namespace KhiVanChiTu.Remake
         {
             int r = Mathf.Clamp(realmIndex, 0, BaseRealmTotalTuVi.Length - 1);
             int s = Mathf.Clamp(subStage, 1, 10) - 1;
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(r);
+            if (rDef != null && rDef.baseTotalTuVi > 0 && rDef.subStageWeights != null && rDef.subStageWeights.Length >= 10)
+                return Math.Round(rDef.baseTotalTuVi * rDef.subStageWeights[s]);
             double[] weights = r == 0 ? LuyenKhiSubStageWeights : SubStageWeights;
             return Math.Round(BaseRealmTotalTuVi[r] * weights[s]);
         }
 
         public static int GetMaxSwordSlotsForRealm(int realmIndex)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null && rDef.maxSwordSlots > 0) return Mathf.Clamp(rDef.maxSwordSlots, 1, 10);
             int r = Mathf.Clamp(realmIndex, 0, RealmNames.Length - 1);
             return Mathf.Clamp(1 + r, 1, 10);
         }
 
         public static float GetBaseBreakthroughChance(int realmIndex)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null && rDef.baseBreakthroughChance > 0f) return rDef.baseBreakthroughChance;
             return RealmBreakthroughBaseChance[Mathf.Clamp(realmIndex, 0, RealmBreakthroughBaseChance.Length - 1)];
         }
 
@@ -376,6 +468,18 @@ namespace KhiVanChiTu.Remake
 
         public static float GetPillBreakthroughBonus(int realmIndex, RemakePillQuality quality)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null)
+            {
+                return quality switch
+                {
+                    RemakePillQuality.HaPham => rDef.pillHaBonus,
+                    RemakePillQuality.TrungPham => rDef.pillTrungBonus,
+                    RemakePillQuality.ThuongPham => rDef.pillThuongBonus,
+                    RemakePillQuality.CucPham => rDef.pillCucBonus,
+                    _ => 0f
+                };
+            }
             int r = Mathf.Clamp(realmIndex, 0, RealmBreakthroughBaseChance.Length - 1);
             return quality switch
             {
@@ -389,6 +493,8 @@ namespace KhiVanChiTu.Remake
 
         public static float GetPeakInsightCapBonus(int realmIndex)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null && rDef.peakInsightCapBonus > 0f) return rDef.peakInsightCapBonus;
             return PeakInsightCapByRealm[Mathf.Clamp(realmIndex, 0, PeakInsightCapByRealm.Length - 1)];
         }
 
@@ -404,22 +510,31 @@ namespace KhiVanChiTu.Remake
 
         public static float GetMaxBreakthroughChanceCeiling(int realmIndex, RemakePillQuality? quality)
         {
+            var rDef = RemakeGameDatabaseSO.Active?.cultivation?.GetRealm(realmIndex);
+            if (rDef != null)
+                return quality == RemakePillQuality.CucPham ? rDef.cucPhamTotalCap : rDef.thuongPhamTotalCap;
             int r = Mathf.Clamp(realmIndex, 0, ThuongPhamTotalCapByRealm.Length - 1);
             return quality == RemakePillQuality.CucPham ? CucPhamTotalCapByRealm[r] : ThuongPhamTotalCapByRealm[r];
         }
 
         public static float GetFailurePenaltyPercent(int consecutiveFailures, RemakePillQuality pillUsed)
         {
+            var cultDb = RemakeGameDatabaseSO.Active?.cultivation;
+            float p1 = cultDb != null ? cultDb.failPenalty1st : 0.50f;
+            float p2 = cultDb != null ? cultDb.failPenalty2nd : 0.75f;
+            float p3 = cultDb != null ? cultDb.failPenalty3rdPlus : 1.00f;
+            float mTh = cultDb != null ? cultDb.thuongPhamPenaltyMitigation : 0.05f;
+            float mCuc = cultDb != null ? cultDb.cucPhamPenaltyMitigation : 0.10f;
             float basePenalty = consecutiveFailures switch
             {
-                0 => 0.50f,
-                1 => 0.75f,
-                _ => 1.00f
+                0 => p1,
+                1 => p2,
+                _ => p3
             };
             float mitigation = pillUsed switch
             {
-                RemakePillQuality.ThuongPham => 0.05f,
-                RemakePillQuality.CucPham => 0.10f,
+                RemakePillQuality.ThuongPham => mTh,
+                RemakePillQuality.CucPham => mCuc,
                 _ => 0f
             };
             return Mathf.Clamp(basePenalty - mitigation, 0.40f, 1.00f);
@@ -427,6 +542,8 @@ namespace KhiVanChiTu.Remake
 
         public static double CalculateSwordDamage(int level)
         {
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(level);
+            if (sw != null && sw.baseDamage > 0) return sw.baseDamage;
             int lv = Mathf.Clamp(level, 1, 10);
             return Math.Round(16.0 * Math.Pow(2.25, lv - 1));
         }
@@ -434,12 +551,16 @@ namespace KhiVanChiTu.Remake
         /// <summary>Toc do bay Phi Kiem (u/s) — nhip cham rai ro rang, tang dan theo cap kiem.</summary>
         public static float CalculateSwordSpeed(int level)
         {
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(level);
+            if (sw != null && sw.flySpeed > 0f) return sw.flySpeed;
             return 3.8f + Mathf.Clamp(level, 1, 10) * 0.42f;
         }
 
         /// <summary>Thoi gian nghi giua 2 nhat lao kiem (giay) — giam dan khi kiem cap cao hon.</summary>
         public static float CalculateSwordAttackCooldown(int level)
         {
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(level);
+            if (sw != null && sw.attackCooldown > 0f) return sw.attackCooldown;
             int lv = Mathf.Clamp(level, 1, 10);
             return Mathf.Clamp(1.18f - (lv - 1) * 0.045f, 0.72f, 1.18f);
         }
@@ -447,6 +568,8 @@ namespace KhiVanChiTu.Remake
         /// <summary>Toc do xoay quy dao ho than (do/giay).</summary>
         public static float CalculateSwordOrbitSpeed(int level)
         {
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(level);
+            if (sw != null && sw.orbitSpeedDegPerSec > 0f) return sw.orbitSpeedDegPerSec;
             int lv = Mathf.Clamp(level, 1, 10);
             return 56f + lv * 3.5f;
         }
@@ -560,9 +683,9 @@ namespace KhiVanChiTu.Remake
             double targetNormalTtk = (1.9 + diffIdx * 0.18 + (stageNum - 1) * 0.03) * (v5PowerMult * 0.68);
             double normalBaseHp = Math.Max(32.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
 
-            // Tang mau Boss x3.5 so voi duong co so cu + he so vuot canh gioi -> dau Boss 35-55s kich tinh!
-            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.65, 1.0 + reqR * 0.08));
-            double targetBossTtk = (35.0 + diffIdx * 3.5) * bossToughnessMult;
+            // Can bang mau Boss: giu Act 1-10 >100x quai 1-1 (>25x quai 1-9) & Boss 120 trong (280..390)x expectedDps nhung giam ~25% do day o dai canh gioi cao!
+            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.48, 1.0 + reqR * 0.06));
+            double targetBossTtk = (35.0 + diffIdx * 3.0) * bossToughnessMult;
             enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
             // Buffed monster damage (~2.1x..2.7x higher pressure for 64-72 dense horde + Sword Riding evasion/defense value)
@@ -600,28 +723,36 @@ namespace KhiVanChiTu.Remake
 
         public static float GetSwordMergeEffectiveChance(int fromLevel, float pityBonus)
         {
-            // Chuc Phuc (pityBonus) da bi go bo hoan toan
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(fromLevel);
+            if (sw != null && fromLevel >= 1 && fromLevel <= 9) return Mathf.Clamp01(sw.mergeBaseSuccessRate);
             int idx = Mathf.Clamp(fromLevel - 1, 0, SwordMergeBaseRate.Length - 1);
             return Mathf.Clamp01(SwordMergeBaseRate[idx]);
         }
 
         public static double GetSwordMergeCost(int fromLevel)
         {
+            var sw = RemakeGameDatabaseSO.Active?.swords?.GetSwordTier(fromLevel);
+            if (sw != null && fromLevel >= 1 && fromLevel <= 9 && sw.mergeLinhThachCost > 0) return sw.mergeLinhThachCost;
             int idx = Mathf.Clamp(fromLevel - 1, 0, SwordMergeLinhThachCost.Length - 1);
             return SwordMergeLinhThachCost[idx];
         }
 
-        public static string GetPillNameForRealmBreakthrough(int fromRealmIndex) => Mathf.Clamp(fromRealmIndex, 0, 7) switch
+        public static string GetPillNameForRealmBreakthrough(int fromRealmIndex)
         {
-            0 => "Trúc Cơ Đan",
-            1 => "Kết Kim Đan",
-            2 => "Ngưng Anh Đan",
-            3 => "Hóa Thần Đan",
-            4 => "Luyện Hư Đan",
-            5 => "Hợp Thể Đan",
-            6 => "Đại Thừa Đan",
-            _ => "Độ Kiếp Tiên Đan"
-        };
+            var pill = RemakeGameDatabaseSO.Active?.alchemy?.GetPill(fromRealmIndex);
+            if (pill != null && !string.IsNullOrEmpty(pill.displayName)) return pill.displayName;
+            return Mathf.Clamp(fromRealmIndex, 0, 7) switch
+            {
+                0 => "Trúc Cơ Đan",
+                1 => "Kết Kim Đan",
+                2 => "Ngưng Anh Đan",
+                3 => "Hóa Thần Đan",
+                4 => "Luyện Hư Đan",
+                5 => "Hợp Thể Đan",
+                6 => "Đại Thừa Đan",
+                _ => "Độ Kiếp Tiên Đan"
+            };
+        }
 
         public static string GetPillQualityName(RemakePillQuality q) => q switch
         {
@@ -680,14 +811,188 @@ namespace KhiVanChiTu.Remake
             RemakeFeatureId.Companions => "Mở ở Trúc Cơ Tầng 7",
             RemakeFeatureId.CodexCollection => "Đã mở",
             RemakeFeatureId.SwordRiding => "Mở ở Trúc Cơ Sơ Kỳ",
-            RemakeFeatureId.OnlineFeatures => "Mở ở Mốc 3 (Online LAN)",
+            RemakeFeatureId.OnlineFeatures => "Đã mở",
             _ => "Đã mở"
+        };
+
+        public const int MaxAvatarId = 12;
+        public const int MaxAvatarFrameId = 14;
+        // Bit 0 (Default) + Bits 3..14 (12 free generated frames) = 0x7FF9. Bits 1 & 2 remain VIP PvP Prestige frames.
+        public const int FreeAvatarFramesMask = 0x7FF9;
+
+        public readonly struct AvatarMeta
+        {
+            public readonly int id;
+            public readonly string name;
+            public readonly string codexKey;
+            public readonly string subtitle;
+
+            public AvatarMeta(int id, string name, string codexKey, string subtitle)
+            {
+                this.id = id;
+                this.name = name;
+                this.codexKey = codexKey;
+                this.subtitle = subtitle;
+            }
+        }
+
+        public readonly struct AvatarFrameMeta
+        {
+            public readonly int id;
+            public readonly string name;
+            public readonly string codexKey;
+            public readonly bool isVipPvp;
+            public readonly int prestigeCost;
+            public readonly float atkPct;        // e.g. 0.04f = +4% Sword/ATK Damage
+            public readonly float hpPct;         // e.g. 0.05f = +5% Max HP
+            public readonly float critChance;    // e.g. 0.02f = +2% Crit Chance
+            public readonly float critDmgPct;    // e.g. 0.12f = +12% Crit Damage
+            public readonly float drPct;         // e.g. 0.03f = +3% Damage Reduction
+            public readonly float armorPenPct;   // e.g. 0.04f = +4% Armor Penetration
+            public readonly float tuViPct;       // e.g. 0.06f = +6% Tu Vi Gain
+            public readonly float linhThachPct;  // e.g. 0.06f = +6% Linh Thach Gain
+            public readonly string bonusLabel;
+
+            public AvatarFrameMeta(
+                int id,
+                string name,
+                string codexKey,
+                string bonusLabel = "",
+                float atkPct = 0f,
+                float hpPct = 0f,
+                float critChance = 0f,
+                float critDmgPct = 0f,
+                float drPct = 0f,
+                float armorPenPct = 0f,
+                float tuViPct = 0f,
+                float linhThachPct = 0f,
+                bool isVipPvp = false,
+                int prestigeCost = 0)
+            {
+                this.id = id;
+                this.name = name;
+                this.codexKey = codexKey;
+                this.bonusLabel = bonusLabel;
+                this.atkPct = atkPct;
+                this.hpPct = hpPct;
+                this.critChance = critChance;
+                this.critDmgPct = critDmgPct;
+                this.drPct = drPct;
+                this.armorPenPct = armorPenPct;
+                this.tuViPct = tuViPct;
+                this.linhThachPct = linhThachPct;
+                this.isVipPvp = isVipPvp;
+                this.prestigeCost = prestigeCost;
+            }
+        }
+
+        public readonly struct ChatEmoteMeta
+        {
+            public readonly int id;
+            public readonly string code;
+            public readonly string label;
+            public readonly string codexKey;
+
+            public ChatEmoteMeta(int id, string code, string label, string codexKey)
+            {
+                this.id = id;
+                this.code = code;
+                this.label = label;
+                this.codexKey = codexKey;
+            }
+        }
+
+        public static readonly AvatarMeta[] AvatarCatalog =
+        {
+            new AvatarMeta(0,  "Bản Mệnh Mặc Định", "", "Theo giới tính nhân vật"),
+            new AvatarMeta(1,  "Thanh Vân Kiếm Khách", "Avatars/avatar_01", "Bạch y kiếm tiên"),
+            new AvatarMeta(2,  "Băng Tâm Tiên Tử",     "Avatars/avatar_02", "Thanh liên băng ngọc"),
+            new AvatarMeta(3,  "Huyền Thiên Đạo Tôn",  "Avatars/avatar_03", "Tiên phong đạo cốt"),
+            new AvatarMeta(4,  "Hồng Liên Đan Sư",     "Avatars/avatar_04", "Linh hỏa luyện đan"),
+            new AvatarMeta(5,  "U Minh Ma Kiếm",       "Avatars/avatar_05", "Tử khí ma tôn"),
+            new AvatarMeta(6,  "Nguyệt Ảnh Kiếm Cơ",   "Avatars/avatar_06", "Minh nguyệt thanh kiếm"),
+            new AvatarMeta(7,  "Lôi Đình Chiến Thần",  "Avatars/avatar_07", "Kim lôi hộ giáp"),
+            new AvatarMeta(8,  "Linh Hồ Thiếu Nữ",     "Avatars/avatar_08", "Bạch hồ tiên linh"),
+            new AvatarMeta(9,  "Cổ Kiếm Trưởng Lão",   "Avatars/avatar_09", "Thượng cổ kiếm tôn"),
+            new AvatarMeta(10, "Phượng Hoàng Thánh Nữ","Avatars/avatar_10", "Chu Tước thánh hỏa"),
+            new AvatarMeta(11, "Thanh Long Công Tử",   "Avatars/avatar_11", "Long tộc chân truyền"),
+            new AvatarMeta(12, "Trúc Lâm Thư Sinh",    "Avatars/avatar_12", "Thanh trúc tiêu dao")
+        };
+
+        public static readonly AvatarFrameMeta[] AvatarFrameCatalog =
+        {
+            new AvatarFrameMeta(0,  "Thanh Liên Mặc Định",  "HUD/hud_avatar_frame",  "+1% Công · +1% HP",                   atkPct: 0.01f, hpPct: 0.01f),
+            new AvatarFrameMeta(3,  "Thanh Trúc Linh Ngọc", "Frames/frame_01",       "+4% Công Kiếm",                       atkPct: 0.04f),
+            new AvatarFrameMeta(4,  "Bạch Ngọc Vân Văn",    "Frames/frame_02",       "+5% Khí Huyết",                       hpPct: 0.05f),
+            new AvatarFrameMeta(5,  "Kim Liên Tịnh Thế",    "Frames/frame_03",       "+6% Hiệu Suất Tu Vi",                 tuViPct: 0.06f),
+            new AvatarFrameMeta(6,  "Huyền Băng Hàn Sương", "Frames/frame_04",       "+3% Giảm ST · +3% HP",                hpPct: 0.03f, drPct: 0.03f),
+            new AvatarFrameMeta(7,  "Xích Diễm Hỏa Phượng", "Frames/frame_05",       "+14% ST Chí Mạng",                    critDmgPct: 0.14f),
+            new AvatarFrameMeta(8,  "Cửu Tiêu Lôi Vân",     "Frames/frame_06",       "+3% Công · +2.5% Bạo Kích",           atkPct: 0.03f, critChance: 0.025f),
+            new AvatarFrameMeta(9,  "Thương Long Kim Lân",  "Frames/frame_07",       "+4% Xuyên Giáp · +2% Công",           atkPct: 0.02f, armorPenPct: 0.04f),
+            new AvatarFrameMeta(10, "Tinh Hà Huyền Tinh",   "Frames/frame_08",       "+6% Linh Thạch Rơi",                  linhThachPct: 0.06f),
+            new AvatarFrameMeta(11, "Cổ Đồng Thái Cực",     "Frames/frame_09",       "+4% Giảm Sát Thương",                 drPct: 0.04f),
+            new AvatarFrameMeta(12, "Huyết Ngọc Ma Tôn",    "Frames/frame_10",       "+4.5% Công · +8% ST Bạo",             atkPct: 0.045f, critDmgPct: 0.08f),
+            new AvatarFrameMeta(13, "Đào Hoa Tiên Ảnh",     "Frames/frame_11",       "+4% Tu Vi · +4% Linh Thạch",          tuViPct: 0.04f, linhThachPct: 0.04f),
+            new AvatarFrameMeta(14, "Bích Ngọc Linh Kiếm",  "Frames/frame_12",       "+3% Công · +3% HP · +3% Tu Vi",       atkPct: 0.03f, hpPct: 0.03f, tuViPct: 0.03f),
+            new AvatarFrameMeta(1,  "Kiếm Thánh (VIP)",     "HUD/frame_sword_saint", "+8% Công · +4% Bạo · +5% HP",         atkPct: 0.08f, hpPct: 0.05f, critChance: 0.04f, isVipPvp: true, prestigeCost: 350),
+            new AvatarFrameMeta(2,  "Thiên Đạo Chí Tôn (VIP)", "HUD/frame_heavenly_dao", "+10% Công · +10% HP · +5% Bạo · +6% Tu Vi", atkPct: 0.10f, hpPct: 0.10f, critChance: 0.05f, tuViPct: 0.06f, isVipPvp: true, prestigeCost: 600)
+        };
+
+        private static readonly AvatarFrameMeta[] AvatarFrameByIdLookup = BuildAvatarFrameLookup();
+
+        private static AvatarFrameMeta[] BuildAvatarFrameLookup()
+        {
+            var lut = new AvatarFrameMeta[MaxAvatarFrameId + 1];
+            for (int i = 0; i < lut.Length; i++) lut[i] = AvatarFrameCatalog[0];
+            for (int i = 0; i < AvatarFrameCatalog.Length; i++)
+            {
+                int id = AvatarFrameCatalog[i].id;
+                if (id >= 0 && id < lut.Length)
+                    lut[id] = AvatarFrameCatalog[i];
+            }
+            return lut;
+        }
+
+        public static AvatarFrameMeta GetAvatarFrameMeta(int frameId)
+        {
+            var cfg = RemakeGameDatabaseSO.Active?.cosmetics?.GetFrame(frameId);
+            if (cfg != null) return cfg.ToMeta();
+            if (frameId >= 0 && frameId < AvatarFrameByIdLookup.Length)
+                return AvatarFrameByIdLookup[frameId];
+            return AvatarFrameCatalog[0];
+        }
+
+        public static readonly ChatEmoteMeta[] ChatEmoteCatalog =
+        {
+            new ChatEmoteMeta(1,  "[cuoi]",      "Cười tươi",  "ChatEmotes/emote_01"),
+            new ChatEmoteMeta(2,  "[haha]",      "Haha",       "ChatEmotes/emote_02"),
+            new ChatEmoteMeta(3,  "[yeu]",       "Yêu thích",  "ChatEmotes/emote_03"),
+            new ChatEmoteMeta(4,  "[ngau]",      "Ngầu",       "ChatEmotes/emote_04"),
+            new ChatEmoteMeta(5,  "[khoc]",      "Khóc",       "ChatEmotes/emote_05"),
+            new ChatEmoteMeta(6,  "[gian]",      "Nổi giận",   "ChatEmotes/emote_06"),
+            new ChatEmoteMeta(7,  "[toatmo]",    "Toát mồ hôi","ChatEmotes/emote_07"),
+            new ChatEmoteMeta(8,  "[kiem]",      "Phi Kiếm",   "ChatEmotes/emote_08"),
+            new ChatEmoteMeta(9,  "[loi]",       "Thiên Lôi",  "ChatEmotes/emote_09"),
+            new ChatEmoteMeta(10, "[vinhquang]", "Vinh Quang", "ChatEmotes/emote_10"),
+            new ChatEmoteMeta(11, "[linhthach]", "Linh Thạch", "ChatEmotes/emote_11"),
+            new ChatEmoteMeta(12, "[ngu]",       "Ngủ gật",    "ChatEmotes/emote_12"),
+            new ChatEmoteMeta(13, "[tuyet]",     "Tuyệt vời",  "ChatEmotes/emote_13"),
+            new ChatEmoteMeta(14, "[soc]",       "Kinh ngạc",  "ChatEmotes/emote_14"),
+            new ChatEmoteMeta(15, "[tra]",       "Trà Đạo",    "ChatEmotes/emote_15"),
+            new ChatEmoteMeta(16, "[phaohoa]",   "Pháo Hoa",   "ChatEmotes/emote_16")
         };
 
         public static string GetGenderLabel(RemakeCharacterGender g) => g == RemakeCharacterGender.Male ? "Nam Tu" : "Nữ Tu";
 
         public static string GetPortraitCodexKey(RemakeCharacterGender g) =>
             g == RemakeCharacterGender.Male ? "HUD/portrait_male_cultivator" : "HUD/portrait_female_cultivator";
+
+        public static string GetAvatarCodexKey(int avatarId, RemakeCharacterGender fallbackGender)
+        {
+            if (avatarId >= 1 && avatarId <= MaxAvatarId)
+                return $"Avatars/avatar_{avatarId:00}";
+            return GetPortraitCodexKey(fallbackGender);
+        }
 
         public static string GetGenderIconCodexKey(RemakeCharacterGender g) =>
             g == RemakeCharacterGender.Male ? "HUD/icon_gender_male" : "HUD/icon_gender_female";
@@ -696,17 +1001,23 @@ namespace KhiVanChiTu.Remake
         {
             1 => "HUD/frame_sword_saint",
             2 => "HUD/frame_heavenly_dao",
+            >= 3 and <= 14 => $"Frames/frame_{(frameId - 2):00}",
             _ => "HUD/hud_avatar_frame"
         };
 
-        public static (string name, string codexKey, string desc, int reqRealmIndex) GetCompanionSpec(RemakeCompanionId id) => id switch
+        public static (string name, string codexKey, string desc, int reqRealmIndex) GetCompanionSpec(RemakeCompanionId id)
         {
-            RemakeCompanionId.AzureCrane => ("Thanh Loan Tiên Hạc", "Companions/pet_azure_crane", "+12% Tốc Độ Phi Kiếm & +10% Tốc Độ Tu Vi", 1),
-            RemakeCompanionId.WhiteFox => ("Bạch Hồ Linh Thú", "Companions/pet_white_fox", "Tự thu thập Kỳ Ngộ Linh Cơ & +15% Linh Thạch rơi", 2),
-            RemakeCompanionId.JadeTurtle => ("Huyền Quy Hộ Đạo", "Companions/pet_jade_turtle", "+15% Khí Huyết, +8% Giảm Thương & -10% Phạt Độ Kiếp", 3),
-            RemakeCompanionId.ThunderSpirit => ("Cửu Tiêu Lôi Linh", "Companions/pet_thunder_spirit", "+18% Sát Thương Kiếm & +20% Phá Khiên Thủ Lĩnh", 4),
-            _ => ("Chưa chọn Linh Thú", "", "Mở khóa Linh Thú Hộ Đạo từ Trúc Cơ Tầng 7", 1)
-        };
+            var def = RemakeGameDatabaseSO.Active?.companions?.GetCompanion(id);
+            if (def != null) return (def.displayName, def.codexIconKey, def.description, def.requiredRealmIndex);
+            return id switch
+            {
+                RemakeCompanionId.AzureCrane => ("Thanh Loan Tiên Hạc", "Companions/pet_azure_crane", "+12% Tốc Độ Phi Kiếm & +10% Tốc Độ Tu Vi", 1),
+                RemakeCompanionId.WhiteFox => ("Bạch Hồ Linh Thú", "Companions/pet_white_fox", "Tự thu thập Kỳ Ngộ Linh Cơ & +15% Linh Thạch rơi", 2),
+                RemakeCompanionId.JadeTurtle => ("Huyền Quy Hộ Đạo", "Companions/pet_jade_turtle", "+15% Khí Huyết, +8% Giảm Thương & -10% Phạt Độ Kiếp", 3),
+                RemakeCompanionId.ThunderSpirit => ("Cửu Tiêu Lôi Linh", "Companions/pet_thunder_spirit", "+18% Sát Thương Kiếm & +20% Phá Khiên Thủ Lĩnh", 4),
+                _ => ("Chưa chọn Linh Thú", "", "Mở khóa Linh Thú Hộ Đạo từ Trúc Cơ Tầng 7", 1)
+            };
+        }
 
         // =========================================================
         // MOC 2: 8 DAN DUOC, 8 PHAM DAN SU, 4 LINH HOA, 6 TRAN PHAP, TRANG BI
@@ -719,122 +1030,245 @@ namespace KhiVanChiTu.Remake
 
         public static readonly int[] AlchemistRankXpReq = { 0, 60, 180, 420, 900, 1800, 3400, 6200 };
 
-        public static string GetAlchemistRankName(int rank) =>
-            AlchemistRankNames[Mathf.Clamp(rank - 1, 0, AlchemistRankNames.Length - 1)];
-
-        public static float GetAlchemistQualityBonus(int rank) => Mathf.Clamp(rank - 1, 0, 7) * 0.03f;
-
-        public static string GetSpiritFlameName(int tier) => Mathf.Clamp(tier, 1, 4) switch
+        public static string GetAlchemistRankName(int rank)
         {
-            1 => "Phàm Hỏa",
-            2 => "Thanh Liên Hỏa",
-            3 => "Tử Cực Hỏa",
-            _ => "Tiên Thiên Hỏa"
-        };
+            int idx = Mathf.Clamp(rank - 1, 0, AlchemistRankNames.Length - 1);
+            var ranks = RemakeGameDatabaseSO.Active?.alchemy?.alchemistRanks;
+            if (ranks != null && idx < ranks.Count && ranks[idx] != null && !string.IsNullOrEmpty(ranks[idx].displayName))
+                return ranks[idx].displayName;
+            return AlchemistRankNames[idx];
+        }
 
-        public static string GetSpiritFlameCodexKey(int tier) => Mathf.Clamp(tier, 1, 4) switch
+        public static float GetAlchemistQualityBonus(int rank)
         {
-            1 => "Pills/flame_1_mortal",
-            2 => "Pills/flame_2_azure_lotus",
-            3 => "Pills/flame_3_violet_core",
-            _ => "Pills/flame_4_immortal_gold"
-        };
+            int idx = Mathf.Clamp(rank - 1, 0, 7);
+            var ranks = RemakeGameDatabaseSO.Active?.alchemy?.alchemistRanks;
+            if (ranks != null && idx < ranks.Count && ranks[idx] != null)
+                return ranks[idx].qualityBonus;
+            return idx * 0.03f;
+        }
 
-        public static int GetSpiritFlameNextTierXp(int currentTier) => currentTier switch
+        public static string GetSpiritFlameName(int tier)
         {
-            1 => 80,
-            2 => 220,
-            3 => 550,
-            _ => 999999
-        };
+            int idx = Mathf.Clamp(tier, 1, 4) - 1;
+            var flames = RemakeGameDatabaseSO.Active?.alchemy?.spiritFlames;
+            if (flames != null && idx < flames.Count && flames[idx] != null && !string.IsNullOrEmpty(flames[idx].displayName))
+                return flames[idx].displayName;
+            return Mathf.Clamp(tier, 1, 4) switch
+            {
+                1 => "Phàm Hỏa",
+                2 => "Thanh Liên Hỏa",
+                3 => "Tử Cực Hỏa",
+                _ => "Tiên Thiên Hỏa"
+            };
+        }
 
-        public static string GetPillCodexKey(int realmTarget) => Mathf.Clamp(realmTarget, 0, 7) switch
+        public static string GetSpiritFlameCodexKey(int tier)
         {
-            0 => "Pills/pill_01_truc_co",
-            1 => "Pills/pill_02_ket_kim",
-            2 => "Pills/pill_03_nguyen_anh",
-            3 => "Pills/pill_04_hoa_than",
-            4 => "Pills/pill_05_luyen_hu",
-            5 => "Pills/pill_06_hop_the",
-            6 => "Pills/pill_07_dai_thua",
-            _ => "Pills/pill_08_do_kiep"
-        };
+            int idx = Mathf.Clamp(tier, 1, 4) - 1;
+            var flames = RemakeGameDatabaseSO.Active?.alchemy?.spiritFlames;
+            if (flames != null && idx < flames.Count && flames[idx] != null && !string.IsNullOrEmpty(flames[idx].codexIconKey))
+                return flames[idx].codexIconKey;
+            return Mathf.Clamp(tier, 1, 4) switch
+            {
+                1 => "Pills/flame_1_mortal",
+                2 => "Pills/flame_2_azure_lotus",
+                3 => "Pills/flame_3_violet_core",
+                _ => "Pills/flame_4_immortal_gold"
+            };
+        }
 
-        public static int GetPillRequiredHerbTier(int targetRealmIndex) => Mathf.Clamp(1 + (targetRealmIndex >= 2 ? (targetRealmIndex + 1) / 2 : 0), 1, 6);
-        public static int GetPillRequiredHerbCount(int targetRealmIndex) => 2 + Mathf.Clamp(targetRealmIndex, 0, 7);
-        public static double GetPillBrewLinhThachCost(int targetRealmIndex) => Math.Round(1_800.0 * Math.Pow(3.1, Mathf.Clamp(targetRealmIndex, 0, 7)));
-
-        public static string GetEquipSlotName(RemakeEquipSlot slot) => slot switch
+        public static int GetSpiritFlameNextTierXp(int currentTier)
         {
-            RemakeEquipSlot.Robe => "Đạo Bào",
-            RemakeEquipSlot.Crown => "Đạo Quán",
-            RemakeEquipSlot.Boots => "Vân Phong Hài",
-            RemakeEquipSlot.Amulet => "Linh Ngọc Bội",
-            RemakeEquipSlot.Bracer => "Hộ Uyển",
-            _ => "Trữ Vật Giới"
-        };
+            int idx = Mathf.Clamp(currentTier, 1, 4) - 1;
+            var flames = RemakeGameDatabaseSO.Active?.alchemy?.spiritFlames;
+            if (flames != null && idx < flames.Count && flames[idx] != null && flames[idx].nextTierXp > 0)
+                return flames[idx].nextTierXp;
+            return currentTier switch
+            {
+                1 => 80,
+                2 => 220,
+                3 => 550,
+                _ => 999999
+            };
+        }
 
-        public static (string codexKey, string reusedKey) GetEquipSlotIcons(RemakeEquipSlot slot) => slot switch
+        public static string GetPillCodexKey(int realmTarget)
         {
-            RemakeEquipSlot.Robe => ("", "Robe"),
-            RemakeEquipSlot.Crown => ("", "Crown"),
-            RemakeEquipSlot.Boots => ("", "Boots"),
-            RemakeEquipSlot.Amulet => ("", "Amulet"),
-            RemakeEquipSlot.Bracer => ("Equipment/equip_bracer", ""),
-            _ => ("Equipment/equip_ring", "")
-        };
+            var pill = RemakeGameDatabaseSO.Active?.alchemy?.GetPill(realmTarget);
+            if (pill != null && !string.IsNullOrEmpty(pill.codexIconKey)) return pill.codexIconKey;
+            return Mathf.Clamp(realmTarget, 0, 7) switch
+            {
+                0 => "Pills/pill_01_truc_co",
+                1 => "Pills/pill_02_ket_kim",
+                2 => "Pills/pill_03_nguyen_anh",
+                3 => "Pills/pill_04_hoa_than",
+                4 => "Pills/pill_05_luyen_hu",
+                5 => "Pills/pill_06_hop_the",
+                6 => "Pills/pill_07_dai_thua",
+                _ => "Pills/pill_08_do_kiep"
+            };
+        }
 
-        public static string GetRarityName(RemakeRarity r) => r switch
+        public static int GetPillRequiredHerbTier(int targetRealmIndex)
         {
-            RemakeRarity.Pham => "Phàm",
-            RemakeRarity.Linh => "Linh",
-            RemakeRarity.Huyen => "Huyền",
-            RemakeRarity.Dia => "Địa",
-            RemakeRarity.Thien => "Thiên",
-            _ => "Phàm"
-        };
+            var pill = RemakeGameDatabaseSO.Active?.alchemy?.GetPill(targetRealmIndex);
+            if (pill != null && pill.requiredHerbTier > 0) return pill.requiredHerbTier;
+            return Mathf.Clamp(targetRealmIndex, 0, 7) switch
+            {
+                0 => 1,
+                1 => 1,
+                2 => 2,
+                3 => 3,
+                4 => 4,
+                5 => 5,
+                _ => 6
+            };
+        }
 
-        public static string GetRarityFrameCodexKey(RemakeRarity r) => r switch
+        public static int GetPillRequiredHerbCount(int targetRealmIndex)
         {
-            RemakeRarity.Pham => "HUD/rarity_1_pham",
-            RemakeRarity.Linh => "HUD/rarity_2_linh",
-            RemakeRarity.Huyen => "HUD/rarity_3_huyen",
-            RemakeRarity.Dia => "HUD/rarity_4_dia",
-            RemakeRarity.Thien => "HUD/rarity_5_thien",
-            _ => "HUD/rarity_1_pham"
-        };
+            var pill = RemakeGameDatabaseSO.Active?.alchemy?.GetPill(targetRealmIndex);
+            if (pill != null && pill.requiredHerbCount > 0) return pill.requiredHerbCount;
+            return 2 + Mathf.Clamp(targetRealmIndex, 0, 7);
+        }
 
-        public static string GetEquipSetName(RemakeEquipSet setId) => setId switch
+        public static double GetPillBrewLinhThachCost(int targetRealmIndex)
         {
-            RemakeEquipSet.ThanhVan => "Bộ Thanh Vân (Kiếm Ý)",
-            RemakeEquipSet.HuyenVu => "Bộ Huyền Vũ (Hộ Thuẫn)",
-            RemakeEquipSet.DanTong => "Bộ Đan Tông (Tu Đan)",
-            _ => "Đơn Lẻ"
-        };
+            var pill = RemakeGameDatabaseSO.Active?.alchemy?.GetPill(targetRealmIndex);
+            if (pill != null && pill.brewLinhThachCost > 0) return pill.brewLinhThachCost;
+            return Math.Round(1_800.0 * Math.Pow(3.1, Mathf.Clamp(targetRealmIndex, 0, 7)));
+        }
 
-        public static string GetEquipSetCodexKey(RemakeEquipSet setId) => setId switch
+        public static string GetEquipSlotName(RemakeEquipSlot slot)
         {
-            RemakeEquipSet.ThanhVan => "Equipment/set_thanh_van",
-            RemakeEquipSet.HuyenVu => "Equipment/set_huyen_vu",
-            RemakeEquipSet.DanTong => "Equipment/set_dan_tong",
-            _ => ""
-        };
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetSlot(slot);
+            if (cfg != null && !string.IsNullOrEmpty(cfg.displayName)) return cfg.displayName;
+            return slot switch
+            {
+                RemakeEquipSlot.Robe => "Đạo Bào",
+                RemakeEquipSlot.Crown => "Đạo Quán",
+                RemakeEquipSlot.Boots => "Vân Phong Hài",
+                RemakeEquipSlot.Amulet => "Linh Ngọc Bội",
+                RemakeEquipSlot.Bracer => "Hộ Uyển",
+                _ => "Trữ Vật Giới"
+            };
+        }
 
-        public static string GetEquipStatLabel(RemakeEquipStatType t, float v) => t switch
+        public static (string codexKey, string reusedKey) GetEquipSlotIcons(RemakeEquipSlot slot)
         {
-            RemakeEquipStatType.FlatSwordAtk => $"+{Mathf.RoundToInt(v)} Công Kiếm",
-            RemakeEquipStatType.SwordDamagePct => $"+{v:0.#}% Sát Thương Kiếm",
-            RemakeEquipStatType.CritChancePct => $"+{v:0.#}% Tỉ Lệ Bạo Kích",
-            RemakeEquipStatType.MaxHpPct => $"+{v:0.#}% Khí Huyết Tối Đa",
-            RemakeEquipStatType.TuViGainPct => $"+{v:0.#}% Tốc Độ Tu Vi",
-            _ => $"+{v:0.#}% Linh Thạch Rơi"
-        };
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetSlot(slot);
+            if (cfg != null) return (cfg.codexIconKey ?? "", cfg.reusedIconKey ?? "");
+            return slot switch
+            {
+                RemakeEquipSlot.Robe => ("", "Robe"),
+                RemakeEquipSlot.Crown => ("", "Crown"),
+                RemakeEquipSlot.Boots => ("", "Boots"),
+                RemakeEquipSlot.Amulet => ("", "Amulet"),
+                RemakeEquipSlot.Bracer => ("Equipment/equip_bracer", ""),
+                _ => ("Equipment/equip_ring", "")
+            };
+        }
 
-        public static double GetEquipSlotEnhanceCostLt(int currentLv) => Math.Round(1_200.0 * Math.Pow(1.50, currentLv));
-        public static int GetEquipSlotEnhanceCostOre(int currentLv) => 2 + currentLv * 2;
+        public static string GetRarityName(RemakeRarity r)
+        {
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetRarity(r);
+            if (cfg != null && !string.IsNullOrEmpty(cfg.displayName)) return cfg.displayName;
+            return r switch
+            {
+                RemakeRarity.Pham => "Phàm",
+                RemakeRarity.Linh => "Linh",
+                RemakeRarity.Huyen => "Huyền",
+                RemakeRarity.Dia => "Địa",
+                RemakeRarity.Thien => "Thiên",
+                _ => "Phàm"
+            };
+        }
 
-        public static bool IsOffensiveEquipSlot(RemakeEquipSlot slot) =>
-            slot == RemakeEquipSlot.Crown || slot == RemakeEquipSlot.Bracer || slot == RemakeEquipSlot.Ring;
+        public static string GetRarityFrameCodexKey(RemakeRarity r)
+        {
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetRarity(r);
+            if (cfg != null && !string.IsNullOrEmpty(cfg.frameCodexKey)) return cfg.frameCodexKey;
+            return r switch
+            {
+                RemakeRarity.Pham => "HUD/rarity_1_pham",
+                RemakeRarity.Linh => "HUD/rarity_2_linh",
+                RemakeRarity.Huyen => "HUD/rarity_3_huyen",
+                RemakeRarity.Dia => "HUD/rarity_4_dia",
+                RemakeRarity.Thien => "HUD/rarity_5_thien",
+                _ => "HUD/rarity_1_pham"
+            };
+        }
+
+        public static string GetEquipSetName(RemakeEquipSet setId)
+        {
+            if (setId == RemakeEquipSet.None) return "Đơn Lẻ";
+            var def = RemakeGameDatabaseSO.Active?.equipment?.GetSet(setId);
+            if (def != null && !string.IsNullOrEmpty(def.displayName)) return def.displayName;
+            return setId switch
+            {
+                RemakeEquipSet.ThanhVan => "Bộ Thanh Vân (Kiếm Ý)",
+                RemakeEquipSet.HuyenVu => "Bộ Huyền Vũ (Hộ Thuẫn)",
+                RemakeEquipSet.DanTong => "Bộ Đan Tông (Tu Đan)",
+                _ => "Đơn Lẻ"
+            };
+        }
+
+        public static string GetEquipSetCodexKey(RemakeEquipSet setId)
+        {
+            if (setId == RemakeEquipSet.None) return "";
+            var def = RemakeGameDatabaseSO.Active?.equipment?.GetSet(setId);
+            if (def != null && !string.IsNullOrEmpty(def.codexIconKey)) return def.codexIconKey;
+            return setId switch
+            {
+                RemakeEquipSet.ThanhVan => "Equipment/set_thanh_van",
+                RemakeEquipSet.HuyenVu => "Equipment/set_huyen_vu",
+                RemakeEquipSet.DanTong => "Equipment/set_dan_tong",
+                _ => ""
+            };
+        }
+
+        public static string GetEquipStatLabel(RemakeEquipStatType t, float v)
+        {
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetSubstat(t);
+            if (cfg != null && !string.IsNullOrEmpty(cfg.labelTemplate))
+            {
+                string valTxt = t == RemakeEquipStatType.FlatSwordAtk ? Mathf.RoundToInt(v).ToString() : $"{v:0.#}";
+                return string.Format(cfg.labelTemplate, valTxt);
+            }
+            return t switch
+            {
+                RemakeEquipStatType.FlatSwordAtk => $"+{Mathf.RoundToInt(v)} Công Kiếm",
+                RemakeEquipStatType.SwordDamagePct => $"+{v:0.#}% Sát Thương Kiếm",
+                RemakeEquipStatType.CritChancePct => $"+{v:0.#}% Tỉ Lệ Bạo Kích",
+                RemakeEquipStatType.MaxHpPct => $"+{v:0.#}% Khí Huyết Tối Đa",
+                RemakeEquipStatType.TuViGainPct => $"+{v:0.#}% Tốc Độ Tu Vi",
+                _ => $"+{v:0.#}% Linh Thạch Rơi"
+            };
+        }
+
+        public static double GetEquipSlotEnhanceCostLt(int currentLv)
+        {
+            var eqDb = RemakeGameDatabaseSO.Active?.equipment;
+            if (eqDb != null && eqDb.enhanceBaseLtCost > 0)
+                return Math.Round(eqDb.enhanceBaseLtCost * Math.Pow(eqDb.enhanceLtGrowth, currentLv));
+            return Math.Round(1_200.0 * Math.Pow(1.50, currentLv));
+        }
+
+        public static int GetEquipSlotEnhanceCostOre(int currentLv)
+        {
+            var eqDb = RemakeGameDatabaseSO.Active?.equipment;
+            if (eqDb != null && eqDb.enhanceBaseOreCost > 0)
+                return eqDb.enhanceBaseOreCost + currentLv * eqDb.enhanceOrePerLevel;
+            return 2 + currentLv * 2;
+        }
+
+        public static bool IsOffensiveEquipSlot(RemakeEquipSlot slot)
+        {
+            var cfg = RemakeGameDatabaseSO.Active?.equipment?.GetSlot(slot);
+            if (cfg != null) return cfg.isOffensiveSlot;
+            return slot == RemakeEquipSlot.Crown || slot == RemakeEquipSlot.Bracer || slot == RemakeEquipSlot.Ring;
+        }
 
         /// <summary>
         /// Guaranteed slot enhancement stats applied whenever a slot is enhanced (+1..+N),
@@ -912,8 +1346,8 @@ namespace KhiVanChiTu.Remake
             double dps = EstimateExpectedPlayerDps(r, s);
             double ehp = EstimateExpectedPlayerHp(r, s);
             bool isBossFloor = (f % 5 == 0);
-            double hp = Math.Round(dps * (isBossFloor ? 24.0 * 2.8 : 5.2));
-            double dmg = Math.Round(ehp * (isBossFloor ? 0.085 : 0.036));
+            double hp = Math.Round(dps * (isBossFloor ? 38.0 : 4.2));
+            double dmg = Math.Round(ehp * (isBossFloor ? 0.080 : 0.034));
             double rewardLt = Math.Round(350.0 * Math.Pow(1.13, f - 1));
             int count = isBossFloor ? 1 : 4; // Floor 5,10,15... is Elite Guardian Boss
             return (hp, dmg, rewardLt, count);

@@ -1,0 +1,233 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33e5cf436eee4604fbaafeb1a8d67d0c, type: 3}
+  m_Name: ProgressionCatalog
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.ProgressionCatalogSO
+  mainQuests:
+  - id: q1_kill5
+    title: "H\u1EA1 5 y\xEAu th\xFA \u0111\u1EC3 nh\u1EADn ph\xF4i ki\u1EBFm \u0111\u1EA7u ti\xEAn"
+    targetRoute: arena
+    targetCount: 5
+    rewardLinhThach: 120
+    rewardDaoPoints: 0
+    rewardSwordLevel: 1
+  - id: q2_merge_lv2
+    title: "M\u1EDF Ki\u1EBFm L\u1ED9 v\xE0 gh\xE9p th\xE0nh Ki\u1EBFm C\u1EA5p 2"
+    targetRoute: swordpath
+    targetCount: 1
+    rewardLinhThach: 200
+    rewardDaoPoints: 1
+    rewardSwordLevel: 0
+  - id: q3_reach_t4
+    title: "Tu luy\u1EC7n \u0111\u1EA1t Luy\u1EC7n Kh\xED T\u1EA7ng 4 (M\u1EDF \u0110\u1EA1o V\u1EADn & L\xF4i Ph\u1EA1t)"
+    targetRoute: breakthrough
+    targetCount: 4
+    rewardLinhThach: 300
+    rewardDaoPoints: 1
+    rewardSwordLevel: 0
+  - id: q4_daovan_skill
+    title: "N\xE2ng \u0110\u1EA1o T\xE2m tr\xEAn C\xE2y \u0110\u1EA1o V\u1EADn"
+    targetRoute: daovan
+    targetCount: 1
+    rewardLinhThach: 450
+    rewardDaoPoints: 1
+    rewardSwordLevel: 0
+  - id: q5_alchemy_t7
+    title: "\u0110\u1EA1t T\u1EA7ng 7 & Luy\u1EC7n 1 vi\xEAn Tr\xFAc C\u01A1 \u0110an"
+    targetRoute: alchemy
+    targetCount: 1
+    rewardLinhThach: 800
+    rewardDaoPoints: 1
+    rewardSwordLevel: 0
+  - id: q6_boss_1_10
+    title: "\u0110\xE1nh b\u1EA1i C\u1ED5 M\u1ED9c Y\xEAu V\u01B0\u01A1ng \u1EDF \u1EA2i 1-10"
+    targetRoute: stage
+    targetCount: 1
+    rewardLinhThach: 1500
+    rewardDaoPoints: 2
+    rewardSwordLevel: 2
+  - id: q7_truc_co
+    title: "D\xF9ng Tr\xFAc C\u01A1 \u0110an \u0110\u1ED9t Ph\xE1 Tr\xFAc C\u01A1 S\u01A1 K\u1EF3"
+    targetRoute: breakthrough
+    targetCount: 1
+    rewardLinhThach: 3000
+    rewardDaoPoints: 3
+    rewardSwordLevel: 0
+  - id: q8_act2_enter
+    title: "Ti\u1EBFn v\xE0o V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng (\u1EA2i 2-1)"
+    targetRoute: stage
+    targetCount: 1
+    rewardLinhThach: 4500
+    rewardDaoPoints: 1
+    rewardSwordLevel: 2
+  - id: q9_formation_1
+    title: "K\xEDch ho\u1EA1t C\u1EEDu Thi\xEAn L\xF4i Tr\u1EADn & m\u1EB7c Trang B\u1ECB"
+    targetRoute: formation
+    targetCount: 1
+    rewardLinhThach: 6500
+    rewardDaoPoints: 2
+    rewardSwordLevel: 0
+  - id: q10_act2_boss
+    title: "Chinh ph\u1EE5c Sa Ho\xE0ng Y\xEAu \u0110\u1EBF t\u1EA1i \u1EA2i 2-10"
+    targetRoute: stage
+    targetCount: 1
+    rewardLinhThach: 14000
+    rewardDaoPoints: 3
+    rewardSwordLevel: 3
+  - id: q11_kim_dan
+    title: "\u0110\u1ED9t ph\xE1 \u0111\u1EA1t Kim \u0110an S\u01A1 K\u1EF3 & m\u1EDF \u1EA2i 3-1"
+    targetRoute: breakthrough
+    targetCount: 1
+    rewardLinhThach: 28000
+    rewardDaoPoints: 3
+    rewardSwordLevel: 0
+  - id: q12_act3_boss
+    title: "\u0110\xE1nh b\u1EA1i Th\xE1i H\u01B0 Ki\u1EBFm T\xF4n t\u1EA1i V\u1EF1c 3 (\u1EA2i 3-10)"
+    targetRoute: stage
+    targetCount: 1
+    rewardLinhThach: 60000
+    rewardDaoPoints: 5
+    rewardSwordLevel: 4
+  pioneerMilestones:
+  - index: 0
+    title: "Nh\u1EADp \u0110\u1EA1o \u0110\u1ED3ng C\u1ECF"
+    targetHint: "\u0110\u1EA1t Tr\xFAc C\u01A1 S\u01A1 K\u1EF3 \xB7 V\u01B0\u1EE3t 1-10"
+    reqRealmIndex: 1
+    reqLinearStage: 10
+    rewardLinhThach: 2000
+    rewardDaoPoints: 2
+    rewardForgeTalismans: 1
+    rewardSkillScrolls: 1
+    rewardCalmIncense: 0
+  - index: 1
+    title: "Ho\xE0nh T\u1EA3o Hoang M\u1EA1c"
+    targetHint: "\u0110\u1EA1t Kim \u0110an S\u01A1 K\u1EF3 \xB7 V\u01B0\u1EE3t 2-10"
+    reqRealmIndex: 2
+    reqLinearStage: 20
+    rewardLinhThach: 12000
+    rewardDaoPoints: 3
+    rewardForgeTalismans: 2
+    rewardSkillScrolls: 2
+    rewardCalmIncense: 1
+  - index: 2
+    title: "\u0110\u0103ng \u0110\u1EC9nh B\u1EA1ch Ng\u1ECDc"
+    targetHint: "\u0110\u1EA1t Nguy\xEAn Anh S\u01A1 K\u1EF3 \xB7 V\u01B0\u1EE3t 3-10"
+    reqRealmIndex: 3
+    reqLinearStage: 30
+    rewardLinhThach: 45000
+    rewardDaoPoints: 4
+    rewardForgeTalismans: 3
+    rewardSkillScrolls: 3
+    rewardCalmIncense: 1
+  - index: 3
+    title: "Khai Ph\xE1 Y\xEAu V\u1EF1c"
+    targetHint: "\u0110\u1EA1t H\xF3a Th\u1EA7n S\u01A1 K\u1EF3 \xB7 V\u01B0\u1EE3t Y\xEAu V\u1EF1c 1-10"
+    reqRealmIndex: 4
+    reqLinearStage: 40
+    rewardLinhThach: 150000
+    rewardDaoPoints: 5
+    rewardForgeTalismans: 4
+    rewardSkillScrolls: 4
+    rewardCalmIncense: 2
+  - index: 4
+    title: "H\u01B0 Kh\xF4ng Ki\u1EBFm \u0110\u1EA1o"
+    targetHint: "\u0110\u1EA1t Luy\u1EC7n H\u01B0 S\u01A1 K\u1EF3 \xB7 M\u1EDF \u1EA2i 60"
+    reqRealmIndex: 5
+    reqLinearStage: 60
+    rewardLinhThach: 500000
+    rewardDaoPoints: 6
+    rewardForgeTalismans: 5
+    rewardSkillScrolls: 5
+    rewardCalmIncense: 2
+  - index: 5
+    title: "H\u1EE3p Nh\u1EA5t Thi\xEAn \u0110\u1ECBa"
+    targetHint: "\u0110\u1EA1t H\u1EE3p Th\u1EC3 S\u01A1 K\u1EF3 \xB7 M\u1EDF \u1EA2i 80"
+    reqRealmIndex: 6
+    reqLinearStage: 80
+    rewardLinhThach: 1800000
+    rewardDaoPoints: 8
+    rewardForgeTalismans: 6
+    rewardSkillScrolls: 6
+    rewardCalmIncense: 3
+  - index: 6
+    title: "\u0110\u1EA1i Th\u1EEBa \u0110\u1EAFc \u0110\u1EA1o"
+    targetHint: "\u0110\u1EA1t \u0110\u1EA1i Th\u1EEBa S\u01A1 K\u1EF3 \xB7 M\u1EDF \u1EA2i 100"
+    reqRealmIndex: 7
+    reqLinearStage: 100
+    rewardLinhThach: 6000000
+    rewardDaoPoints: 12
+    rewardForgeTalismans: 10
+    rewardSkillScrolls: 10
+    rewardCalmIncense: 5
+  - index: 7
+    title: "Ti\xEAn Ki\u1EBFp Ch\xED T\xF4n"
+    targetHint: "\u0110\u1EA1t \u0110\u1ED9 Ki\u1EBFp \xB7 Chinh Ph\u1EE5c \u1EA2i 120"
+    reqRealmIndex: 8
+    reqLinearStage: 119
+    rewardLinhThach: 20000000
+    rewardDaoPoints: 20
+    rewardForgeTalismans: 15
+    rewardSkillScrolls: 15
+    rewardCalmIncense: 8
+  legacySeason1Items:
+  - id: legacy_ancient_sword_s1
+    title: "C\u1ED5 Ki\u1EBFm Truy\u1EC1n Th\u1EEBa (Th\xE1nh V\u1EADt M\xF9a 1)"
+    badge: "TRUY\u1EC0N THUY\u1EBET"
+    effectDesc: "V\u0129nh vi\u1EC5n +15% To\xE0n B\u1ED9 S\xE1t Th\u01B0\u01A1ng Ki\u1EBFm & K\u1EF9 N\u0103ng (H\xE0o quang ki\u1EBFm kh\xED C\u1ED5 \u0110\u1EA1o)"
+    codexIconKey: Swords/sword_3d_icon_10
+    reusedIconKey: Sword10
+    costLegacyTokens: 10
+    costSwordMinLevel: 3
+    costSwordCount: 5
+    costLinhThach: 3500000
+    maxExchanges: 1
+    rewardKind: relic_sword
+    rewardAmount: 1
+  - id: legacy_companion_egg_s1
+    title: "Tr\u1EE9ng Linh Th\xFA Huy\u1EC1n Tho\u1EA1i"
+    badge: "C\u1EF0C HI\u1EBEM"
+    effectDesc: "\u1EA4p n\u1EDF ng\u1EABu nhi\xEAn 1 Linh Th\xFA H\u1ED9 \u0110\u1EA1o ch\u01B0a s\u1EDF h\u1EEFu (Ngu\u1ED3n hi\u1EBFm nh\u1EA5t m\xF9a ra m\u1EAFt!)"
+    codexIconKey: Companions/pet_azure_crane
+    reusedIconKey: SpiritLotus
+    costLegacyTokens: 8
+    costSwordMinLevel: 0
+    costSwordCount: 0
+    costLinhThach: 2500000
+    maxExchanges: 4
+    rewardKind: companion_egg
+    rewardAmount: 1
+  - id: legacy_forge_talisman_s1
+    title: "T\xFAi 3 B\xF9a H\u1ED9 Ki\u1EBFm (+10% R\xE8n)"
+    badge: "H\u1ED6 TR\u1EE2 R\xC8N"
+    effectDesc: "+10% t\u1EC9 l\u1EC7 r\xE8n Phi Ki\u1EBFm cho 3 l\u01B0\u1EE3t r\xE8n k\u1EBF ti\u1EBFp."
+    codexIconKey: Equipment/mat_forge_talisman
+    reusedIconKey: RouteMerge
+    costLegacyTokens: 2
+    costSwordMinLevel: 0
+    costSwordCount: 0
+    costLinhThach: 550000
+    maxExchanges: 20
+    rewardKind: forge_talisman_pack
+    rewardAmount: 3
+  - id: legacy_frame_s1
+    title: "Khung & \u1EA4n K\xFD Truy\u1EC1n Th\u1EEBa M\xF9a 1"
+    badge: "GI\u1EDAI H\u1EA0N M\xD9A 1"
+    effectDesc: "M\u1EDF kh\xF3a Khung Thi\xEAn \u0110\u1EA1o Truy\u1EC1n Th\u1EEBa + V\u0129nh vi\u1EC5n +5% T\u1ED1c \u0110\u1ED9 Tu Vi to\xE0n c\u1EE5c"
+    codexIconKey: HUD/frame_heavenly_dao
+    reusedIconKey: RouteAchievements
+    costLegacyTokens: 6
+    costSwordMinLevel: 0
+    costSwordCount: 0
+    costLinhThach: 1800000
+    maxExchanges: 1
+    rewardKind: legacy_frame_s1
+    rewardAmount: 1

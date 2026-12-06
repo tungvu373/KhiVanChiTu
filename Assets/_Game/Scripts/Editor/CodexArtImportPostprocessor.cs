@@ -70,20 +70,29 @@ namespace KhiVanChiTu.Remake.Editor
                 ? TextureWrapMode.Repeat
                 : TextureWrapMode.Clamp;
 
-            int maxSize = isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 512 : 256;
+            bool isAvatarOrFrame = rel.StartsWith("Avatars/", StringComparison.OrdinalIgnoreCase) ||
+                                   rel.StartsWith("Frames/", StringComparison.OrdinalIgnoreCase);
+            bool isChatEmote = rel.StartsWith("ChatEmotes/", StringComparison.OrdinalIgnoreCase);
+
+            int maxSize = isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 512 : isAvatarOrFrame ? 256 : isChatEmote ? 128 : 256;
             importer.maxTextureSize = maxSize;
             importer.textureCompression = TextureImporterCompression.Compressed;
-            ApplyWebGlMobileCompression(importer, isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 256 : 128);
+            // Phase 10 WebGL Fast-Load: crisp ASTC 6x6 for 9-slices/sky, compact ASTC 8x8 & 128-512px caps for fast browser startup!
+            int webMax = isSkyOrBg ? 512 : isMapGround ? 512 : is9SliceOrBigDecal ? 256 : isAvatarOrFrame ? 128 : 128;
+            TextureImporterFormat webFmt = (is9SliceOrBigDecal || rel.StartsWith("HUD/portrait_", StringComparison.OrdinalIgnoreCase))
+                ? TextureImporterFormat.ASTC_6x6
+                : TextureImporterFormat.ASTC_8x8;
+            ApplyWebGlMobileCompression(importer, webMax, webFmt);
         }
 
-        public static void ApplyWebGlMobileCompression(TextureImporter importer, int webGlMaxSize)
+        public static void ApplyWebGlMobileCompression(TextureImporter importer, int webGlMaxSize, TextureImporterFormat format = TextureImporterFormat.ASTC_6x6)
         {
             if (importer == null) return;
             var webGl = importer.GetPlatformTextureSettings("WebGL");
             webGl.overridden = true;
             webGl.maxTextureSize = webGlMaxSize;
-            // ASTC 6x6 is natively GPU-decoded on iOS Safari WebGL2 & Android Chrome WebGL2 (avoids 4-8x RGBA32 RAM blowup!)
-            webGl.format = TextureImporterFormat.ASTC_6x6;
+            // ASTC 6x6 / 8x8 is natively GPU-decoded on iOS Safari WebGL2 & Android Chrome WebGL2 (avoids RGBA32 RAM blowup!)
+            webGl.format = format;
             webGl.compressionQuality = 50;
             importer.SetPlatformTextureSettings(webGl);
         }
@@ -320,6 +329,14 @@ namespace KhiVanChiTu.Remake.Editor
             Add("J11", "VFX/vfx_sparkle_4point_star", "Sprite Lóe Bốn Cánh", false);
             Add("J12", "VFX/vfx_sword_slash_streak", "Sprite Vệt Ánh Thép Lưỡi Kiếm", false);
             Add("J13", "VFX/vfx_jade_shield_shard", "Sprite Mảnh Ngọc Hộ Thể Boss", false);
+
+            // Nhom K (40 — 12 Avatar + 12 Khung Avatar + 16 Biểu Cảm Chat Tiên Hiệp)
+            for (int a = 1; a <= 12; a++)
+                Add($"K_AV{a:00}", $"Avatars/avatar_{a:02d}", $"Avatar Tiên Hiệp #{a:00}", false);
+            for (int f = 1; f <= 12; f++)
+                Add($"K_FR{f:00}", $"Frames/frame_{f:02d}", $"Khung Avatar #{f:00}", false);
+            for (int e = 1; e <= 16; e++)
+                Add($"K_EM{e:00}", $"ChatEmotes/emote_{e:02d}", $"Biểu Cảm Chat #{e:00}", false);
 
             return items;
         }

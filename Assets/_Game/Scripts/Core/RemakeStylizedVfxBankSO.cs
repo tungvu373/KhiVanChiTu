@@ -16,6 +16,7 @@ namespace KhiVanChiTu.Remake
         public Texture2D taijiDiscTex;
         public Texture2D runeCircleTex;
         public Texture2D noiseStreakTex;
+        public Texture2D celestialPalmSealTex;
 
         [Header("Pre-Bundled WebGL-Safe URP Materials")]
         public Material matSlashArc;
@@ -23,6 +24,7 @@ namespace KhiVanChiTu.Remake
         public Material matTaijiDomain;
         public Material matRuneCircle;
         public Material matCelestialPalm;
+        public Material matCelestialPalmSeal;
         public Material matGoldenSwordPhantom;
         public Material matSoftOrb;
         public Material matSoftStreak;
@@ -50,6 +52,9 @@ namespace KhiVanChiTu.Remake
         public GameObject prefabCartoonBoom;
         public GameObject prefabCartoonCloudExplosion;
         public GameObject prefabCartoonStars;
+        public GameObject prefabPalmImpactYellow;
+        public GameObject prefabPalmLightBurst;
+        public GameObject prefabSwordCrossHit;
 
         private static RemakeStylizedVfxBankSO _cached;
 

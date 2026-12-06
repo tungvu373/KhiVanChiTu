@@ -28,6 +28,14 @@ namespace KhiVanChiTu.Remake
         public bool isBoss = false;
         public RemakeMonsterAudioFamily audioFamily = RemakeMonsterAudioFamily.Auto;
 
+        [Header("Challenge & Elite Overrides")]
+        public bool isSecretRealmBoss = false;
+        public RemakeSecretRealmKind secretRealmKind = RemakeSecretRealmKind.SwordTomb;
+        [Min(0.5f)] public float secretRealmHpScale = 2.35f;
+        [Min(0.5f)] public float secretRealmDamageScale = 1.28f;
+        [Min(1f)] public float eliteHpMultiplier = 2.4f;
+        [Min(1f)] public float eliteDamageMultiplier = 1.45f;
+
         public RemakeMonsterAudioFamily ResolveAudioFamily()
         {
             if (audioFamily != RemakeMonsterAudioFamily.Auto)

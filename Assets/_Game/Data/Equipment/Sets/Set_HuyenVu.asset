@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e38828728d6fcbc4cac52390fe1bf504, type: 3}
+  m_Name: Set_HuyenVu
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.EquipmentSetDefinitionSO
+  setId: 2
+  displayName: "B\u1ED9 Huy\u1EC1n V\u0169 (H\u1ED9 Thu\u1EABn)"
+  codexIconKey: Equipment/set_huyen_vu
+  summaryDesc: "2 m\xF3n: +6% Kh\xE1ng, +12% HP \xB7 4 m\xF3n: +12% Kh\xE1ng, +25% HP \xB7 6 m\xF3n: +20% Kh\xE1ng, +35% HP"
+  swordDamagePct2: 0
+  damageReductionPct2: 0.06
+  maxHpPct2: 0.12
+  tuViPct2: 0
+  swordDamagePct4: 0
+  damageReductionPct4: 0.12
+  maxHpPct4: 0.25
+  tuViPct4: 0
+  alchemyQualityBonus4: 0
+  swordDamagePct6: 0
+  damageReductionPct6: 0.2
+  maxHpPct6: 0.35
+  tuViPct6: 0

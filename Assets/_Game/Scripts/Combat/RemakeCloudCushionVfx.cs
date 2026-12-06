@@ -33,6 +33,12 @@ namespace KhiVanChiTu.Remake
         private float _bobPhase;
         private Vector3 _baseMeshScale = Vector3.one;
         private float _densityFactor = 1f;
+        private bool _appliedVisualInit;
+        private int _appliedRealm = -1;
+        private float _appliedTribBlend = -1f;
+        private float _appliedDissolve = -1f;
+        private float _appliedDensity = -1f;
+        private bool _appliedAfkDim;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
@@ -52,7 +58,15 @@ namespace KhiVanChiTu.Remake
                 cloudMeshTransform = meshGo.transform;
 
                 var mf = meshGo.AddComponent<MeshFilter>();
-                mf.sharedMesh = cloudMesh != null ? cloudMesh : BuildFallbackCloudMesh();
+                if (cloudMesh != null)
+                {
+                    mf.sharedMesh = cloudMesh;
+                }
+                else
+                {
+                    _ownedFallbackCloudMesh = BuildFallbackCloudMesh();
+                    mf.sharedMesh = _ownedFallbackCloudMesh;
+                }
                 cloudMeshRenderer = meshGo.AddComponent<MeshRenderer>();
                 cloudMeshRenderer.shadowCastingMode = ShadowCastingMode.Off;
                 cloudMeshRenderer.receiveShadows = false;
@@ -72,11 +86,14 @@ namespace KhiVanChiTu.Remake
             SyncRealm(SaveService.Current != null ? SaveService.Current.realmIndex : 0);
         }
 
+        private Mesh _ownedFallbackCloudMesh;
+
         private void OnDestroy()
         {
             if (_cloudMat != null) Destroy(_cloudMat);
             if (_wispMat != null) Destroy(_wispMat);
             if (_moteMat != null) Destroy(_moteMat);
+            if (_ownedFallbackCloudMesh != null) Destroy(_ownedFallbackCloudMesh);
         }
 
         private void EnsureMaterialsAndParticles()
@@ -98,6 +115,16 @@ namespace KhiVanChiTu.Remake
                     Shader lit = Shader.Find("Universal Render Pipeline/Simple Lit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
                     _cloudMat = new Material(lit);
                     _cloudMat.name = "Mat_CloudCushion_Runtime";
+                    if (_cloudMat.HasProperty("_Surface"))
+                    {
+                        _cloudMat.SetFloat("_Surface", 1f);
+                        _cloudMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                        _cloudMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+                        _cloudMat.SetInt("_ZWrite", 0);
+                        _cloudMat.SetOverrideTag("RenderType", "Transparent");
+                        _cloudMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _cloudMat.renderQueue = (int)RenderQueue.Transparent;
+                    }
                 }
                 if (albedoTex != null)
                 {
@@ -158,7 +185,9 @@ namespace KhiVanChiTu.Remake
                 _wispMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
                 _wispMat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
                 _wispMat.SetInt("_ZWrite", 0);
+                _wispMat.SetOverrideTag("RenderType", "Transparent");
                 _wispMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _wispMat.renderQueue = (int)RenderQueue.Transparent + 2;
             }
             pr.sharedMaterial = _wispMat;
             pr.shadowCastingMode = ShadowCastingMode.Off;
@@ -182,7 +211,9 @@ namespace KhiVanChiTu.Remake
                 _moteMat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
                 _moteMat.SetInt("_DstBlend", (int)BlendMode.One); // Soft additive shimmer
                 _moteMat.SetInt("_ZWrite", 0);
+                _moteMat.SetOverrideTag("RenderType", "Transparent");
                 _moteMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                _moteMat.renderQueue = (int)RenderQueue.Transparent + 4;
             }
             pr.sharedMaterial = _moteMat;
             pr.shadowCastingMode = ShadowCastingMode.Off;
@@ -390,8 +421,29 @@ namespace KhiVanChiTu.Remake
                     cloudMeshRenderer.enabled = vis > 0.03f;
             }
 
-            UpdateEmissionRates();
-            ApplyColors(Time.time);
+            bool afkDim = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.afkDimMode;
+            bool stateDirty = !_appliedVisualInit
+                || _appliedRealm != _realmIndex
+                || Mathf.Abs(_appliedTribBlend - _tribBlend) > 0.001f
+                || Mathf.Abs(_appliedDissolve - _dissolveAmount) > 0.001f
+                || Mathf.Abs(_appliedDensity - _densityFactor) > 0.001f
+                || _appliedAfkDim != afkDim;
+            if (stateDirty)
+            {
+                UpdateEmissionRates();
+                ApplyColors(Time.time);
+                _appliedVisualInit = true;
+                _appliedRealm = _realmIndex;
+                _appliedTribBlend = _tribBlend;
+                _appliedDissolve = _dissolveAmount;
+                _appliedDensity = _densityFactor;
+                _appliedAfkDim = afkDim;
+            }
+            else if (_tribBlend > 0.001f || _realmIndex >= 8)
+            {
+                // Animated color cycling only during Tribulation or Do Kiep Five-Color rainbow cloud
+                ApplyColors(Time.time);
+            }
             return CurrentSeatLocalY;
         }
 

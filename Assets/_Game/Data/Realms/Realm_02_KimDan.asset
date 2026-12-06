@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fa91fc6e7c4ab9042ba48eb744ec76f5, type: 3}
+  m_Name: Realm_02_KimDan
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RealmDefinitionSO
+  realmIndex: 2
+  displayName: "Kim \u0110an"
+  expectedHours24x7: 48
+  baseTotalTuVi: 320000000
+  maxSwordSlots: 3
+  subStageWeights:
+  - 0.045
+  - 0.055
+  - 0.065
+  - 0.075
+  - 0.085
+  - 0.095
+  - 0.115
+  - 0.13
+  - 0.145
+  - 0.19
+  baseBreakthroughChance: 0.07
+  pillHaBonus: 0.05
+  pillTrungBonus: 0.09
+  pillThuongBonus: 0.14
+  pillCucBonus: 0.21
+  peakInsightCapBonus: 0.11
+  thuongPhamTotalCap: 0.32
+  cucPhamTotalCap: 0.39

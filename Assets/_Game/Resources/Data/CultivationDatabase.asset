@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d2012f2edd427464db5b881479f3f21f, type: 3}
+  m_Name: CultivationDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.CultivationDatabaseSO
+  realms:
+  - {fileID: 11400000, guid: 6afeec4f93132f24684932e6138476ad, type: 2}
+  - {fileID: 11400000, guid: bed0a0e57b219384a95004b8765bbd37, type: 2}
+  - {fileID: 11400000, guid: f6a924f045bdf1a40a874ce614e20287, type: 2}
+  - {fileID: 11400000, guid: 492bc8d29d8c9b042b7eb0812b4c266a, type: 2}
+  - {fileID: 11400000, guid: 2b4feb480a026e84696dfd6c6c08b957, type: 2}
+  - {fileID: 11400000, guid: 4759781f221af094188bb4fb5616de01, type: 2}
+  - {fileID: 11400000, guid: e34187a8ff0d9f84f9a8610038abbeb3, type: 2}
+  - {fileID: 11400000, guid: 9ce1ac8b48ad4524db7d9e1ba5621b57, type: 2}
+  - {fileID: 11400000, guid: 24ec0786a7856e14ea5a97d9b6e682df, type: 2}
+  inventoryRowUnlockCostsLt:
+  - 45000
+  - 180000
+  - 750000
+  - 8000000
+  - 32000000
+  - 120000000
+  - 450000000
+  - 1800000000
+  - 8000000000
+  - 36000000000
+  - 160000000000
+  - 650000000000
+  failPenalty1st: 0.5
+  failPenalty2nd: 0.75
+  failPenalty3rdPlus: 1
+  thuongPhamPenaltyMitigation: 0.05
+  cucPhamPenaltyMitigation: 0.1

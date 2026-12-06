@@ -24,6 +24,7 @@ namespace KhiVanChiTu.Remake
         CompanionEgg = 9
     }
 
+    [Serializable]
     public sealed class RemakeShopItemSpec
     {
         public string id;
@@ -45,7 +46,18 @@ namespace KhiVanChiTu.Remake
     /// </summary>
     public static class RemakeShopCatalog
     {
-        public static readonly IReadOnlyList<RemakeShopItemSpec> AllItems = new List<RemakeShopItemSpec>
+        public static IReadOnlyList<RemakeShopItemSpec> AllItems
+        {
+            get
+            {
+                var db = RemakeGameDatabaseSO.Active;
+                if (db != null && db.shop != null && db.shop.items != null && db.shop.items.Count > 0)
+                    return db.shop.items;
+                return DefaultItems;
+            }
+        }
+
+        public static readonly IReadOnlyList<RemakeShopItemSpec> DefaultItems = new List<RemakeShopItemSpec>
         {
             // TAB 1: TIỆM LINH THẠCH (Đích tiêu Linh Thạch theo Cảnh Giới)
             new RemakeShopItemSpec
@@ -54,12 +66,12 @@ namespace KhiVanChiTu.Remake
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.HerbsCurrentRealm,
                 title = "Bó Linh Thảo Cảnh Giới",
-                description = "Nhận +3 Thảo Dược ứng với Cảnh Giới Đột Phá hiện tại để Luyện Đan ngay.",
+                description = "+3 Thảo Dược ứng cảnh giới hiện tại để Luyện Đan.",
                 quantityPerPurchase = 3,
                 basePrice = 12_000,
                 dailyLimit = 3,
                 scalePriceWithRealm = true,
-                codexIconKey = "Herbs/herb_tier_1",
+                codexIconKey = "Pills/herb_04_long_huyet",
                 reusedIconKey = "RouteAlchemy",
                 badgeText = "LUYỆN ĐAN"
             },
@@ -68,13 +80,13 @@ namespace KhiVanChiTu.Remake
                 id = "lt_ore_pouch",
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.SpiritOre,
-                title = "Túi Huyền Thiết Khoáng",
-                description = "Nhận +15 Huyền Thiết Khoáng dùng Cường Hóa 6 ô Trang Bị & nâng Ngự Kiếm.",
+                title = "Túi Huyền Thiết Quặng",
+                description = "+15 Quặng dùng Cường Hóa Trang Bị & Ngự Kiếm.",
                 quantityPerPurchase = 15,
                 basePrice = 18_000,
                 dailyLimit = 3,
                 scalePriceWithRealm = true,
-                codexIconKey = "Materials/mat_spirit_ore",
+                codexIconKey = "",
                 reusedIconKey = "Ore",
                 badgeText = "CƯỜNG HÓA"
             },
@@ -83,8 +95,8 @@ namespace KhiVanChiTu.Remake
                 id = "lt_fairy_dust",
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.FairyDust,
-                title = "Túi Bột Tiên Tinh Khiết",
-                description = "Nhận +10 Bột Tiên để Tẩy Luyện dòng phụ & khóa dòng cực phẩm Trang Bị.",
+                title = "Túi Bột Tiên",
+                description = "+10 Bột Tiên để Tẩy Luyện & khóa dòng Trang Bị.",
                 quantityPerPurchase = 10,
                 basePrice = 25_000,
                 dailyLimit = 3,
@@ -99,7 +111,7 @@ namespace KhiVanChiTu.Remake
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.SwordEmbryoPack,
                 title = "Rương 3 Phôi Phi Kiếm",
-                description = "Mở nhận 3 Phôi Phi Kiếm (Lv.1–3 theo Cảnh Giới) dùng ghép Kiếm Lộ nhanh.",
+                description = "+3 Phôi Phi Kiếm (Lv.1–3 theo Cảnh Giới).",
                 quantityPerPurchase = 3,
                 basePrice = 40_000,
                 dailyLimit = 2,
@@ -113,8 +125,8 @@ namespace KhiVanChiTu.Remake
                 id = "lt_secret_ticket",
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.SecretRealmTicket,
-                title = "Lệnh Bài Thái Hư Bí Cảnh",
-                description = "Cộng thêm +1 lượt vào Thái Hư Bí Cảnh hôm nay để săn Phôi Kiếm / Thảo Dược / Quặng.",
+                title = "Lệnh Bài Bí Cảnh",
+                description = "+1 lượt vào Thái Hư Bí Cảnh hôm nay.",
                 quantityPerPurchase = 1,
                 basePrice = 120_000,
                 dailyLimit = 1,
@@ -128,14 +140,14 @@ namespace KhiVanChiTu.Remake
                 id = "lt_forge_talisman",
                 tab = RemakeShopTab.LinhThach,
                 kind = RemakeShopItemKind.ForgeTalisman,
-                title = "Bùa Hộ Kiếm (+10% Rèn)",
-                description = "Tăng thêm +10% tỉ lệ thành công cho 1 lượt Rèn Hợp Nhất Phi Kiếm.",
+                title = "Bùa Hộ Kiếm (+10%)",
+                description = "+10% tỉ lệ cho 1 lượt Rèn Phi Kiếm.",
                 quantityPerPurchase = 1,
                 basePrice = 180_000,
                 dailyLimit = 2,
                 scalePriceWithRealm = true,
                 codexIconKey = "Equipment/mat_forge_talisman",
-                reusedIconKey = "RouteForge",
+                reusedIconKey = "RouteMerge",
                 badgeText = "HIẾM"
             },
 
@@ -146,12 +158,12 @@ namespace KhiVanChiTu.Remake
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.SkillScroll,
                 title = "Tàn Quyển Công Pháp (×1)",
-                description = "Nâng cấp 1 bậc cho bất kỳ Đại Kỹ Năng nào (Lôi Phạt / Âm Dương / Vạn Kiếm / Ấn Chưởng).",
+                description = "Nâng cấp Kỹ Năng trong mục Kỹ Năng.",
                 quantityPerPurchase = 1,
                 basePrice = 25,
                 dailyLimit = 5,
                 scalePriceWithRealm = false,
-                codexIconKey = "HUD/nav_skills",
+                codexIconKey = "Equipment/mat_skill_scroll",
                 reusedIconKey = "SkillThunder",
                 badgeText = "KỸ NĂNG"
             },
@@ -160,13 +172,13 @@ namespace KhiVanChiTu.Remake
                 id = "cd_skill_scroll_5",
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.SkillScroll,
-                title = "Hộp Tàn Quyển Công Pháp (×5)",
-                description = "Tiết kiệm 15 Cơ Duyên! Nhận ngay 5 Tàn Quyển Công Pháp để thức tỉnh Kỹ Năng mốc 10/20/30.",
+                title = "Hộp Tàn Quyển (×5)",
+                description = "+5 Tàn Quyển Công Pháp (tiết kiệm 15 Cơ Duyên).",
                 quantityPerPurchase = 5,
                 basePrice = 110,
                 dailyLimit = 1,
                 scalePriceWithRealm = false,
-                codexIconKey = "HUD/nav_skills",
+                codexIconKey = "Equipment/mat_skill_scroll",
                 reusedIconKey = "SkillThunder",
                 badgeText = "ƯU ĐÃI"
             },
@@ -175,8 +187,8 @@ namespace KhiVanChiTu.Remake
                 id = "cd_fairy_dust_30",
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.FairyDust,
-                title = "Hũ 30 Bột Tiên Tinh Khiết",
-                description = "Nhận +30 Bột Tiên phục vụ Tẩy Luyện trang bị Địa Phẩm / Thiên Phẩm có khóa dòng.",
+                title = "Hũ 30 Bột Tiên",
+                description = "+30 Bột Tiên để Tẩy Luyện & khóa dòng Trang Bị.",
                 quantityPerPurchase = 30,
                 basePrice = 40,
                 dailyLimit = 2,
@@ -190,14 +202,14 @@ namespace KhiVanChiTu.Remake
                 id = "cd_forge_talisman_3",
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.ForgeTalisman,
-                title = "Túi 3 Bùa Hộ Kiếm (+10%)",
-                description = "Nhận +3 Bùa Hộ Kiếm hỗ trợ rèn Phi Kiếm cấp cao.",
+                title = "Túi 3 Bùa Hộ Kiếm",
+                description = "+3 Bùa Hộ Kiếm (+10% rèn mỗi lượt).",
                 quantityPerPurchase = 3,
                 basePrice = 60,
                 dailyLimit = 2,
                 scalePriceWithRealm = false,
                 codexIconKey = "Equipment/mat_forge_talisman",
-                reusedIconKey = "RouteForge",
+                reusedIconKey = "RouteMerge",
                 badgeText = "KIẾM LỘ"
             },
             new RemakeShopItemSpec
@@ -206,7 +218,7 @@ namespace KhiVanChiTu.Remake
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.CalmIncense,
                 title = "Tĩnh Tâm Hương",
-                description = "Thắp để hóa giải ngay chuỗi Tâm Ma thất bại khi Đột Phá Đại Cảnh Giới.",
+                description = "Xóa ngay chuỗi thất bại khi Đột Phá.",
                 quantityPerPurchase = 1,
                 basePrice = 50,
                 dailyLimit = 2,
@@ -220,13 +232,13 @@ namespace KhiVanChiTu.Remake
                 id = "cd_pill_box",
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.BreakthroughPillBox,
-                title = "Hộp Đan Đột Phá Thượng/Trung Phẩm",
-                description = "Nhận 1 Đan Đột Phá ứng Cảnh Giới hiện tại (70% ra Trung Phẩm, 30% ra Thượng Phẩm).",
+                title = "Hộp Đan Đột Phá",
+                description = "1 Đan Đột Phá cảnh giới hiện tại (70% Trung · 30% Thượng).",
                 quantityPerPurchase = 1,
                 basePrice = 120,
                 dailyLimit = 1,
                 scalePriceWithRealm = false,
-                codexIconKey = "Pills/pill_realm_01_truc_co",
+                codexIconKey = "Pills/pill_01_truc_co",
                 reusedIconKey = "RouteAlchemy",
                 badgeText = "ĐỘT PHÁ"
             },
@@ -236,7 +248,7 @@ namespace KhiVanChiTu.Remake
                 tab = RemakeShopTab.CoDuyen,
                 kind = RemakeShopItemKind.CompanionEgg,
                 title = "Trứng Linh Thú Huyền Thoại",
-                description = "Ấp nở Linh Thú Hộ Đạo quý hiếm tại bảng Linh Thú (+chỉ số & đồng hành chiến đấu).",
+                description = "Ấp mở Linh Thú Hộ Đạo chưa sở hữu.",
                 quantityPerPurchase = 1,
                 basePrice = 350,
                 dailyLimit = 1,
@@ -247,12 +259,28 @@ namespace KhiVanChiTu.Remake
             }
         };
 
+        private static IReadOnlyList<RemakeShopItemSpec> _cachedLookupSource;
+        private static int _cachedLookupCount = -1;
+        private static Dictionary<string, RemakeShopItemSpec> _byIdCache;
+
         public static RemakeShopItemSpec FindById(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            for (int i = 0; i < AllItems.Count; i++)
-                if (AllItems[i].id == id) return AllItems[i];
-            return null;
+            var items = AllItems;
+            if (items == null) return null;
+            if (!ReferenceEquals(_cachedLookupSource, items) || _cachedLookupCount != items.Count || _byIdCache == null)
+            {
+                _cachedLookupSource = items;
+                _cachedLookupCount = items.Count;
+                _byIdCache = new Dictionary<string, RemakeShopItemSpec>(items.Count, StringComparer.Ordinal);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var spec = items[i];
+                    if (spec != null && !string.IsNullOrEmpty(spec.id))
+                        _byIdCache[spec.id] = spec;
+                }
+            }
+            return _byIdCache.TryGetValue(id, out var found) ? found : null;
         }
 
         public static List<RemakeShopItemSpec> GetItemsForTab(RemakeShopTab tab)
@@ -269,16 +297,20 @@ namespace KhiVanChiTu.Remake
             if (!spec.scalePriceWithRealm || spec.tab != RemakeShopTab.LinhThach)
                 return Math.Round(spec.basePrice);
             int r = Mathf.Clamp(realmIndex, 0, 8);
-            return Math.Round(spec.basePrice * Math.Pow(1.8, r));
+            double growth = RemakeGameDatabaseSO.Active?.shop != null ? RemakeGameDatabaseSO.Active.shop.realmPriceGrowth : 1.8;
+            return Math.Round(spec.basePrice * Math.Pow(growth, r));
         }
 
         public static double GetRefreshCostLt(int refreshCount)
         {
             int c = Mathf.Clamp(refreshCount, 0, 12);
-            return Math.Round(50_000.0 * Math.Pow(2.0, c));
+            var shopDb = RemakeGameDatabaseSO.Active?.shop;
+            double baseCost = shopDb != null ? shopDb.baseRefreshCostLt : 50_000.0;
+            double growth = shopDb != null ? shopDb.refreshLtGrowth : 2.0;
+            return Math.Round(baseCost * Math.Pow(growth, c));
         }
 
-        public const int RefreshCostCoDuyen = 30;
-        public const int MaxDailyCoDuyenRefresh = 1;
+        public static int RefreshCostCoDuyen => RemakeGameDatabaseSO.Active?.shop != null ? RemakeGameDatabaseSO.Active.shop.refreshCostCoDuyen : 30;
+        public static int MaxDailyCoDuyenRefresh => RemakeGameDatabaseSO.Active?.shop != null ? RemakeGameDatabaseSO.Active.shop.maxDailyCoDuyenRefresh : 1;
     }
 }
