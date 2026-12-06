@@ -699,10 +699,128 @@ namespace KhiVanChiTu.Remake
             _ => "Đã mở"
         };
 
+        public const int MaxAvatarId = 12;
+        public const int MaxAvatarFrameId = 14;
+        // Bit 0 (Default) + Bits 3..14 (12 free generated frames) = 0x7FF9. Bits 1 & 2 remain VIP PvP Prestige frames.
+        public const int FreeAvatarFramesMask = 0x7FF9;
+
+        public readonly struct AvatarMeta
+        {
+            public readonly int id;
+            public readonly string name;
+            public readonly string codexKey;
+            public readonly string subtitle;
+
+            public AvatarMeta(int id, string name, string codexKey, string subtitle)
+            {
+                this.id = id;
+                this.name = name;
+                this.codexKey = codexKey;
+                this.subtitle = subtitle;
+            }
+        }
+
+        public readonly struct AvatarFrameMeta
+        {
+            public readonly int id;
+            public readonly string name;
+            public readonly string codexKey;
+            public readonly bool isVipPvp;
+            public readonly int prestigeCost;
+
+            public AvatarFrameMeta(int id, string name, string codexKey, bool isVipPvp = false, int prestigeCost = 0)
+            {
+                this.id = id;
+                this.name = name;
+                this.codexKey = codexKey;
+                this.isVipPvp = isVipPvp;
+                this.prestigeCost = prestigeCost;
+            }
+        }
+
+        public readonly struct ChatEmoteMeta
+        {
+            public readonly int id;
+            public readonly string code;
+            public readonly string label;
+            public readonly string codexKey;
+
+            public ChatEmoteMeta(int id, string code, string label, string codexKey)
+            {
+                this.id = id;
+                this.code = code;
+                this.label = label;
+                this.codexKey = codexKey;
+            }
+        }
+
+        public static readonly AvatarMeta[] AvatarCatalog =
+        {
+            new AvatarMeta(0,  "Bản Mệnh Mặc Định", "", "Theo giới tính nhân vật"),
+            new AvatarMeta(1,  "Thanh Vân Kiếm Khách", "Avatars/avatar_01", "Bạch y kiếm tiên"),
+            new AvatarMeta(2,  "Băng Tâm Tiên Tử",     "Avatars/avatar_02", "Thanh liên băng ngọc"),
+            new AvatarMeta(3,  "Huyền Thiên Đạo Tôn",  "Avatars/avatar_03", "Tiên phong đạo cốt"),
+            new AvatarMeta(4,  "Hồng Liên Đan Sư",     "Avatars/avatar_04", "Linh hỏa luyện đan"),
+            new AvatarMeta(5,  "U Minh Ma Kiếm",       "Avatars/avatar_05", "Tử khí ma tôn"),
+            new AvatarMeta(6,  "Nguyệt Ảnh Kiếm Cơ",   "Avatars/avatar_06", "Minh nguyệt thanh kiếm"),
+            new AvatarMeta(7,  "Lôi Đình Chiến Thần",  "Avatars/avatar_07", "Kim lôi hộ giáp"),
+            new AvatarMeta(8,  "Linh Hồ Thiếu Nữ",     "Avatars/avatar_08", "Bạch hồ tiên linh"),
+            new AvatarMeta(9,  "Cổ Kiếm Trưởng Lão",   "Avatars/avatar_09", "Thượng cổ kiếm tôn"),
+            new AvatarMeta(10, "Phượng Hoàng Thánh Nữ","Avatars/avatar_10", "Chu Tước thánh hỏa"),
+            new AvatarMeta(11, "Thanh Long Công Tử",   "Avatars/avatar_11", "Long tộc chân truyền"),
+            new AvatarMeta(12, "Trúc Lâm Thư Sinh",    "Avatars/avatar_12", "Thanh trúc tiêu dao")
+        };
+
+        public static readonly AvatarFrameMeta[] AvatarFrameCatalog =
+        {
+            new AvatarFrameMeta(0,  "Thanh Liên Mặc Định",  "HUD/hud_avatar_frame"),
+            new AvatarFrameMeta(3,  "Thanh Trúc Linh Ngọc", "Frames/frame_01"),
+            new AvatarFrameMeta(4,  "Bạch Ngọc Vân Văn",    "Frames/frame_02"),
+            new AvatarFrameMeta(5,  "Kim Liên Tịnh Thế",    "Frames/frame_03"),
+            new AvatarFrameMeta(6,  "Huyền Băng Hàn Sương", "Frames/frame_04"),
+            new AvatarFrameMeta(7,  "Xích Diễm Hỏa Phượng", "Frames/frame_05"),
+            new AvatarFrameMeta(8,  "Cửu Tiêu Lôi Vân",     "Frames/frame_06"),
+            new AvatarFrameMeta(9,  "Thương Long Kim Lân",  "Frames/frame_07"),
+            new AvatarFrameMeta(10, "Tinh Hà Huyền Tinh",   "Frames/frame_08"),
+            new AvatarFrameMeta(11, "Cổ Đồng Thái Cực",     "Frames/frame_09"),
+            new AvatarFrameMeta(12, "Huyết Ngọc Ma Tôn",    "Frames/frame_10"),
+            new AvatarFrameMeta(13, "Đào Hoa Tiên Ảnh",     "Frames/frame_11"),
+            new AvatarFrameMeta(14, "Bích Ngọc Linh Kiếm",  "Frames/frame_12"),
+            new AvatarFrameMeta(1,  "Kiếm Thánh (VIP)",     "HUD/frame_sword_saint", true, 350),
+            new AvatarFrameMeta(2,  "Thiên Đạo Chí Tôn (VIP)", "HUD/frame_heavenly_dao", true, 600)
+        };
+
+        public static readonly ChatEmoteMeta[] ChatEmoteCatalog =
+        {
+            new ChatEmoteMeta(1,  "[cuoi]",      "Cười tươi",  "ChatEmotes/emote_01"),
+            new ChatEmoteMeta(2,  "[haha]",      "Haha",       "ChatEmotes/emote_02"),
+            new ChatEmoteMeta(3,  "[yeu]",       "Yêu thích",  "ChatEmotes/emote_03"),
+            new ChatEmoteMeta(4,  "[ngau]",      "Ngầu",       "ChatEmotes/emote_04"),
+            new ChatEmoteMeta(5,  "[khoc]",      "Khóc",       "ChatEmotes/emote_05"),
+            new ChatEmoteMeta(6,  "[gian]",      "Nổi giận",   "ChatEmotes/emote_06"),
+            new ChatEmoteMeta(7,  "[toatmo]",    "Toát mồ hôi","ChatEmotes/emote_07"),
+            new ChatEmoteMeta(8,  "[kiem]",      "Phi Kiếm",   "ChatEmotes/emote_08"),
+            new ChatEmoteMeta(9,  "[loi]",       "Thiên Lôi",  "ChatEmotes/emote_09"),
+            new ChatEmoteMeta(10, "[vinhquang]", "Vinh Quang", "ChatEmotes/emote_10"),
+            new ChatEmoteMeta(11, "[linhthach]", "Linh Thạch", "ChatEmotes/emote_11"),
+            new ChatEmoteMeta(12, "[ngu]",       "Ngủ gật",    "ChatEmotes/emote_12"),
+            new ChatEmoteMeta(13, "[tuyet]",     "Tuyệt vời",  "ChatEmotes/emote_13"),
+            new ChatEmoteMeta(14, "[soc]",       "Kinh ngạc",  "ChatEmotes/emote_14"),
+            new ChatEmoteMeta(15, "[tra]",       "Trà Đạo",    "ChatEmotes/emote_15"),
+            new ChatEmoteMeta(16, "[phaohoa]",   "Pháo Hoa",   "ChatEmotes/emote_16")
+        };
+
         public static string GetGenderLabel(RemakeCharacterGender g) => g == RemakeCharacterGender.Male ? "Nam Tu" : "Nữ Tu";
 
         public static string GetPortraitCodexKey(RemakeCharacterGender g) =>
             g == RemakeCharacterGender.Male ? "HUD/portrait_male_cultivator" : "HUD/portrait_female_cultivator";
+
+        public static string GetAvatarCodexKey(int avatarId, RemakeCharacterGender fallbackGender)
+        {
+            if (avatarId >= 1 && avatarId <= MaxAvatarId)
+                return $"Avatars/avatar_{avatarId:00}";
+            return GetPortraitCodexKey(fallbackGender);
+        }
 
         public static string GetGenderIconCodexKey(RemakeCharacterGender g) =>
             g == RemakeCharacterGender.Male ? "HUD/icon_gender_male" : "HUD/icon_gender_female";
@@ -711,6 +829,7 @@ namespace KhiVanChiTu.Remake
         {
             1 => "HUD/frame_sword_saint",
             2 => "HUD/frame_heavenly_dao",
+            >= 3 and <= 14 => $"Frames/frame_{(frameId - 2):00}",
             _ => "HUD/hud_avatar_frame"
         };
 

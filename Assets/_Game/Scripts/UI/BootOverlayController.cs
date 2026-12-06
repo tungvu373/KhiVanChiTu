@@ -690,6 +690,115 @@ namespace KhiVanChiTu.Remake
             _desktopInputField.Focus();
         }
 
+        public static Rect ComputeNormalizedPanelRect(VisualElement el)
+        {
+            if (el == null || el.panel == null || el.panel.visualTree == null)
+                return new Rect(0.25f, 0.85f, 0.4f, 0.05f);
+            Rect rootR = el.panel.visualTree.worldBound;
+            Rect elR = el.worldBound;
+            float rw = Mathf.Max(1f, rootR.width);
+            float rh = Mathf.Max(1f, rootR.height);
+            return new Rect(
+                Mathf.Clamp01((elR.x - rootR.x) / rw),
+                Mathf.Clamp01((elR.y - rootR.y) / rh),
+                Mathf.Clamp01(elR.width / rw),
+                Mathf.Clamp01(elR.height / rh));
+        }
+
+        /// <summary>
+        /// Attaches seamless native Vietnamese IME typing (Unikey/EVKey/Telex/VNI/iOS/Android)
+        /// directly over a UI Toolkit TextField on WebGL without any modal popup or "Gõ TV" button.
+        /// On Editor/Standalone, uses native TextField IME directly.
+        /// </summary>
+        public static void AttachInlineVietnameseInput(
+            TextField field,
+            string placeholder,
+            int maxLength,
+            Action<string> onSubmit,
+            Action<string> onChanged = null)
+        {
+            if (field == null) return;
+            field.maxLength = maxLength;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+            void OpenOverlay()
+            {
+                var bridge = PlatformWebBridge.Instance;
+                if (bridge == null) return;
+                Rect norm = ComputeNormalizedPanelRect(field);
+                bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+                bridge.TryOpenInlineWebInput(
+                    field.value ?? "",
+                    placeholder,
+                    maxLength,
+                    norm,
+                    isLight,
+                    onChange: val =>
+                    {
+                        field.SetValueWithoutNotify(val ?? "");
+                        onChanged?.Invoke(val ?? "");
+                    },
+                    onSubmit: val =>
+                    {
+                        string text = val ?? "";
+                        field.SetValueWithoutNotify("");
+                        onChanged?.Invoke("");
+                        onSubmit?.Invoke(text);
+                    },
+                    onBlur: val =>
+                    {
+                        field.SetValueWithoutNotify(val ?? "");
+                        onChanged?.Invoke(val ?? "");
+                    });
+            }
+
+            field.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                OpenOverlay();
+            });
+
+            field.RegisterCallback<FocusInEvent>(evt =>
+            {
+                if (PlatformWebBridge.Instance != null && !PlatformWebBridge.Instance.IsInlineWebInputOpen)
+                    OpenOverlay();
+            });
+
+            field.RegisterCallback<GeometryChangedEvent>(evt =>
+            {
+                var bridge = PlatformWebBridge.Instance;
+                if (bridge != null && bridge.IsInlineWebInputOpen)
+                    bridge.UpdateInlineWebInputRect(ComputeNormalizedPanelRect(field), GraphicsSettingsService.CurrentLightUiTheme);
+            });
+#endif
+
+            field.RegisterValueChangedCallback(evt =>
+            {
+                onChanged?.Invoke(evt.newValue ?? "");
+            });
+
+            field.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
+                {
+                    string text = field.value ?? "";
+                    field.SetValueWithoutNotify("");
+                    onChanged?.Invoke("");
+                    onSubmit?.Invoke(text);
+                    evt.StopPropagation();
+                }
+            });
+        }
+
+        public static void SyncActiveInlineVietnameseInputValue(string value)
+        {
+            PlatformWebBridge.Instance?.SetInlineWebInputValue(value ?? "");
+        }
+
+        public static void CloseActiveInlineVietnameseInput()
+        {
+            PlatformWebBridge.Instance?.CloseInlineWebInput();
+        }
+
         /// <summary>
         /// Attaches iPhone Safari / Android native modal keyboard trigger to any UI Toolkit TextField.
         /// inputKind: 0=text, 1=password, 2=email, 3=numeric OTP.
@@ -805,6 +914,8 @@ namespace KhiVanChiTu.Remake
 
         public static bool IsTextInputFocused()
         {
+            if (PlatformWebBridge.Instance != null && PlatformWebBridge.Instance.IsInlineWebInputOpen)
+                return true;
             if (Instance != null && Instance._desktopInputModal != null && Instance._desktopInputModal.style.display == DisplayStyle.Flex)
                 return true;
             var docs = UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsInactive.Exclude);

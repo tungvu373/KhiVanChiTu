@@ -8,5 +8,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/SampleScene_MobileWork.unity
     guid: 1a628208df20da2438a6b792d508ba9b
+  - enabled: 1
+    path: Assets/_Game/Scenes/09_World_PvpArena.unity
+    guid: 56df8b9c01cb1b8418af7a9c76f55a85
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

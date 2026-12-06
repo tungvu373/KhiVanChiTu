@@ -137,7 +137,8 @@ namespace KhiVanChiTu.Remake
     {
         Campaign = 0,
         DemonTower = 1,
-        SecretRealm = 2
+        SecretRealm = 2,
+        PvpDuel = 3
     }
 
     public enum RemakeSecretRealmKind

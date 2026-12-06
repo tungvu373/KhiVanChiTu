@@ -158,6 +158,7 @@ namespace KhiVanChiTu.Remake
         public int[] equipSlotEnhanceLevels = new int[6];
         public List<RemakeEquipmentItem> equippedGear = new List<RemakeEquipmentItem>();
         public List<RemakeEquipmentItem> equipmentBag = new List<RemakeEquipmentItem>();
+        public List<string> seenEquipmentUids = new List<string>();
         public int autoDismantleMaxRarity = -1; // -1=Off, 0=Pham, 1=<=Linh, 2=<=Huyen
 
         // Formations (6 Dai Tran Phap + Sub Slot)
@@ -204,8 +205,9 @@ namespace KhiVanChiTu.Remake
         public int pvpDailyRemaining = 5;
         public long lastPvpResetDayUtc = 0;
         public int swordPrestigePoints = 0;
-        public int equippedAvatarFrame = 0; // 0=Default, 1=SwordSaint, 2=HeavenlyDao
-        public int unlockedFramesMask = 1;
+        public int equippedAvatarId = 0; // 0=Default by gender, 1..12=12 custom Xianxia avatars
+        public int equippedAvatarFrame = 0; // 0=Default, 1=SwordSaint(VIP), 2=HeavenlyDao(VIP), 3..14=12 free frames
+        public int unlockedFramesMask = 0x7FF9; // Bits 0 + 3..14 unlocked free; bits 1,2 earned via PvP Prestige
 
         // V4/V5 Hardcore Horde, 10-Page Inventory (200 slots max) & Truyen Thua Legacy Event
         public int inventoryUnlockedSlots = 8; // Page 1 starts 8/20; unlocks up to 10 pages = 200 slots max

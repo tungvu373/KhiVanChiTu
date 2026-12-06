@@ -969,7 +969,14 @@
     width: 100%;
 }
 
+.hud-cultivation-dock {
+    position: relative;
+}
+
 .cluster-panel {
+    position: absolute;
+    right: 0;
+    bottom: 68px;
     background-image: resource("GuiParts/gp_panel_dark");
     -unity-slice-scale: 0.34px;
     background-color: rgba(18, 12, 11, 0.96);
@@ -2580,4 +2587,523 @@
 .theme-light .gpu-guide-step-card {
     background-color: rgba(244, 236, 220, 0.96);
     border-color: #C5A472;
+}
+
+/* =========================================================
+   BOTTOM-CENTER WORLD CHAT TASKBAR (Ref #3 -> #1 + #2)
+   Responsive for Portrait Mobile (9:16) & PC Desktop (16:9)
+   ========================================================= */
+.hud-joystick-wrap {
+    position: absolute;
+    left: 16px;
+    bottom: 152px;
+    width: 92px;
+    height: 92px;
+    border-radius: 46px;
+    background-color: rgba(20, 14, 13, 0.45);
+    border-width: 2px;
+    border-color: rgba(168, 132, 98, 0.72);
+    align-items: center;
+    justify-content: center;
+}
+
+.hud-overflow-wrap {
+    position: absolute;
+    left: 118px;
+    bottom: 152px;
+    width: 48px;
+    height: 48px;
+    border-radius: 6px;
+    background-color: rgba(28, 18, 15, 0.96);
+    border-width: 2px;
+    border-color: #E2A220;
+    padding: 4px;
+    align-items: center;
+    justify-content: center;
+}
+
+.hud-actions-wrap {
+    position: absolute;
+    right: 16px;
+    bottom: 152px;
+    flex-direction: row;
+    align-items: flex-end;
+}
+
+.hud-bottom-bar {
+    margin-bottom: 40px;
+}
+
+.desktop-wide .hud-bottom-bar {
+    margin-bottom: 0;
+}
+
+.desktop-wide .hud-joystick-wrap,
+.desktop-wide .hud-overflow-wrap,
+.desktop-wide .hud-actions-wrap {
+    bottom: 114px;
+}
+
+.wc-anchor {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 6px;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.desktop-wide .wc-anchor {
+    bottom: 10px;
+}
+
+.wc-collapsed-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    width: 92%;
+    max-width: 440px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 7px;
+    background-color: rgba(22, 24, 28, 0.84);
+    border-width: 1.2px;
+    border-color: rgba(212, 166, 78, 0.65);
+}
+
+.desktop-wide .wc-collapsed-bar {
+    width: 420px;
+    max-width: 460px;
+    height: 34px;
+}
+
+.wc-collapsed-bar:hover {
+    background-color: rgba(30, 33, 39, 0.92);
+    border-color: #E6B752;
+}
+
+.wc-tag-pill {
+    font-size: 9.5px;
+    -unity-font-style: bold;
+    color: #FFF4DC;
+    background-color: #7D261C;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-right: 7px;
+    flex-shrink: 0;
+}
+
+.wc-collapsed-preview {
+    font-size: 11.5px;
+    color: #E8DFCE;
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-left;
+    margin: 0;
+    padding: 0;
+}
+
+.wc-unread-badge {
+    min-width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background-color: #D9382C;
+    color: #FFFFFF;
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    padding: 0 4px;
+    margin-left: 6px;
+    flex-shrink: 0;
+}
+
+.wc-expanded-panel {
+    width: 94%;
+    max-width: 490px;
+    height: 296px;
+    margin-bottom: 4px;
+    border-radius: 10px;
+    background-color: rgba(24, 27, 32, 0.90);
+    border-width: 1.5px;
+    border-color: rgba(216, 168, 76, 0.78);
+    padding: 7px 9px 8px 9px;
+    flex-direction: column;
+}
+
+.desktop-wide .wc-expanded-panel {
+    width: 480px;
+    max-width: 520px;
+    height: 310px;
+}
+
+.wc-header-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 5px;
+    margin-bottom: 5px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(188, 152, 92, 0.35);
+    flex-shrink: 0;
+}
+
+.wc-header-title {
+    font-size: 11.5px;
+    color: #F2CC74;
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0 6px 0 0;
+    padding: 0;
+}
+
+.wc-mini-icon-btn {
+    min-width: 24px;
+    height: 22px;
+    padding: 0 6px;
+    font-size: 11.5px;
+}
+
+.wc-scroll {
+    flex-grow: 1;
+    flex-shrink: 1;
+    margin-bottom: 6px;
+    background-color: rgba(14, 16, 20, 0.45);
+    border-radius: 6px;
+    padding: 5px 6px;
+}
+
+.wc-feed {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.wc-msg-row {
+    flex-direction: row;
+    align-items: flex-start;
+    margin-bottom: 5px;
+    padding: 2px 3px;
+    border-radius: 5px;
+}
+
+.wc-msg-time {
+    font-size: 10px;
+    color: #A7A298;
+    margin-right: 5px;
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+.wc-input-row {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.wc-input-field {
+    flex-grow: 1;
+    flex-shrink: 1;
+    height: 32px;
+    margin-right: 5px;
+    margin-left: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.wc-emote-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    padding: 3px;
+    margin-right: 5px;
+    border-radius: 6px;
+    background-color: rgba(44, 34, 28, 0.92);
+    border-width: 1.2px;
+    border-color: rgba(206, 164, 86, 0.65);
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.wc-send-btn {
+    min-width: 56px;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.wc-emote-tray {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding: 5px;
+    border-radius: 7px;
+    background-color: rgba(16, 18, 22, 0.92);
+    border-width: 1px;
+    border-color: rgba(196, 156, 84, 0.45);
+    flex-shrink: 0;
+}
+
+.wc-emote-item-btn {
+    width: 34px;
+    height: 34px;
+    padding: 3px;
+    margin: 2px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.05);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    align-items: center;
+    justify-content: center;
+}
+
+.wc-emote-item-btn:hover {
+    background-color: rgba(226, 178, 76, 0.22);
+    border-color: #E2B24C;
+}
+
+.theme-light .wc-collapsed-bar {
+    background-color: rgba(250, 244, 232, 0.92);
+    border-color: #C29A52;
+}
+
+.theme-light .wc-collapsed-preview {
+    color: #2B1F16;
+}
+
+.theme-light .wc-expanded-panel {
+    background-color: rgba(250, 245, 235, 0.94);
+    border-color: #C29A52;
+}
+
+.theme-light .wc-header-title {
+    color: #824B08;
+}
+
+.theme-light .wc-scroll {
+    background-color: rgba(238, 230, 214, 0.72);
+}
+
+.theme-light .wc-msg-time {
+    color: #6B5C4A;
+}
+
+.theme-light .wc-emote-btn {
+    background-color: #EFE4CE;
+    border-color: #BFA072;
+}
+
+.theme-light .wc-emote-tray {
+    background-color: rgba(242, 234, 218, 0.96);
+    border-color: #C29F68;
+}
+
+/* =========================================================
+   2-COLUMN FRIENDS & PRIVATE DM SPLIT LAYOUT
+   ========================================================= */
+.friends-split-shell {
+    flex-direction: row;
+    align-items: stretch;
+    min-height: 340px;
+}
+
+.friends-left-col {
+    width: 39%;
+    min-width: 156px;
+    margin-right: 8px;
+    background-color: rgba(22, 16, 14, 0.88);
+    border-width: 1.2px;
+    border-color: rgba(168, 132, 90, 0.50);
+    border-radius: 9px;
+    padding: 7px;
+    flex-direction: column;
+}
+
+.friends-right-col {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    background-color: rgba(22, 16, 14, 0.88);
+    border-width: 1.2px;
+    border-color: rgba(168, 132, 90, 0.50);
+    border-radius: 9px;
+    padding: 8px;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.friends-item-btn {
+    flex-direction: row;
+    align-items: center;
+    padding: 5px 6px;
+    margin-bottom: 5px;
+    border-radius: 7px;
+    background-color: rgba(34, 24, 21, 0.85);
+    border-width: 1px;
+    border-color: rgba(140, 112, 82, 0.42);
+}
+
+.friends-item-btn.selected {
+    background-color: rgba(74, 48, 24, 0.92);
+    border-color: #E3B34C;
+    border-width: 1.6px;
+}
+
+.friends-item-btn Label {
+    -unity-text-align: middle-left;
+}
+
+.dm-bubble-me {
+    align-self: flex-end;
+    max-width: 82%;
+    background-color: rgba(120, 56, 28, 0.90);
+    border-width: 1px;
+    border-color: rgba(226, 178, 86, 0.55);
+    border-radius: 9px;
+    padding: 5px 9px;
+    margin-bottom: 5px;
+}
+
+.dm-bubble-other {
+    align-self: flex-start;
+    max-width: 82%;
+    background-color: rgba(36, 40, 46, 0.92);
+    border-width: 1px;
+    border-color: rgba(126, 152, 160, 0.45);
+    border-radius: 9px;
+    padding: 5px 9px;
+    margin-bottom: 5px;
+}
+
+.theme-light .friends-left-col,
+.theme-light .friends-right-col {
+    background-color: rgba(246, 239, 224, 0.96);
+    border-color: #C4A372;
+}
+
+.theme-light .friends-item-btn {
+    background-color: rgba(252, 247, 238, 0.95);
+    border-color: #CFB488;
+}
+
+.theme-light .friends-item-btn.selected {
+    background-color: rgba(254, 243, 212, 0.98);
+    border-color: #C48219;
+}
+
+.theme-light .friends-item-btn Label {
+    -unity-text-align: middle-left;
+}
+
+.dm-bubble-me {
+    background-color: #FCE9C5;
+    border-color: #C98B24;
+}
+
+.theme-light .dm-bubble-other {
+    background-color: #FFFFFF;
+    border-color: #C5B293;
+}
+
+/* =========================================================
+   3D TURN-BASED PVP DUEL HUD
+   ========================================================= */
+.pvp-vs-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+}
+
+.pvp-fighter-card {
+    flex-direction: row;
+    align-items: center;
+    flex-grow: 1;
+    flex-basis: 38%;
+    max-width: 310px;
+    padding: 6px 9px;
+}
+
+.pvp-fighter-avatar-slot {
+    width: 50px;
+    height: 50px;
+    margin-right: 8px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.pvp-fighter-name {
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin: 0;
+    padding: 0;
+}
+
+.pvp-fighter-realm {
+    font-size: 10px;
+    margin: 1px 0 0 0;
+    padding: 0;
+}
+
+.pvp-hp-label {
+    font-size: 10px;
+    color: #F4E7CF;
+    margin-top: 2px;
+    padding: 0;
+}
+
+.pvp-vs-center {
+    align-items: center;
+    justify-content: center;
+    padding: 5px 12px;
+    margin: 0 6px;
+    border-radius: 9px;
+    background-color: rgba(28, 16, 14, 0.88);
+    border-width: 1.5px;
+    border-color: #D8A23E;
+    flex-shrink: 0;
+}
+
+.pvp-action-banner {
+    padding: 7px 16px;
+    border-radius: 9px;
+    background-color: rgba(22, 15, 14, 0.88);
+    border-width: 1.5px;
+    border-color: #D8A23E;
+    max-width: 460px;
+}
+
+.pvp-turn-label {
+    font-size: 11.5px;
+    color: #FFF2D2;
+    margin-top: 2px;
+}
+
+.pvp-action-label {
+    font-size: 13px;
+    color: #FFF3D4;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.theme-light .pvp-vs-center,
+.theme-light .pvp-action-banner {
+    background-color: rgba(251, 245, 234, 0.96);
+    border-color: #C29642;
+}
+
+.theme-light .pvp-turn-label,
+.theme-light .pvp-action-label,
+.theme-light .pvp-hp-label {
+    color: #362214;
 }

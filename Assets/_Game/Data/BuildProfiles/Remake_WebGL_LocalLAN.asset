@@ -53,6 +53,9 @@ MonoBehaviour:
     m_path: Assets/_Game/Scenes/08_World_Secret_OreCavern.unity
     m_guid: 852aeb16e01698442bb9025269b5590b
   - m_enabled: 1
+    m_path: Assets/_Game/Scenes/09_World_PvpArena.unity
+    m_guid: 56df8b9c01cb1b8418af7a9c76f55a85
+  - m_enabled: 1
     m_path: Assets/_Game/Scenes/99_UI_Overlay.unity
     m_guid: d40ae69ddde245749b47b647ed08af74
   m_HasScriptingDefines: 0

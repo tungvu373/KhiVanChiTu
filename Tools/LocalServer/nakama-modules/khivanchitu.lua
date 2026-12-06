@@ -1089,11 +1089,25 @@ local function sanitize_public_profile(raw_profile, user_id, now_ms)
         realmIndex = math.max(0, math.min(8, math.floor(tonumber(raw_profile.realmIndex) or 0))),
         subStage = math.max(1, math.min(10, math.floor(tonumber(raw_profile.subStage) or 1))),
         gender = math.max(0, math.min(1, math.floor(tonumber(raw_profile.gender) or 0))),
+        avatarId = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarId) or 0))),
         avatarFrame = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarFrame) or 0))),
         combatPower = math.max(0, math.min(1e15, tonumber(raw_profile.combatPower) or 0)),
         stageCode = stage_code,
         formationName = form_name,
         bestSwordLevel = math.max(1, math.min(10, math.floor(tonumber(raw_profile.bestSwordLevel) or 1))),
+        towerFloor = math.max(0, math.min(500, math.floor(tonumber(raw_profile.towerFloor) or 0))),
+        pvpMaxHp = math.max(100, math.min(1e15, tonumber(raw_profile.pvpMaxHp) or 0)),
+        pvpAtk = math.max(10, math.min(1e15, tonumber(raw_profile.pvpAtk) or 0)),
+        pvpDefPct = math.max(0, math.min(0.80, tonumber(raw_profile.pvpDefPct) or 0)),
+        pvpCritChance = math.max(0.05, math.min(0.95, tonumber(raw_profile.pvpCritChance) or 0.08)),
+        pvpCritMult = math.max(1.2, math.min(5.0, tonumber(raw_profile.pvpCritMult) or 1.6)),
+        pvpSpeed = math.max(0.5, math.min(5.0, tonumber(raw_profile.pvpSpeed) or 1.0)),
+        pvpArmorPen = math.max(0, math.min(0.85, tonumber(raw_profile.pvpArmorPen) or 0)),
+        pvpSwordCount = math.max(1, math.min(8, math.floor(tonumber(raw_profile.pvpSwordCount) or 1))),
+        loiPhatLv = math.max(0, math.min(50, math.floor(tonumber(raw_profile.loiPhatLv) or 1))),
+        yinYangLv = math.max(0, math.min(50, math.floor(tonumber(raw_profile.yinYangLv) or 0))),
+        swordRainLv = math.max(0, math.min(50, math.floor(tonumber(raw_profile.swordRainLv) or 0))),
+        palmLv = math.max(0, math.min(50, math.floor(tonumber(raw_profile.palmLv) or 0))),
         updatedAtMs = now_ms
     }
 end
@@ -1403,6 +1417,41 @@ local function rpc_get_public_profile(context, payload)
     return nk.json_encode({ ok = true, profile = card })
 end
 
+local function rpc_get_public_profiles_batch(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return '{"ok":false,"profiles":[]}'
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or type(req.userIds) ~= "table" then
+        return '{"ok":true,"profiles":[]}'
+    end
+    local reads = {}
+    local seen = {}
+    for _, uid in ipairs(req.userIds) do
+        if #reads >= 40 then break end
+        if is_valid_uuid(uid) and not seen[uid] then
+            seen[uid] = true
+            table.insert(reads, { collection = COLLECTION_PROFILE, key = "card", user_id = uid })
+        end
+    end
+    if #reads == 0 then
+        return '{"ok":true,"profiles":[]}'
+    end
+    local objs = nk.storage_read(reads)
+    local out = {}
+    if objs then
+        for _, obj in ipairs(objs) do
+            if obj and type(obj.value) == "table" then
+                table.insert(out, obj.value)
+            end
+        end
+    end
+    if #out == 0 then
+        return '{"ok":true,"profiles":[]}'
+    end
+    return nk.json_encode({ ok = true, profiles = out })
+end
+
 -- =========================================================
 -- 6. AUTHORITATIVE LEADERBOARD SUBMISSION RPC (BOUNDED & VALIDATED)
 -- =========================================================
@@ -1431,6 +1480,12 @@ local function rpc_submit_leaderboards(context, payload)
     local realm_text = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.realmText or ""))), 36)
     local stage_code = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.stageCode or "1-1"))), 20)
 
+    local gender = math.max(0, math.min(1, math.floor(tonumber(req.gender) or 0)))
+    local avatar_id = math.max(0, math.min(20, math.floor(tonumber(req.avatarId) or 0)))
+    local avatar_frame = math.max(0, math.min(20, math.floor(tonumber(req.avatarFrame) or 0)))
+    local sword_lv = math.max(1, math.min(10, math.floor(tonumber(req.bestSwordLevel) or 1)))
+    local form_name = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.formationName or ""))), 32)
+
     local meta = {
         daoName = dao_name,
         realm = realm_text,
@@ -1440,7 +1495,12 @@ local function rpc_submit_leaderboards(context, payload)
         power = power,
         towerFloor = tower_floor,
         totalKills = total_kills,
-        alchemyLevel = alch_lv
+        alchemyLevel = alch_lv,
+        gender = gender,
+        avatarId = avatar_id,
+        frame = avatar_frame,
+        swordLv = sword_lv,
+        formation = form_name
     }
 
     local uname = context.username or ""
@@ -1513,6 +1573,10 @@ local function rpc_post_world_chat(context, payload)
     end
 
     local sender = resolve_authoritative_sender_name(context.user_id, req.daoName, context.username)
+    local card = read_storage(COLLECTION_PROFILE, "card", context.user_id)
+    local sender_gender = (req.gender ~= nil) and math.max(0, math.min(1, math.floor(tonumber(req.gender) or 0))) or ((card and tonumber(card.gender)) or 0)
+    local sender_avatar = (req.avatarId ~= nil) and math.max(0, math.min(20, math.floor(tonumber(req.avatarId) or 0))) or ((card and tonumber(card.avatarId)) or 0)
+    local sender_frame  = (req.avatarFrame ~= nil) and math.max(0, math.min(20, math.floor(tonumber(req.avatarFrame) or 0))) or ((card and tonumber(card.avatarFrame)) or 0)
 
     local write_ok, _, saved = update_storage_atomic(COLLECTION_SOCIAL, "world_chat", SYSTEM_USER_ID, 2, function(data)
         local items = (data and data.items) or {}
@@ -1520,6 +1584,9 @@ local function rpc_post_world_chat(context, payload)
             id = nk.uuid_v4(),
             userId = context.user_id,
             daoName = sender,
+            gender = sender_gender,
+            avatarId = sender_avatar,
+            avatarFrame = sender_frame,
             kind = "chat",
             message = cleaned,
             ts = now_ms
@@ -1611,6 +1678,52 @@ local function rpc_get_dm(context, payload)
         return '{"ok":true,"items":[]}'
     end
     return nk.json_encode({ ok = true, items = items })
+end
+
+local function rpc_get_dm_unread_summary(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return '{"ok":false,"items":[]}'
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" or type(req.friendIds) ~= "table" then
+        return '{"ok":true,"items":[]}'
+    end
+    local reads = {}
+    local key_to_fid = {}
+    for _, fid in ipairs(req.friendIds) do
+        if #reads >= 40 then break end
+        if is_valid_uuid(fid) and fid ~= context.user_id then
+            local k = dm_key(context.user_id, fid)
+            if not key_to_fid[k] then
+                key_to_fid[k] = fid
+                table.insert(reads, { collection = COLLECTION_SOCIAL, key = k, user_id = SYSTEM_USER_ID })
+            end
+        end
+    end
+    if #reads == 0 then
+        return '{"ok":true,"items":[]}'
+    end
+    local objs = nk.storage_read(reads)
+    local out = {}
+    if objs then
+        for _, obj in ipairs(objs) do
+            local fid = obj and key_to_fid[obj.key]
+            local items = obj and type(obj.value) == "table" and obj.value.items or nil
+            if fid and type(items) == "table" and #items > 0 then
+                local last = items[#items]
+                table.insert(out, {
+                    friendId = fid,
+                    lastTs = tonumber(last.ts) or 0,
+                    lastFromId = tostring(last.fromId or ""),
+                    lastMsg = utf8_truncate(tostring(last.message or ""), 64)
+                })
+            end
+        end
+    end
+    if #out == 0 then
+        return '{"ok":true,"items":[]}'
+    end
+    return nk.json_encode({ ok = true, items = out })
 end
 
 local function rpc_assist_hophap(context, payload)
@@ -1712,12 +1825,14 @@ nk.register_rpc(rpc_load_cloud_slots,      "rpc_load_cloud_slots")
 nk.register_rpc(rpc_list_cloud_backups,    "rpc_list_cloud_backups")
 nk.register_rpc(rpc_restore_cloud_backup,  "rpc_restore_cloud_backup")
 nk.register_rpc(rpc_restore_deleted_slot,  "rpc_restore_deleted_slot")
-nk.register_rpc(rpc_get_public_profile,    "rpc_get_public_profile")
-nk.register_rpc(rpc_submit_leaderboards,   "rpc_submit_leaderboards")
-nk.register_rpc(rpc_post_world_chat,       "rpc_post_world_chat")
-nk.register_rpc(rpc_get_world_chat,        "rpc_get_world_chat")
-nk.register_rpc(rpc_post_dm,               "rpc_post_dm")
-nk.register_rpc(rpc_get_dm,                "rpc_get_dm")
+nk.register_rpc(rpc_get_public_profile,        "rpc_get_public_profile")
+nk.register_rpc(rpc_get_public_profiles_batch, "rpc_get_public_profiles_batch")
+nk.register_rpc(rpc_submit_leaderboards,       "rpc_submit_leaderboards")
+nk.register_rpc(rpc_post_world_chat,           "rpc_post_world_chat")
+nk.register_rpc(rpc_get_world_chat,            "rpc_get_world_chat")
+nk.register_rpc(rpc_post_dm,                   "rpc_post_dm")
+nk.register_rpc(rpc_get_dm,                    "rpc_get_dm")
+nk.register_rpc(rpc_get_dm_unread_summary,     "rpc_get_dm_unread_summary")
 nk.register_rpc(rpc_assist_hophap,         "rpc_assist_hophap")
 nk.register_rpc(rpc_get_my_hophap,         "rpc_get_my_hophap")
 nk.register_rpc(rpc_consume_hophap,        "rpc_consume_hophap")

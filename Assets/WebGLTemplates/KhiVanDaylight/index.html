@@ -344,11 +344,13 @@
           </div>
         </div>
         <canvas id="kv-minigame-canvas" width="340" height="206"></canvas>
-        <div class="mg-hint">Di chuột / kéo ngón tay điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Né Thiên Lôi!</div>
+        <div class="mg-hint">Di chuột / kéo ngón tay điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Né Thiên
+          Lôi!</div>
       </div>
 
       <div class="tip-box">
-        <div id="kv-tip-text">Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.</div>
+        <div id="kv-tip-text">Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.
+        </div>
       </div>
 
       <div class="progress-track">
@@ -357,6 +359,9 @@
       <div id="unity-progress-label">0% · Đang tải linh khí...</div>
     </div>
   </div>
+
+  <!-- Seamless inline HTML text input overlay for native Vietnamese IME (Unikey/Telex/VNI/iOS/Android) inside Chat & DM without any popup -->
+  <input id="kv-inline-input" type="text" autocomplete="off" spellcheck="false" style="display:none; position:fixed; z-index:42; box-sizing:border-box; border:1.5px solid #D8A23E; border-radius:6px; padding:0 10px; outline:none; font-family:'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; font-size:13px; background:rgba(24,17,15,0.96); color:#F8EED8; box-shadow:0 2px 10px rgba(0,0,0,0.45);" />
 
   <div id="kv-input-modal" role="dialog" aria-modal="true">
     <div class="kv-input-box">
@@ -776,7 +781,120 @@
         if (e.key === "Escape") { e.preventDefault(); closeModal(false); }
       });
 
+      var inlineEl = document.getElementById("kv-inline-input");
+      var inlineState = null;
+      var inlineComposing = false;
+
+      function positionInlineInput(nx, ny, nw, nh, isLight) {
+        if (!inlineEl || !canvas) return;
+        var rect = canvas.getBoundingClientRect();
+        var left = rect.left + nx * rect.width;
+        var top = rect.top + ny * rect.height;
+        var width = Math.max(96, nw * rect.width);
+        var height = Math.max(26, nh * rect.height);
+        inlineEl.style.left = Math.round(left) + "px";
+        inlineEl.style.top = Math.round(top) + "px";
+        inlineEl.style.width = Math.round(width) + "px";
+        inlineEl.style.height = Math.round(height) + "px";
+        inlineEl.style.fontSize = Math.max(12, Math.min(16, Math.round(height * 0.44))) + "px";
+        if (isLight) {
+          inlineEl.style.background = "rgba(251, 245, 234, 0.98)";
+          inlineEl.style.color = "#241913";
+          inlineEl.style.borderColor = "#B98838";
+        } else {
+          inlineEl.style.background = "rgba(20, 15, 14, 0.97)";
+          inlineEl.style.color = "#F8EED8";
+          inlineEl.style.borderColor = "#D8A23E";
+        }
+      }
+
+      if (inlineEl) {
+        inlineEl.addEventListener("compositionstart", function () { inlineComposing = true; });
+        inlineEl.addEventListener("compositionend", function () {
+          inlineComposing = false;
+          if (inlineState && window.unityInstance) {
+            window.unityInstance.SendMessage(inlineState.go, inlineState.onChange, inlineEl.value || "");
+          }
+        });
+        inlineEl.addEventListener("input", function () {
+          if (inlineComposing) return;
+          if (inlineState && window.unityInstance) {
+            window.unityInstance.SendMessage(inlineState.go, inlineState.onChange, inlineEl.value || "");
+          }
+        });
+        inlineEl.addEventListener("keydown", function (e) {
+          e.stopPropagation();
+          if (e.key === "Enter" && !inlineComposing) {
+            e.preventDefault();
+            var val = inlineEl.value || "";
+            if (inlineState && window.unityInstance) {
+              window.unityInstance.SendMessage(inlineState.go, inlineState.onSubmit, val);
+            }
+            inlineEl.value = "";
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            inlineEl.blur();
+          }
+        });
+        inlineEl.addEventListener("keyup", function (e) { e.stopPropagation(); });
+        inlineEl.addEventListener("keypress", function (e) { e.stopPropagation(); });
+        inlineEl.addEventListener("blur", function () {
+          var st = inlineState;
+          var val = inlineEl.value || "";
+          // Delay slightly so clicking Unity's Send/Emote button receives current text before hiding
+          setTimeout(function () {
+            if (document.activeElement === inlineEl) return;
+            inlineEl.style.display = "none";
+            if (st && inlineState === st) {
+              inlineState = null;
+              if (window.unityInstance) {
+                window.unityInstance.SendMessage(st.go, st.onBlur, val);
+              }
+            }
+          }, 90);
+        });
+      }
+
       window.KhiVanWebBridge = {
+        openInlineInput: function (go, onChange, onSubmit, onBlur, initialValue, placeholder, maxLength, nx, ny, nw, nh, isLight) {
+          if (!inlineEl) return;
+          inlineState = { go: go, onChange: onChange, onSubmit: onSubmit, onBlur: onBlur };
+          inlineComposing = false;
+          inlineEl.placeholder = placeholder || "Nhập tin nhắn Tiếng Việt...";
+          inlineEl.value = initialValue || "";
+          if (maxLength && maxLength > 0) inlineEl.maxLength = maxLength;
+          else inlineEl.removeAttribute("maxLength");
+          positionInlineInput(nx, ny, nw, nh, !!isLight);
+          inlineEl.style.display = "block";
+          setTimeout(function () {
+            try {
+              inlineEl.focus();
+              var len = inlineEl.value.length;
+              inlineEl.setSelectionRange(len, len);
+            } catch (e) { }
+          }, 10);
+        },
+        updateInlineInputRect: function (nx, ny, nw, nh, isLight) {
+          if (!inlineEl || inlineEl.style.display === "none") return;
+          positionInlineInput(nx, ny, nw, nh, !!isLight);
+        },
+        setInlineInputValue: function (val) {
+          if (!inlineEl) return;
+          inlineEl.value = val || "";
+          if (inlineEl.style.display !== "none") {
+            try {
+              inlineEl.focus();
+              var len = inlineEl.value.length;
+              inlineEl.setSelectionRange(len, len);
+            } catch (e) { }
+          }
+        },
+        closeInlineInput: function () {
+          if (!inlineEl) return;
+          inlineState = null;
+          inlineEl.style.display = "none";
+          try { inlineEl.blur(); } catch (e) { }
+        },
         openInput: function (go, method, title, initialValue, maxLength, inputKind) {
           pending = { go: go, method: method };
           titleEl.textContent = title || "Nhập nội dung";
@@ -986,7 +1104,7 @@
         probe.width = 1;
         probe.height = 1;
         var gl = probe.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
-                 probe.getContext("webgl", { failIfMajorPerformanceCaveat: false });
+          probe.getContext("webgl", { failIfMajorPerformanceCaveat: false });
         if (gl) {
           var dbg = gl.getExtension("WEBGL_debug_renderer_info");
           var renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : String(gl.getParameter(gl.RENDERER) || "");
@@ -1028,23 +1146,23 @@
     var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
     var config = {
       arguments: [],
-#if PROGRESSIVE_ASSET_LOADING
+      #if PROGRESSIVE_ASSET_LOADING
         primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
-        secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
-#else
-        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
-#endif
-        frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
-#if USE_WASM
-        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
-#endif
-#if SYMBOLS_FILENAME
-        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
-#endif
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
-        productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
-        productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    secondaryDataUrls: { { { JSON.stringify(SECONDARY_DATA_FILES) } } },
+    #else
+    dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+      #endif
+    frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+      #if USE_WASM
+    codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+      #endif
+    #if SYMBOLS_FILENAME
+    symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+      #endif
+    streamingAssetsUrl: "StreamingAssets",
+      companyName: { { { JSON.stringify(COMPANY_NAME) } } },
+    productName: { { { JSON.stringify(PRODUCT_NAME) } } },
+    productVersion: { { { JSON.stringify(PRODUCT_VERSION) } } },
     showBanner: unityShowBanner,
       devicePixelRatio: computeOptimalDpr(),
         webglContextAttributes: {

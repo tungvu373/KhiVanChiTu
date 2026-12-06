@@ -748,6 +748,13 @@ namespace KhiVanChiTu.Remake
                 data.legacyExchangeIds = new System.Collections.Generic.List<string>();
             if (data.legacyExchangeCounts == null)
                 data.legacyExchangeCounts = new System.Collections.Generic.List<int>();
+            if (data.seenEquipmentUids == null)
+                data.seenEquipmentUids = new System.Collections.Generic.List<string>();
+            data.equippedAvatarId = Mathf.Clamp(data.equippedAvatarId, 0, CultivationTable.MaxAvatarId);
+            data.unlockedFramesMask |= CultivationTable.FreeAvatarFramesMask;
+            data.equippedAvatarFrame = Mathf.Clamp(data.equippedAvatarFrame, 0, CultivationTable.MaxAvatarFrameId);
+            if ((data.unlockedFramesMask & (1 << data.equippedAvatarFrame)) == 0)
+                data.equippedAvatarFrame = 0;
             data.schemaVersion = CurrentSchemaVersion;
         }
     }

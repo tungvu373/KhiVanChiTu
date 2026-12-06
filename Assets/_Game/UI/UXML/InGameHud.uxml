@@ -94,9 +94,6 @@
                             <ui:Label text="G" picking-mode="Ignore" class="hud-auto-hotkey" />
                         </ui:Button>
                         <ui:Button name="btn-afk-dim" text="Tĩnh" class="btn-compact hud-afk-btn" />
-                        <ui:Button name="btn-world-chat-icon" class="circle-btn hud-chat-btn">
-                            <ui:VisualElement name="icon-world-chat-bubble" picking-mode="Ignore" class="circle-btn-icon art-slot hud-chat-icon" />
-                        </ui:Button>
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -217,17 +214,17 @@
         </ui:VisualElement>
 
         <!-- Action-Idle Controls: Translucent Virtual Joystick + Overflow + Action Buttons -->
-        <ui:VisualElement name="hud-virtual-joystick" class="hide-in-mini" style="position: absolute; left: 16px; bottom: 114px; width: 92px; height: 92px; border-radius: 46px; background-color: rgba(20, 14, 13, 0.45); border-width: 2px; border-color: rgba(168, 132, 98, 0.72); align-items: center; justify-content: center;">
+        <ui:VisualElement name="hud-virtual-joystick" class="hide-in-mini hud-joystick-wrap">
             <ui:VisualElement name="hud-joystick-thumb" picking-mode="Ignore" style="width: 38px; height: 38px; border-radius: 19px; background-color: rgba(140, 42, 32, 0.85); border-width: 2px; border-color: #E3B559;" />
         </ui:VisualElement>
 
         <!-- Compact Square Overflow Storage Button (Bottom-Left beside Joystick, ONLY shown when main bag is full!) -->
-        <ui:Button name="btn-overflow-storage" class="hide-in-mini" style="display: none; position: absolute; left: 118px; bottom: 114px; width: 48px; height: 48px; border-radius: 6px; background-color: rgba(28, 18, 15, 0.96); border-width: 2px; border-color: #E2A220; padding: 4px; align-items: center; justify-content: center;">
+        <ui:Button name="btn-overflow-storage" class="hide-in-mini hud-overflow-wrap" style="display: none;">
             <ui:VisualElement name="icon-overflow-storage" picking-mode="Ignore" class="art-slot" style="width: 30px; height: 30px;" />
             <ui:Label name="lbl-overflow-storage-count" text="1" picking-mode="Ignore" class="badge-dot badge-count" style="right: -4px; top: -4px; background-color: #D9483B; color: #FFFFFF;" />
         </ui:Button>
 
-        <ui:VisualElement name="hud-action-buttons" picking-mode="Ignore" class="hide-in-mini" style="position: absolute; right: 16px; bottom: 114px; flex-direction: row; align-items: flex-end;">
+        <ui:VisualElement name="hud-action-buttons" picking-mode="Ignore" class="hide-in-mini hud-actions-wrap">
             <ui:VisualElement name="wrap-action-ride" class="circle-btn-wrap" style="margin-right: 8px; display: none;">
                 <ui:Button name="btn-action-ride" class="circle-btn" style="width: 48px; height: 48px; justify-content: center; align-items: center;">
                     <ui:Label name="lbl-action-ride" text="Ngự" picking-mode="Ignore" class="font-ui-semibold text-gold" style="font-size: 11px; margin: 0; padding: 0;" />
@@ -342,6 +339,7 @@
                             <ui:VisualElement class="circle-btn-wrap">
                                 <ui:Button name="btn-nav-pvp" class="circle-btn">
                                     <ui:VisualElement name="icon-nav-pvp" class="circle-btn-icon art-slot" />
+                                    <ui:VisualElement name="badge-pvp" picking-mode="Ignore" class="badge-dot" style="display: none;" />
                                 </ui:Button>
                                 <ui:Label text="Luận Kiếm" class="circle-btn-label" />
                             </ui:VisualElement>
@@ -489,6 +487,119 @@
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- =================================================
+             BOTTOM-CENTER WORLD CHAT TASKBAR (Collapsed = Ref #3, Expanded = Ref #1 + #2)
+             ================================================= -->
+        <ui:VisualElement name="world-chat-anchor" picking-mode="Ignore" class="wc-anchor hide-in-mini">
+            <ui:VisualElement name="world-chat-expanded" class="wc-expanded-panel" style="display: none;">
+                <ui:VisualElement class="wc-header-row">
+                    <ui:Label name="wc-status-label" text="Kênh Thế Giới · Trực tuyến" class="font-ui-semibold wc-header-title" />
+                    <ui:VisualElement style="flex-direction: row; align-items: center;">
+                        <ui:Button name="btn-wc-refresh" text="↻" class="btn-compact wc-mini-icon-btn" style="margin-right: 4px;" />
+                        <ui:Button name="btn-wc-collapse" text="▾" class="btn-compact wc-mini-icon-btn" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:ScrollView name="world-chat-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden" class="wc-scroll">
+                    <ui:VisualElement name="world-chat-feed" class="wc-feed" />
+                </ui:ScrollView>
+
+                <ui:VisualElement class="wc-input-row">
+                    <ui:TextField name="world-chat-inline-tf" max-length="160" class="wc-input-field" />
+                    <ui:Button name="btn-wc-emote-toggle" class="wc-emote-btn">
+                        <ui:VisualElement name="icon-wc-emote-toggle" picking-mode="Ignore" class="art-slot" style="width: 22px; height: 22px;" />
+                    </ui:Button>
+                    <ui:Button name="btn-wc-send" text="Gửi" class="btn-primary wc-send-btn" />
+                </ui:VisualElement>
+
+                <ui:VisualElement name="world-chat-emote-tray" class="wc-emote-tray" style="display: none;" />
+            </ui:VisualElement>
+
+            <ui:Button name="btn-world-chat-bar" class="wc-collapsed-bar">
+                <ui:Label text="TG" picking-mode="Ignore" class="wc-tag-pill" />
+                <ui:Label name="wc-collapsed-preview" text="/enter chat · Chạm để trò chuyện Thế Giới..." picking-mode="Ignore" class="wc-collapsed-preview" />
+                <ui:Label name="badge-world-chat-unread" text="" picking-mode="Ignore" class="wc-unread-badge" style="display: none;" />
+            </ui:Button>
+        </ui:VisualElement>
+
+        <!-- =================================================
+             DEDICATED 3D TURN-BASED PVP DUEL HUD (09_World_PvpArena)
+             ================================================= -->
+        <ui:VisualElement name="pvp-duel-hud" picking-mode="Ignore" class="full-screen" style="display: none; padding: 12px; justify-content: space-between;">
+            <ui:VisualElement picking-mode="Ignore" class="pvp-vs-header">
+                <ui:VisualElement class="panel-compact pvp-fighter-card">
+                    <ui:VisualElement name="pvp-left-avatar-host" class="pvp-fighter-avatar-slot" />
+                    <ui:VisualElement style="flex-grow: 1; flex-shrink: 1; min-width: 0;">
+                        <ui:Label name="pvp-left-name" text="Thanh Vân Tử" class="font-ui-semibold text-gold pvp-fighter-name" />
+                        <ui:Label name="pvp-left-realm" text="Nguyên Anh T5" class="text-muted pvp-fighter-realm" />
+                        <ui:VisualElement class="bar-track" style="height: 8px; margin-top: 3px;">
+                            <ui:VisualElement name="pvp-left-hp-fill" class="bar-fill-hp" style="width: 100%;" />
+                        </ui:VisualElement>
+                        <ui:Label name="pvp-left-hp-text" text="1000 / 1000" class="pvp-hp-label" />
+                        <ui:VisualElement class="bar-track" style="height: 4px; margin-top: 2px;">
+                            <ui:VisualElement name="pvp-left-mp-fill" class="bar-fill-mp" style="width: 55%;" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                </ui:VisualElement>
+
+                <ui:VisualElement class="pvp-vs-center">
+                    <ui:Label text="LUẬN KIẾM ĐÀI" class="font-calligraphy text-gold" style="font-size: 15px; margin: 0; padding: 0;" />
+                    <ui:Label name="pvp-turn-counter" text="Hiệp 1 / 30" class="font-ui-semibold pvp-turn-label" />
+                </ui:VisualElement>
+
+                <ui:VisualElement class="panel-compact pvp-fighter-card">
+                    <ui:VisualElement style="flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: flex-end;">
+                        <ui:Label name="pvp-right-name" text="Đối Thủ" class="font-ui-semibold text-danger pvp-fighter-name" style="-unity-text-align: middle-right;" />
+                        <ui:Label name="pvp-right-realm" text="Nguyên Anh T6" class="text-muted pvp-fighter-realm" style="-unity-text-align: middle-right;" />
+                        <ui:VisualElement class="bar-track" style="height: 8px; width: 100%; margin-top: 3px;">
+                            <ui:VisualElement name="pvp-right-hp-fill" class="bar-fill-boss" style="width: 100%;" />
+                        </ui:VisualElement>
+                        <ui:Label name="pvp-right-hp-text" text="1000 / 1000" class="pvp-hp-label" style="-unity-text-align: middle-right;" />
+                        <ui:VisualElement class="bar-track" style="height: 4px; width: 100%; margin-top: 2px;">
+                            <ui:VisualElement name="pvp-right-mp-fill" class="bar-fill-mp" style="width: 55%;" />
+                        </ui:VisualElement>
+                    </ui:VisualElement>
+                    <ui:VisualElement name="pvp-right-avatar-host" class="pvp-fighter-avatar-slot" style="margin-right: 0; margin-left: 8px;" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement picking-mode="Ignore" style="flex-direction: row; align-items: flex-end; justify-content: space-between; padding-bottom: 8px;">
+                <ui:VisualElement picking-mode="Ignore" style="flex-grow: 1; align-items: center;">
+                    <ui:VisualElement name="pvp-action-banner" class="pvp-action-banner">
+                        <ui:Label name="pvp-action-label" text="Song phương khai kiếm, chuẩn bị giao đấu!" class="font-ui-semibold pvp-action-label" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement style="flex-direction: row; align-items: center; flex-shrink: 0;">
+                    <ui:Button name="btn-pvp-speed" text="Tốc độ x1" class="btn-secondary" style="padding: 6px 12px; font-size: 12px; margin-right: 6px;" />
+                    <ui:Button name="btn-pvp-skip" text="Bỏ Qua" class="btn-primary" style="padding: 6px 14px; font-size: 12px;" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+
+    <!-- PVP DUEL RESULT MODAL -->
+    <ui:VisualElement name="pvp-result-overlay" class="drawer-backdrop" style="display: none; align-items: center; justify-content: center; padding: 16px;">
+        <ui:VisualElement name="pvp-result-card" class="panel-light" style="width: 390px; max-width: 94%; padding: 20px 22px; align-items: stretch;">
+            <ui:Label name="pvp-res-title" text="ĐẠI THẮNG LUẬN KIẾM!" class="font-calligraphy text-gold" style="font-size: 24px; -unity-text-align: middle-center; white-space: normal; margin: 0;" />
+            <ui:Label name="pvp-res-subtitle" text="Kết thúc sau 8 hiệp giao tranh" class="text-muted" style="font-size: 12px; -unity-text-align: middle-center; margin-top: 3px; margin-bottom: 12px;" />
+            <ui:VisualElement style="flex-direction: row; align-items: center; justify-content: space-around; margin-bottom: 12px;">
+                <ui:VisualElement style="align-items: center;">
+                    <ui:VisualElement name="pvp-res-left-av" style="width: 60px; height: 60px;" />
+                    <ui:Label name="pvp-res-left-name" text="Bạn" class="font-ui-semibold text-gold" style="font-size: 12px; margin-top: 4px;" />
+                </ui:VisualElement>
+                <ui:Label text="VS" class="font-calligraphy text-danger" style="font-size: 22px;" />
+                <ui:VisualElement style="align-items: center;">
+                    <ui:VisualElement name="pvp-res-right-av" style="width: 60px; height: 60px;" />
+                    <ui:Label name="pvp-res-right-name" text="Đối Thủ" class="font-ui-semibold" style="font-size: 12px; margin-top: 4px;" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="card-light" style="margin-bottom: 12px; padding: 10px 12px;">
+                <ui:Label name="pvp-res-stats" text="Tổng sát thương: 0" class="text-body" style="font-size: 12px; white-space: normal; margin-bottom: 4px;" />
+                <ui:Label name="pvp-res-rewards" text="Phần thưởng: +85 Điểm Kiếm Vọng" class="font-ui-semibold text-gold" style="font-size: 12.5px; white-space: normal;" />
+            </ui:VisualElement>
+            <ui:Button name="btn-pvp-exit" text="Rời Đài Về Tu Luyện" class="btn-primary" style="padding: 9px 18px; font-size: 13.5px; align-self: center; min-width: 196px;" />
         </ui:VisualElement>
     </ui:VisualElement>
 

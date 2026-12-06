@@ -25,7 +25,158 @@ namespace KhiVanChiTu.Remake
         private static string _reforgeTargetGearUid = "";
         private static int _reforgeLockedMask = 0;
         private static int _uiLbTab = 0;
+        private static int _uiAvatarCustomizeTab = 0; // 0 = Ảnh Đại Diện, 1 = Khung Avatar
         private static RemakeOnlineService.PublicProfileCard _inspectedLbProfile;
+
+        public static VisualElement BuildAvatarWithFrame(int avatarId, RemakeCharacterGender gender, int frameId, float outerSizePx, float portraitRatio = 0.74f)
+        {
+            var wrap = new VisualElement
+            {
+                pickingMode = PickingMode.Ignore,
+                style =
+                {
+                    width = outerSizePx,
+                    height = outerSizePx,
+                    minWidth = outerSizePx,
+                    minHeight = outerSizePx,
+                    alignItems = Align.Center,
+                    justifyContent = Justify.Center,
+                    flexShrink = 0,
+                    position = Position.Relative
+                }
+            };
+            float portSize = Mathf.Max(14f, Mathf.Round(outerSizePx * portraitRatio));
+            float half = portSize * 0.5f;
+            var port = new VisualElement
+            {
+                pickingMode = PickingMode.Ignore,
+                style =
+                {
+                    width = portSize,
+                    height = portSize,
+                    borderTopLeftRadius = half,
+                    borderTopRightRadius = half,
+                    borderBottomLeftRadius = half,
+                    borderBottomRightRadius = half,
+                    backgroundColor = new Color(0.11f, 0.08f, 0.07f),
+                    overflow = Overflow.Hidden
+                }
+            };
+            port.AddToClassList("art-slot");
+            port.AddToClassList("art-slot-cover");
+            CodexArtLoader.ApplyIconOrPlaceholder(port, CultivationTable.GetAvatarCodexKey(avatarId, gender), "", "CharacterPortrait");
+
+            var frame = new VisualElement { pickingMode = PickingMode.Ignore };
+            frame.AddToClassList("full-screen");
+            frame.AddToClassList("art-slot");
+            string fKey = CultivationTable.GetAvatarFrameCodexKey(frameId);
+            if (!string.IsNullOrEmpty(fKey))
+                CodexArtLoader.ApplyIconOrPlaceholder(frame, fKey, "");
+
+            wrap.Add(port);
+            wrap.Add(frame);
+            return wrap;
+        }
+
+        public static VisualElement BuildRichEmoteContent(string message, float fontSize, Color textColor, bool bold = false, float emoteSize = 22f)
+        {
+            var container = new VisualElement
+            {
+                style =
+                {
+                    flexDirection = FlexDirection.Row,
+                    flexWrap = Wrap.Wrap,
+                    alignItems = Align.Center,
+                    flexShrink = 1
+                }
+            };
+            if (string.IsNullOrEmpty(message)) return container;
+
+            int idx = 0;
+            int len = message.Length;
+            while (idx < len)
+            {
+                int open = message.IndexOf('[', idx);
+                if (open < 0)
+                {
+                    AppendTextSegment(container, message.Substring(idx), fontSize, textColor, bold);
+                    break;
+                }
+                int close = message.IndexOf(']', open + 1);
+                if (close < 0)
+                {
+                    AppendTextSegment(container, message.Substring(idx), fontSize, textColor, bold);
+                    break;
+                }
+
+                string token = message.Substring(open, close - open + 1);
+                string emoteKey = null;
+                for (int e = 0; e < CultivationTable.ChatEmoteCatalog.Length; e++)
+                {
+                    if (string.Equals(CultivationTable.ChatEmoteCatalog[e].code, token, StringComparison.OrdinalIgnoreCase))
+                    {
+                        emoteKey = CultivationTable.ChatEmoteCatalog[e].codexKey;
+                        break;
+                    }
+                }
+
+                if (emoteKey != null)
+                {
+                    if (open > idx)
+                        AppendTextSegment(container, message.Substring(idx, open - idx), fontSize, textColor, bold);
+
+                    var em = new VisualElement
+                    {
+                        pickingMode = PickingMode.Ignore,
+                        style =
+                        {
+                            width = emoteSize,
+                            height = emoteSize,
+                            marginLeft = 2,
+                            marginRight = 2,
+                            flexShrink = 0
+                        }
+                    };
+                    em.AddToClassList("art-slot");
+                    CodexArtLoader.ApplyIconOrPlaceholder(em, emoteKey, "");
+                    container.Add(em);
+                    idx = close + 1;
+                }
+                else
+                {
+                    AppendTextSegment(container, message.Substring(idx, close - idx + 1), fontSize, textColor, bold);
+                    idx = close + 1;
+                }
+            }
+            return container;
+        }
+
+        private static void AppendTextSegment(VisualElement container, string text, float fontSize, Color textColor, bool bold)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var lbl = new Label(text)
+            {
+                enableRichText = false,
+                pickingMode = PickingMode.Ignore,
+                style =
+                {
+                    fontSize = fontSize,
+                    color = textColor,
+                    unityFontStyleAndWeight = bold ? FontStyle.Bold : FontStyle.Normal,
+                    whiteSpace = WhiteSpace.Normal,
+                    marginTop = 0,
+                    marginBottom = 0,
+                    marginLeft = 0,
+                    marginRight = 0,
+                    paddingTop = 0,
+                    paddingBottom = 0,
+                    paddingLeft = 0,
+                    paddingRight = 0,
+                    flexShrink = 1
+                }
+            };
+            container.Add(lbl);
+        }
 
         // FIFA Online 1 Main + up to 5 Fodder Sword Merge UI State
         private static bool _fifaMainFromEquipped = true;
@@ -4289,32 +4440,8 @@ namespace KhiVanChiTu.Remake
                     if (rowData != null)
                     {
                         int avSize = isGold ? 54 : 44;
-                        var avWrap = new VisualElement
-                        {
-                            pickingMode = PickingMode.Ignore,
-                            style = { width = avSize, height = avSize, alignItems = Align.Center, justifyContent = Justify.Center, marginBottom = 4 }
-                        };
-                        var avPort = new VisualElement
-                        {
-                            pickingMode = PickingMode.Ignore,
-                            style =
-                            {
-                                width = avSize - 8, height = avSize - 8,
-                                borderTopLeftRadius = (avSize - 8) * 0.5f, borderTopRightRadius = (avSize - 8) * 0.5f,
-                                borderBottomLeftRadius = (avSize - 8) * 0.5f, borderBottomRightRadius = (avSize - 8) * 0.5f,
-                                backgroundColor = new Color(0.11f, 0.08f, 0.07f),
-                                overflow = Overflow.Hidden
-                            }
-                        };
-                        avPort.AddToClassList("art-slot");
-                        avPort.AddToClassList("art-slot-cover");
-                        CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)rowData.gender), "", "CharacterPortrait");
-                        var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
-                        avFrame.AddToClassList("full-screen");
-                        avFrame.AddToClassList("art-slot");
-                        CodexArtLoader.ApplyIconOrPlaceholder(avFrame, CultivationTable.GetAvatarFrameCodexKey(rowData.avatarFrame), "");
-                        avWrap.Add(avPort);
-                        avWrap.Add(avFrame);
+                        var avWrap = BuildAvatarWithFrame(rowData.avatarId, (RemakeCharacterGender)rowData.gender, rowData.avatarFrame, avSize, 0.74f);
+                        avWrap.style.marginBottom = 4;
                         ped.Add(avWrap);
 
                         bool isMe = svc != null && rowData.ownerId == svc.MyUserId;
@@ -4406,14 +4533,8 @@ namespace KhiVanChiTu.Remake
                             style = { width = 30, fontSize = 12f, unityFontStyleAndWeight = FontStyle.Bold, color = new Color(0.46f, 0.38f, 0.16f), flexShrink = 0 }
                         });
 
-                        var miniPort = new VisualElement
-                        {
-                            pickingMode = PickingMode.Ignore,
-                            style = { width = 26, height = 26, borderTopLeftRadius = 13, borderTopRightRadius = 13, borderBottomLeftRadius = 13, borderBottomRightRadius = 13, marginRight = 7, flexShrink = 0, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden }
-                        };
-                        miniPort.AddToClassList("art-slot");
-                        miniPort.AddToClassList("art-slot-cover");
-                        CodexArtLoader.ApplyIconOrPlaceholder(miniPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)r.gender), "", "CharacterPortrait");
+                        var miniPort = BuildAvatarWithFrame(r.avatarId, (RemakeCharacterGender)r.gender, r.avatarFrame, 32f, 0.74f);
+                        miniPort.style.marginRight = 7;
                         leftSide.Add(miniPort);
 
                         var txtWrap = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1 } };
@@ -4502,17 +4623,8 @@ namespace KhiVanChiTu.Remake
             var top = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6 } };
             var left = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexGrow = 1 } };
 
-            var avWrap = new VisualElement { style = { width = 46, height = 46, alignItems = Align.Center, justifyContent = Justify.Center, marginRight = 9, flexShrink = 0 } };
-            var avPort = new VisualElement { style = { width = 38, height = 38, borderTopLeftRadius = 19, borderTopRightRadius = 19, borderBottomLeftRadius = 19, borderBottomRightRadius = 19, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden } };
-            avPort.AddToClassList("art-slot");
-            avPort.AddToClassList("art-slot-cover");
-            CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey((RemakeCharacterGender)p.gender), "", "CharacterPortrait");
-            var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
-            avFrame.AddToClassList("full-screen");
-            avFrame.AddToClassList("art-slot");
-            CodexArtLoader.ApplyIconOrPlaceholder(avFrame, CultivationTable.GetAvatarFrameCodexKey(p.avatarFrame), "");
-            avWrap.Add(avPort);
-            avWrap.Add(avFrame);
+            var avWrap = BuildAvatarWithFrame(p.avatarId, (RemakeCharacterGender)p.gender, p.avatarFrame, 52f, 0.74f);
+            avWrap.style.marginRight = 9;
             left.Add(avWrap);
 
             var info = new VisualElement { style = { flexGrow = 1 } };
@@ -4578,34 +4690,84 @@ namespace KhiVanChiTu.Remake
             PopulateWorldChatFeed(feed, svc);
         }
 
-        private static void PopulateWorldChatFeed(VisualElement feed, RemakeOnlineService svc)
+        private static string _friendsDmDraft = "";
+        private static bool _friendsEmoteTrayOpen = false;
+
+        public static void PopulateWorldChatFeed(VisualElement feed, RemakeOnlineService svc)
         {
+            if (feed == null) return;
             feed.Clear();
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            Color bodyCol = isLight ? new Color(0.16f, 0.12f, 0.09f) : new Color(0.95f, 0.91f, 0.84f);
+            Color sysCol = isLight ? new Color(0.72f, 0.42f, 0.04f) : new Color(0.98f, 0.78f, 0.34f);
+            Color selfNameCol = isLight ? new Color(0.68f, 0.36f, 0.04f) : new Color(0.98f, 0.82f, 0.38f);
+            Color otherNameCol = isLight ? new Color(0.08f, 0.44f, 0.34f) : new Color(0.46f, 0.88f, 0.72f);
+
             if (svc == null || svc.WorldChat.Count == 0)
             {
-                feed.Add(new Label("Chưa có tin nhắn thế giới. Mọi tin Đột Phá Đại Thừa, Cực Phẩm Đan Văn & Kiếm Lv.9–10 sẽ tự động thông báo tại đây!")
+                feed.Add(new Label("Chưa có tin nhắn thế giới. Gõ Tiếng Việt trực tiếp bên dưới để trò chuyện cùng đạo hữu!")
                 {
-                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
+                    style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, color = isLight ? new Color(0.44f, 0.36f, 0.28f) : new Color(0.72f, 0.68f, 0.62f) }
                 });
                 return;
             }
 
-            int start = Mathf.Max(0, svc.WorldChat.Count - 30);
+            int start = Mathf.Max(0, svc.WorldChat.Count - 45);
             for (int i = start; i < svc.WorldChat.Count; i++)
             {
                 var c = svc.WorldChat[i];
                 bool isAnnounce = c.kind == "announce";
-                var lbl = new Label(isAnnounce ? c.message : $"{c.daoName}: {c.message}")
+                bool isMe = !string.IsNullOrEmpty(svc.MyUserId) && c.userId == svc.MyUserId;
+                string hhmm = RemakeOnlineService.FormatLocalHHmm(c.ts);
+
+                var row = new VisualElement();
+                row.AddToClassList("wc-msg-row");
+
+                var timeLbl = new Label($"[{hhmm}]");
+                timeLbl.AddToClassList("wc-msg-time");
+                row.Add(timeLbl);
+
+                if (isAnnounce)
                 {
-                    enableRichText = false,
-                    style =
+                    var sysTag = new Label("[HỆ THỐNG]")
                     {
-                        fontSize = 12.5f, whiteSpace = WhiteSpace.Normal, marginBottom = 4,
-                        color = isAnnounce ? new Color(0.95f, 0.76f, 0.34f) : new Color(0.94f, 0.90f, 0.82f),
-                        unityFontStyleAndWeight = isAnnounce ? FontStyle.Bold : FontStyle.Normal
-                    }
-                };
-                feed.Add(lbl);
+                        style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, color = sysCol, marginRight = 4, flexShrink = 0 }
+                    };
+                    row.Add(sysTag);
+                    var msgBox = BuildRichEmoteContent(c.message, 11.5f, sysCol, bold: true, emoteSize: 20f);
+                    msgBox.style.flexGrow = 1;
+                    row.Add(msgBox);
+                }
+                else
+                {
+                    var miniAv = BuildAvatarWithFrame(c.avatarId, (RemakeCharacterGender)Mathf.Clamp(c.gender, 0, 1), c.avatarFrame, 22f, 0.74f);
+                    miniAv.style.marginRight = 5;
+                    miniAv.style.marginTop = 1;
+                    row.Add(miniAv);
+
+                    var contentWrap = new VisualElement
+                    {
+                        style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center, flexGrow = 1, flexShrink = 1 }
+                    };
+                    var nameLbl = new Label($"{c.daoName}: ")
+                    {
+                        enableRichText = false,
+                        style =
+                        {
+                            fontSize = 11.8f,
+                            unityFontStyleAndWeight = FontStyle.Bold,
+                            color = isMe ? selfNameCol : otherNameCol,
+                            marginTop = 0, marginBottom = 0, marginLeft = 0, marginRight = 2,
+                            paddingTop = 0, paddingBottom = 0, paddingLeft = 0, paddingRight = 0,
+                            flexShrink = 0
+                        }
+                    };
+                    contentWrap.Add(nameLbl);
+                    var msgBox = BuildRichEmoteContent(c.message, 11.8f, bodyCol, bold: false, emoteSize: 20f);
+                    contentWrap.Add(msgBox);
+                    row.Add(contentWrap);
+                }
+                feed.Add(row);
             }
         }
 
@@ -4637,51 +4799,22 @@ namespace KhiVanChiTu.Remake
 
             var inputCard = new VisualElement { name = "world-chat-input-bar" };
             inputCard.AddToClassList("card-light");
-            inputCard.Add(new Label("Nội quy: Lọc từ ngữ không phù hợp · Giãn cách 2,5 giây mỗi tin.")
-            {
-                style = { fontSize = 10.5f, marginBottom = 5, whiteSpace = WhiteSpace.Normal }
-            });
             var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
             var tf = new TextField { name = "world-chat-input", value = _worldChatDraft, maxLength = 160 };
             tf.style.flexGrow = 1; tf.style.height = 34; tf.style.marginRight = 6;
-            tf.RegisterValueChangedCallback(evt => _worldChatDraft = evt.newValue ?? "");
-            BootOverlayController.AttachTouchKeyboard(tf, "Nhập Tin Nhắn Thế Giới", 160, 0);
-            void SubmitChat()
+            void SubmitChat(string txt)
             {
-                if (string.IsNullOrWhiteSpace(tf.value)) return;
-                string toSend = tf.value;
-                svc?.SendWorldChat(toSend);
+                if (string.IsNullOrWhiteSpace(txt)) return;
+                svc?.SendWorldChat(txt);
                 _worldChatDraft = "";
                 tf.SetValueWithoutNotify("");
+                BootOverlayController.SyncActiveInlineVietnameseInputValue("");
             }
-            tf.RegisterCallback<KeyDownEvent>(evt =>
-            {
-                if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter)
-                {
-                    SubmitChat();
-                    evt.StopPropagation();
-                }
-            });
+            BootOverlayController.AttachInlineVietnameseInput(tf, "Nhập tin nhắn Tiếng Việt...", 160, SubmitChat, v => _worldChatDraft = v);
             row.Add(tf);
 
-            var btnNativeInput = new Button(() =>
-            {
-                BootOverlayController.Instance?.PromptTextInput("Nhập Tin Nhắn Thế Giới", tf.value, 160, txt =>
-                {
-                    if (!string.IsNullOrWhiteSpace(txt))
-                    {
-                        svc?.SendWorldChat(txt);
-                        _worldChatDraft = "";
-                        tf.SetValueWithoutNotify("");
-                    }
-                });
-            }) { text = "Gõ TV" };
-            btnNativeInput.AddToClassList("btn-compact");
-            btnNativeInput.style.marginRight = 4;
-            row.Add(btnNativeInput);
-
             float cdRem = svc != null ? svc.ChatCooldownRemaining : 0f;
-            var btnSend = new Button(SubmitChat)
+            var btnSend = new Button(() => SubmitChat(tf.value))
             {
                 name = "btn-world-chat-send",
                 text = cdRem > 0.1f ? $"Đợi {cdRem:0.0}s" : "Gửi"
@@ -4694,86 +4827,413 @@ namespace KhiVanChiTu.Remake
             ApplyDarkThemeContrastPass(body);
         }
 
+        public static void RefreshFriendsDmFeedOnly(VisualElement body)
+        {
+            if (body == null) return;
+            var dmScroll = body.Q<ScrollView>("friends-dm-scroll");
+            var dmFeed = body.Q("friends-dm-feed");
+            if (dmFeed == null)
+            {
+                body.Clear();
+                BuildFriends(body);
+                return;
+            }
+            PopulateFriendsDmFeed(dmFeed, dmScroll, RemakeOnlineService.Instance);
+        }
+
+        private static void PopulateFriendsDmFeed(VisualElement dmFeed, ScrollView dmScroll, RemakeOnlineService svc)
+        {
+            if (dmFeed == null) return;
+            dmFeed.Clear();
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
+            Color textCol = isLight ? new Color(0.16f, 0.12f, 0.09f) : new Color(0.95f, 0.91f, 0.84f);
+            Color timeCol = isLight ? new Color(0.48f, 0.40f, 0.32f) : new Color(0.74f, 0.68f, 0.60f);
+
+            if (svc == null || string.IsNullOrEmpty(svc.ActiveDmFriendId))
+            {
+                dmFeed.Add(new Label("Chọn một Đạo Hữu ở cột bên trái để bắt đầu trò chuyện riêng, Truyền Công, Hộ Pháp hoặc Tỷ Thí!")
+                {
+                    style = { fontSize = 12f, whiteSpace = WhiteSpace.Normal, color = timeCol, unityTextAlign = TextAnchor.MiddleCenter, marginTop = 40 }
+                });
+                return;
+            }
+
+            if (svc.ActiveDmHistory.Count == 0)
+            {
+                dmFeed.Add(new Label("Chưa có tin nhắn riêng nào. Hãy gửi lời chào Tiếng Việt ngay bên dưới!")
+                {
+                    style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, color = timeCol, unityTextAlign = TextAnchor.MiddleCenter, marginTop = 28 }
+                });
+                return;
+            }
+
+            for (int i = 0; i < svc.ActiveDmHistory.Count; i++)
+            {
+                var dm = svc.ActiveDmHistory[i];
+                bool isMe = !string.IsNullOrEmpty(svc.MyUserId) && dm.fromId == svc.MyUserId;
+                var bubble = new VisualElement();
+                bubble.AddToClassList(isMe ? "dm-bubble-me" : "dm-bubble-other");
+
+                var metaRow = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 2 } };
+                metaRow.Add(new Label(isMe ? "Bạn" : (dm.fromName ?? "Đạo Hữu"))
+                {
+                    enableRichText = false,
+                    style =
+                    {
+                        fontSize = 10f,
+                        unityFontStyleAndWeight = FontStyle.Bold,
+                        color = isMe ? (isLight ? new Color(0.68f, 0.36f, 0.04f) : new Color(0.98f, 0.82f, 0.38f)) : (isLight ? new Color(0.08f, 0.44f, 0.34f) : new Color(0.48f, 0.88f, 0.72f)),
+                        marginRight = 8
+                    }
+                });
+                metaRow.Add(new Label(RemakeOnlineService.FormatLocalHHmm(dm.ts))
+                {
+                    style = { fontSize = 9.5f, color = timeCol }
+                });
+                bubble.Add(metaRow);
+                bubble.Add(BuildRichEmoteContent(dm.message, 12f, textCol, bold: false, emoteSize: 20f));
+                dmFeed.Add(bubble);
+            }
+
+            if (dmScroll != null)
+            {
+                dmScroll.schedule.Execute(() =>
+                {
+                    if (dmScroll.verticalScroller != null)
+                        dmScroll.scrollOffset = new Vector2(0f, Mathf.Max(0f, dmScroll.contentContainer.layout.height));
+                }).ExecuteLater(30);
+            }
+        }
+
         public static void BuildFriends(VisualElement body)
         {
             var svc = RemakeOnlineService.Instance;
             var save = SaveService.Current;
+            var engine = GameplayEngine.Instance;
+            bool isLight = GraphicsSettingsService.CurrentLightUiTheme;
 
-            var meCard = new VisualElement();
-            meCard.AddToClassList("card-light");
-            meCard.style.marginBottom = 8;
-            meCard.Add(new Label($"Mã Đạo Hữu: {(svc != null && !string.IsNullOrEmpty(svc.MyUsername) ? svc.MyUsername : "(Chưa kết nối)")}") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 12.5f, whiteSpace = WhiteSpace.Normal } });
-            meCard.Add(new Label($"Hộ Pháp đang chờ hỗ trợ đột phá: +{save.hoPhapBonusSteps}/3% · Dùng Truyền Công +5% Tu Vi 1 lần/ngày.") { style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, marginTop = 2 } });
-            var addRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
-            var tfFriend = new TextField { value = "", maxLength = 40 };
-            tfFriend.style.flexGrow = 1; tfFriend.style.height = 32; tfFriend.style.marginRight = 6;
-            BootOverlayController.AttachTouchKeyboard(tfFriend, "Nhập Tên Tài Khoản Bạn Bè", 40, 0);
+            void Refresh() => ScheduleRebuild(body, () => BuildFriends(body));
+
+            // Auto-select first mutual friend if none selected yet so Right Chat pane opens ready!
+            RemakeOnlineService.FriendEntry activeFriend = null;
+            if (svc != null && svc.Friends.Count > 0)
+            {
+                for (int i = 0; i < svc.Friends.Count; i++)
+                {
+                    if (svc.Friends[i] != null && svc.Friends[i].state == 0 && svc.Friends[i].userId == svc.ActiveDmFriendId)
+                    {
+                        activeFriend = svc.Friends[i];
+                        break;
+                    }
+                }
+                if (activeFriend == null)
+                {
+                    for (int i = 0; i < svc.Friends.Count; i++)
+                    {
+                        if (svc.Friends[i] != null && svc.Friends[i].state == 0)
+                        {
+                            activeFriend = svc.Friends[i];
+                            svc.OpenDmConversation(activeFriend.userId);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Compact top bar: My Friend Code + Hộ Pháp Bonus + Quick Add Friend
+            var topBar = new VisualElement();
+            topBar.AddToClassList("card-light");
+            topBar.style.marginBottom = 8;
+            topBar.style.paddingTop = 7; topBar.style.paddingBottom = 7;
+
+            var codeRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, justifyContent = Justify.SpaceBetween, alignItems = Align.Center } };
+            string myCode = (svc != null && !string.IsNullOrEmpty(svc.MyUsername)) ? svc.MyUsername : "(Chưa kết nối)";
+            codeRow.Add(new Label($"Mã Đạo Hữu: {myCode}   ·   Hộ Pháp Đột Phá: +{save.hoPhapBonusSteps}/3%")
+            {
+                style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, whiteSpace = WhiteSpace.Normal, flexShrink = 1 }
+            });
+            var addRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 5, width = Length.Percent(100) } };
+            var tfFriend = new TextField { name = "tf-add-friend", value = "", maxLength = 40 };
+            tfFriend.style.flexGrow = 1; tfFriend.style.height = 30; tfFriend.style.marginRight = 6;
+            BootOverlayController.AttachInlineVietnameseInput(tfFriend, "Nhập tên tài khoản để kết bạn...", 40, q => svc?.AddFriendByUsernameOrId(q));
             addRow.Add(tfFriend);
-            var btnAdd = new Button(() => svc?.AddFriendByUsernameOrId(tfFriend.value)) { text = "Kết Bạn" };
-            btnAdd.AddToClassList("btn-compact");
+            var btnAdd = new Button(() =>
+            {
+                if (!string.IsNullOrWhiteSpace(tfFriend.value))
+                {
+                    svc?.AddFriendByUsernameOrId(tfFriend.value);
+                    tfFriend.SetValueWithoutNotify("");
+                }
+            }) { name = "btn-add-friend", text = "+ Kết Bạn" };
+            btnAdd.AddToClassList("btn-primary");
+            btnAdd.style.paddingLeft = 12; btnAdd.style.paddingRight = 12; btnAdd.style.height = 30;
             addRow.Add(btnAdd);
-            meCard.Add(addRow);
-            body.Add(meCard);
+            var btnRef = new Button(() => svc?.RefreshFriendsAndDmSummary()) { text = "↻" };
+            btnRef.AddToClassList("btn-compact");
+            btnRef.style.marginLeft = 5; btnRef.style.height = 30;
+            addRow.Add(btnRef);
+            topBar.Add(codeRow);
+            topBar.Add(addRow);
+            body.Add(topBar);
 
-            var listCard = new VisualElement();
-            listCard.AddToClassList("card-light");
-            listCard.style.marginBottom = 8;
-            listCard.Add(new Label($"Danh Sách Đạo Hữu ({(svc != null ? svc.Friends.Count : 0)}):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13, marginBottom = 4 } });
+            // 2-COLUMN SPLIT SHELL: Left = Avatar+Name Friends List | Right = Private DM Chat + Quick Actions
+            var split = new VisualElement { name = "friends-split-shell" };
+            split.AddToClassList("friends-split-shell");
+
+            // === LEFT COLUMN: FRIENDS LIST WITH AVATAR + FRAME + ONLINE DOT ===
+            var leftCol = new VisualElement { name = "friends-left-col" };
+            leftCol.AddToClassList("friends-left-col");
+            leftCol.Add(new Label($"Đạo Hữu ({(svc != null ? svc.Friends.Count : 0)})")
+            {
+                style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 6, color = isLight ? new Color(0.52f, 0.30f, 0.04f) : new Color(0.95f, 0.80f, 0.44f) }
+            });
+
+            var leftScroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            leftScroll.style.flexGrow = 1;
+            leftScroll.style.maxHeight = 320;
 
             if (svc == null || svc.Friends.Count == 0)
             {
-                listCard.Add(new Label("Chưa có Đạo Hữu nào. Nhập tên tài khoản của bạn bè để kết bạn, Truyền Công, Hộ Pháp hoặc Nhắn Riêng!")
+                leftScroll.Add(new Label("Chưa có Đạo Hữu.\nNhập mã tài khoản phía trên để kết bạn!")
                 {
-                    style = { fontSize = 12.5f, whiteSpace = WhiteSpace.Normal }
+                    style = { fontSize = 11f, whiteSpace = WhiteSpace.Normal, color = isLight ? new Color(0.45f, 0.38f, 0.30f) : new Color(0.72f, 0.66f, 0.58f) }
                 });
             }
             else
             {
+                // Pending incoming requests first
                 foreach (var f in svc.Friends)
                 {
-                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.86f, 0.89f, 0.86f) } };
-                    string stLbl = f.state == 0 ? (f.online ? "Online" : "Offline") : f.state == 2 ? "Chờ chấp nhận" : "Đã gửi lời mời";
-                    row.Add(new Label($"{f.displayName} ({stLbl})") { enableRichText = false, style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold, flexGrow = 1, marginBottom = 2 } });
+                    if (f == null || f.state != 2) continue;
+                    var capF = f;
+                    var reqRow = new VisualElement();
+                    reqRow.AddToClassList("friends-item-btn");
+                    var av = BuildAvatarWithFrame(f.avatarId, (RemakeCharacterGender)Mathf.Clamp(f.gender, 0, 1), f.avatarFrame, 36f, 0.74f);
+                    av.style.marginRight = 6;
+                    reqRow.Add(av);
+                    var info = new VisualElement { style = { flexGrow = 1, flexShrink = 1, minWidth = 0 } };
+                    info.Add(new Label(f.displayName) { enableRichText = false, style = { fontSize = 11.5f, unityFontStyleAndWeight = FontStyle.Bold, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap } });
+                    info.Add(new Label("Lời mời kết bạn") { style = { fontSize = 9.5f, color = new Color(0.96f, 0.76f, 0.32f) } });
+                    reqRow.Add(info);
+                    var bAcc = new Button(() => svc.AddFriendByUsernameOrId(capF.userId)) { text = "Nhận" };
+                    bAcc.AddToClassList("btn-primary");
+                    bAcc.style.fontSize = 10f; bAcc.style.paddingLeft = 7; bAcc.style.paddingRight = 7; bAcc.style.paddingTop = 3; bAcc.style.paddingBottom = 3;
+                    reqRow.Add(bAcc);
+                    leftScroll.Add(reqRow);
+                }
 
-                    var acts = new VisualElement { style = { flexDirection = FlexDirection.Row } };
-                    if (f.state == 2)
+                // Mutual friends
+                foreach (var f in svc.Friends)
+                {
+                    if (f == null || f.state != 0) continue;
+                    var capF = f;
+                    bool isSel = activeFriend != null && activeFriend.userId == f.userId;
+                    var itemBtn = new Button(() =>
                     {
-                        var btnAcc = new Button(() => svc.AddFriendByUsernameOrId(f.userId)) { text = "Chấp Nhận" };
-                        btnAcc.AddToClassList("btn-compact");
-                        acts.Add(btnAcc);
-                    }
-                    else if (f.state == 0)
+                        RemakeAudioService.Instance?.PlayClick();
+                        svc.OpenDmConversation(capF.userId);
+                        Refresh();
+                    })
+                    { name = $"btn-friend-row-{f.username}" };
+                    itemBtn.AddToClassList("friends-item-btn");
+                    if (isSel) itemBtn.AddToClassList("selected");
+
+                    var avHost = new VisualElement { pickingMode = PickingMode.Ignore, style = { position = Position.Relative, marginRight = 7, flexShrink = 0 } };
+                    avHost.Add(BuildAvatarWithFrame(f.avatarId, (RemakeCharacterGender)Mathf.Clamp(f.gender, 0, 1), f.avatarFrame, 40f, 0.74f));
+                    var statusDot = new VisualElement
                     {
-                        var bTc = new Button(() => svc.TryTruyenCongWithFriend(f.displayName)) { text = "Truyền Công" };
-                        var bHp = new Button(() => svc.SendHoPhapAssist(f.userId, f.displayName)) { text = "Hộ Pháp" };
-                        var bDm = new Button(() => svc.OpenDmConversation(f.userId)) { text = "Nhắn" };
-                        foreach (var b in new[] { bTc, bHp, bDm }) { b.AddToClassList("btn-compact"); b.style.marginLeft = 3; b.style.fontSize = 10.5f; acts.Add(b); }
+                        pickingMode = PickingMode.Ignore,
+                        style =
+                        {
+                            position = Position.Absolute, right = 0, bottom = 0, width = 10, height = 10,
+                            borderTopLeftRadius = 5, borderTopRightRadius = 5, borderBottomLeftRadius = 5, borderBottomRightRadius = 5,
+                            backgroundColor = f.online ? new Color(0.22f, 0.84f, 0.46f) : new Color(0.50f, 0.50f, 0.52f),
+                            borderTopWidth = 1.5f, borderBottomWidth = 1.5f, borderLeftWidth = 1.5f, borderRightWidth = 1.5f,
+                            borderTopColor = Color.black, borderBottomColor = Color.black, borderLeftColor = Color.black, borderRightColor = Color.black
+                        }
+                    };
+                    avHost.Add(statusDot);
+                    itemBtn.Add(avHost);
+
+                    var info = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1, minWidth = 0, alignItems = Align.FlexStart } };
+                    info.Add(new Label(f.displayName)
+                    {
+                        enableRichText = false,
+                        pickingMode = PickingMode.Ignore,
+                        style = { fontSize = 11.8f, unityFontStyleAndWeight = FontStyle.Bold, unityTextAlign = TextAnchor.MiddleLeft, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap, width = Length.Percent(100) }
+                    });
+                    string realmSub = CultivationTable.GetRealmShortName(f.realmIndex, Math.Max(1, f.subStage));
+                    info.Add(new Label($"{realmSub} · {(f.online ? "Online" : "Offline")}")
+                    {
+                        pickingMode = PickingMode.Ignore,
+                        style = { fontSize = 9.5f, unityTextAlign = TextAnchor.MiddleLeft, color = f.online ? new Color(0.42f, 0.86f, 0.62f) : new Color(0.64f, 0.62f, 0.58f), overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap }
+                    });
+                    itemBtn.Add(info);
+
+                    if (f.hasUnreadDm)
+                    {
+                        var unreadDot = new VisualElement { pickingMode = PickingMode.Ignore };
+                        unreadDot.AddToClassList("badge-dot");
+                        unreadDot.style.position = Position.Relative;
+                        unreadDot.style.right = 0;
+                        unreadDot.style.top = 0;
+                        unreadDot.style.marginLeft = 4;
+                        itemBtn.Add(unreadDot);
                     }
-                    row.Add(acts);
-                    listCard.Add(row);
+                    leftScroll.Add(itemBtn);
+                }
+
+                // Outgoing pending requests
+                foreach (var f in svc.Friends)
+                {
+                    if (f == null || f.state != 1) continue;
+                    var outRow = new VisualElement();
+                    outRow.AddToClassList("friends-item-btn");
+                    outRow.style.opacity = 0.72f;
+                    var av = BuildAvatarWithFrame(f.avatarId, (RemakeCharacterGender)Mathf.Clamp(f.gender, 0, 1), f.avatarFrame, 34f, 0.74f);
+                    av.style.marginRight = 6;
+                    outRow.Add(av);
+                    var info = new VisualElement { style = { flexGrow = 1, minWidth = 0 } };
+                    info.Add(new Label(f.displayName) { enableRichText = false, style = { fontSize = 11f, unityFontStyleAndWeight = FontStyle.Bold } });
+                    info.Add(new Label("Đã gửi lời mời...") { style = { fontSize = 9.5f, color = new Color(0.76f, 0.72f, 0.64f) } });
+                    outRow.Add(info);
+                    leftScroll.Add(outRow);
                 }
             }
-            body.Add(listCard);
+            leftCol.Add(leftScroll);
+            split.Add(leftCol);
 
-            if (svc != null && !string.IsNullOrEmpty(svc.ActiveDmFriendId))
+            // === RIGHT COLUMN: PRIVATE DM CHAT + INTERACTION ACTIONS ===
+            var rightCol = new VisualElement { name = "friends-right-col" };
+            rightCol.AddToClassList("friends-right-col");
+
+            if (activeFriend != null)
             {
-                var dmCard = new VisualElement();
-                dmCard.AddToClassList("card-light");
-                dmCard.Add(new Label("Nhắn Riêng Đạo Hữu:") { style = { unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 4 } });
-                foreach (var dm in svc.ActiveDmHistory)
-                    dmCard.Add(new Label($"{dm.fromName}: {dm.message}") { enableRichText = false, style = { fontSize = 11, whiteSpace = WhiteSpace.Normal, marginBottom = 2 } });
+                var capTarget = activeFriend;
+                var chatHeader = new VisualElement
+                {
+                    style =
+                    {
+                        flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center, justifyContent = Justify.SpaceBetween,
+                        paddingBottom = 6, marginBottom = 6,
+                        borderBottomWidth = 1, borderBottomColor = new Color(0.62f, 0.50f, 0.34f, 0.45f)
+                    }
+                };
+                var hLeft = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginRight = 6 } };
+                var hAv = BuildAvatarWithFrame(activeFriend.avatarId, (RemakeCharacterGender)Mathf.Clamp(activeFriend.gender, 0, 1), activeFriend.avatarFrame, 38f, 0.74f);
+                hAv.style.marginRight = 7;
+                hLeft.Add(hAv);
+                var hMeta = new VisualElement();
+                hMeta.Add(new Label(activeFriend.displayName) { enableRichText = false, style = { fontSize = 13f, unityFontStyleAndWeight = FontStyle.Bold } });
+                hMeta.Add(new Label($"{CultivationTable.GetRealmShortName(activeFriend.realmIndex, Math.Max(1, activeFriend.subStage))} · Lực chiến {CultivationTable.FormatNumber(Math.Max(100, activeFriend.combatPower))}")
+                { style = { fontSize = 10f, color = isLight ? new Color(0.56f, 0.36f, 0.06f) : new Color(0.92f, 0.76f, 0.40f) } });
+                hLeft.Add(hMeta);
+                chatHeader.Add(hLeft);
 
-                var dmRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 6 } };
-                var tfDm = new TextField { value = "", maxLength = 200 };
-                tfDm.style.flexGrow = 1; tfDm.style.height = 30; tfDm.style.marginRight = 6;
-                BootOverlayController.AttachTouchKeyboard(tfDm, "Nhập Tin Nhắn Riêng", 200, 0);
-                dmRow.Add(tfDm);
-                var btnDmSend = new Button(() => { svc.SendDm(svc.ActiveDmFriendId, tfDm.value); tfDm.value = ""; }) { text = "Gửi DM" };
-                btnDmSend.AddToClassList("btn-compact");
-                dmRow.Add(btnDmSend);
-                dmCard.Add(dmRow);
-                body.Add(dmCard);
+                var hActs = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center } };
+                var bTc = new Button(() => svc.TryTruyenCongWithFriend(capTarget.displayName)) { text = "Truyền Công" };
+                var bHp = new Button(() => svc.SendHoPhapAssist(capTarget.userId, capTarget.displayName)) { text = "Hộ Pháp" };
+                var bDuel = new Button(() =>
+                {
+                    if (engine == null) return;
+                    svc.CachedProfiles.TryGetValue(capTarget.userId, out var prof);
+                    var opp = PvpFighterSnapshot.BuildFromProfileOrFallback(
+                        prof,
+                        capTarget.displayName,
+                        CultivationTable.GetRealmShortName(capTarget.realmIndex, Math.Max(1, capTarget.subStage)),
+                        Math.Max(250.0, capTarget.combatPower),
+                        capTarget.realmIndex,
+                        capTarget.gender,
+                        capTarget.avatarId,
+                        capTarget.avatarFrame);
+                    if (engine.TryStartPvpTurnBasedDuel(opp, isFriendlyDuel: true))
+                        OnRequestCloseDrawer?.Invoke();
+                }) { name = "btn-friend-spar-3d", text = "Tỷ Thí 3D" };
+                foreach (var b in new[] { bTc, bHp }) { b.AddToClassList("btn-compact"); b.style.fontSize = 10f; b.style.marginLeft = 4; b.style.marginTop = 2; hActs.Add(b); }
+                bDuel.AddToClassList("btn-primary"); bDuel.style.fontSize = 10f; bDuel.style.paddingLeft = 8; bDuel.style.paddingRight = 8; bDuel.style.marginLeft = 4; bDuel.style.marginTop = 2;
+                hActs.Add(bDuel);
+                chatHeader.Add(hActs);
+                rightCol.Add(chatHeader);
+
+                var dmScroll = new ScrollView(ScrollViewMode.Vertical) { name = "friends-dm-scroll", horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+                dmScroll.style.flexGrow = 1;
+                dmScroll.style.minHeight = 190;
+                dmScroll.style.maxHeight = 260;
+                dmScroll.style.marginBottom = 6;
+                var dmFeed = new VisualElement { name = "friends-dm-feed", style = { flexDirection = FlexDirection.Column, paddingRight = 4 } };
+                dmScroll.Add(dmFeed);
+                PopulateFriendsDmFeed(dmFeed, dmScroll, svc);
+                rightCol.Add(dmScroll);
+
+                // Bottom Private Chat Input Bar (Native Vietnamese IME — ZERO 'Gõ TV' button!)
+                var dmInputRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
+                var tfDm = new TextField { name = "friends-dm-input", value = _friendsDmDraft, maxLength = 200 };
+                tfDm.style.flexGrow = 1; tfDm.style.height = 32; tfDm.style.marginRight = 5;
+                void SubmitDm(string msg)
+                {
+                    if (string.IsNullOrWhiteSpace(msg)) return;
+                    svc.SendDm(capTarget.userId, msg);
+                    _friendsDmDraft = "";
+                    tfDm.SetValueWithoutNotify("");
+                    BootOverlayController.SyncActiveInlineVietnameseInputValue("");
+                }
+                BootOverlayController.AttachInlineVietnameseInput(tfDm, $"Nhắn riêng cho {activeFriend.displayName}...", 200, SubmitDm, v => _friendsDmDraft = v);
+                dmInputRow.Add(tfDm);
+
+                var btnDmEmote = new Button(() => { _friendsEmoteTrayOpen = !_friendsEmoteTrayOpen; Refresh(); });
+                btnDmEmote.AddToClassList("wc-emote-btn");
+                var dmEmIco = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 22, height = 22 } };
+                dmEmIco.AddToClassList("art-slot");
+                CodexArtLoader.ApplyIconOrPlaceholder(dmEmIco, "ChatEmotes/emote_01", "");
+                btnDmEmote.Add(dmEmIco);
+                dmInputRow.Add(btnDmEmote);
+
+                var btnDmSend = new Button(() => SubmitDm(tfDm.value)) { name = "btn-friends-dm-send", text = "Gửi" };
+                btnDmSend.AddToClassList("btn-primary");
+                btnDmSend.style.height = 32; btnDmSend.style.paddingLeft = 14; btnDmSend.style.paddingRight = 14;
+                dmInputRow.Add(btnDmSend);
+                rightCol.Add(dmInputRow);
+
+                if (_friendsEmoteTrayOpen)
+                {
+                    var tray = new VisualElement();
+                    tray.AddToClassList("wc-emote-tray");
+                    for (int e = 0; e < CultivationTable.ChatEmoteCatalog.Length; e++)
+                    {
+                        var emMeta = CultivationTable.ChatEmoteCatalog[e];
+                        var eb = new Button(() =>
+                        {
+                            string next = string.IsNullOrEmpty(_friendsDmDraft) ? emMeta.code : (_friendsDmDraft + " " + emMeta.code);
+                            if (next.Length <= 200)
+                            {
+                                _friendsDmDraft = next;
+                                tfDm.SetValueWithoutNotify(next);
+                                BootOverlayController.SyncActiveInlineVietnameseInputValue(next);
+                            }
+                        });
+                        eb.AddToClassList("wc-emote-item-btn");
+                        var ico = new VisualElement { pickingMode = PickingMode.Ignore, style = { width = 26, height = 26 } };
+                        ico.AddToClassList("art-slot");
+                        CodexArtLoader.ApplyIconOrPlaceholder(ico, emMeta.codexKey, "");
+                        eb.Add(ico);
+                        tray.Add(eb);
+                    }
+                    rightCol.Add(tray);
+                }
             }
+            else
+            {
+                var emptyBox = new VisualElement { style = { flexGrow = 1, alignItems = Align.Center, justifyContent = Justify.Center, paddingTop = 40, paddingBottom = 40 } };
+                emptyBox.Add(HeadingLabel("Khung Trò Chuyện Riêng Đạo Hữu", 15f));
+                emptyBox.Add(new Label("Kết bạn và chọn Đạo Hữu ở cột bên trái để nhắn tin riêng Tiếng Việt, tặng Truyền Công, Hộ Pháp Đột Phá hoặc Tỷ Thí 3D!")
+                {
+                    style = { fontSize = 11.5f, whiteSpace = WhiteSpace.Normal, unityTextAlign = TextAnchor.MiddleCenter, marginTop = 6, maxWidth = 280 }
+                });
+                rightCol.Add(emptyBox);
+            }
+
+            split.Add(rightCol);
+            body.Add(split);
             ApplyDarkThemeContrastPass(body);
         }
 
@@ -5099,37 +5559,62 @@ namespace KhiVanChiTu.Remake
                 var rivalCard = new VisualElement();
                 rivalCard.AddToClassList("card-light");
                 rivalCard.style.marginBottom = 8;
-                rivalCard.Add(new Label("Đối Thủ Luận Kiếm Hôm Nay (Bất Đồng Bộ):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6 } });
+                rivalCard.Add(new Label("Đối Thủ Luận Kiếm (Đấu Theo Lượt 3D Trên Luận Kiếm Đài Riêng):") { style = { unityFontStyleAndWeight = FontStyle.Bold, fontSize = 13.5f, marginBottom = 6, whiteSpace = WhiteSpace.Normal } });
 
-                var rivals = new List<(string name, string realm, double power)>();
+                var rivals = new List<PvpFighterSnapshot>();
                 var online = RemakeOnlineService.Instance;
                 if (online != null && online.IsConnected && online.Leaderboards.TryGetValue("thien_kieu", out var lbRows))
                 {
+                    var missingIds = new List<string>();
                     for (int i = 0; i < lbRows.Count && rivals.Count < 4; i++)
                     {
                         if (lbRows[i].ownerId == online.MyUserId) continue;
-                        rivals.Add((lbRows[i].displayName, lbRows[i].realmMeta, Math.Max(100, lbRows[i].subscore)));
+                        online.CachedProfiles.TryGetValue(lbRows[i].ownerId, out var prof);
+                        if (prof == null && !string.IsNullOrEmpty(lbRows[i].ownerId))
+                            missingIds.Add(lbRows[i].ownerId);
+                        rivals.Add(PvpFighterSnapshot.BuildFromProfileOrFallback(
+                            prof,
+                            lbRows[i].displayName,
+                            lbRows[i].realmMeta,
+                            Math.Max(100, lbRows[i].subscore),
+                            save.realmIndex,
+                            lbRows[i].gender,
+                            lbRows[i].avatarId,
+                            lbRows[i].avatarFrame));
                     }
+                    if (missingIds.Count > 0)
+                        online.FetchPublicProfilesBatch(missingIds);
                 }
                 if (rivals.Count == 0)
                 {
                     string rName = CultivationTable.RealmNames[Mathf.Clamp(save.realmIndex, 0, 8)];
-                    rivals.Add(("Bạch Ngọc Kiếm Khách", $"{rName} T4", Math.Round(myPower * 0.82)));
-                    rivals.Add(("Thanh Phong Đạo Quân", $"{rName} T6", Math.Round(myPower * 0.96)));
-                    rivals.Add(("Tử Tiêu Chân Nhân", $"{rName} T8", Math.Round(myPower * 1.12)));
-                    rivals.Add(("Thái Hư Kiếm Chủ", $"{rName} T10", Math.Round(myPower * 1.32)));
+                    rivals.Add(PvpFighterSnapshot.BuildFromProfileOrFallback(null, "Bạch Ngọc Kiếm Khách", $"{rName} T4", Math.Round(myPower * 0.82), save.realmIndex, 1, 1, 3));
+                    rivals.Add(PvpFighterSnapshot.BuildFromProfileOrFallback(null, "Thanh Phong Đạo Quân", $"{rName} T6", Math.Round(myPower * 0.96), save.realmIndex, 0, 2, 4));
+                    rivals.Add(PvpFighterSnapshot.BuildFromProfileOrFallback(null, "Tử Tiêu Chân Nhân", $"{rName} T8", Math.Round(myPower * 1.12), save.realmIndex, 1, 5, 8));
+                    rivals.Add(PvpFighterSnapshot.BuildFromProfileOrFallback(null, "Thái Hư Kiếm Chủ", $"{rName} T10", Math.Round(myPower * 1.32), save.realmIndex, 0, 10, 9));
                 }
 
                 foreach (var rv in rivals)
                 {
-                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 6, paddingBottom = 5, borderBottomWidth = 1, borderBottomColor = new Color(0.32f, 0.26f, 0.22f) } };
-                    var left = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
-                    left.Add(new Label($"{rv.name} [{rv.realm}]") { style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold } });
-                    left.Add(new Label($"Lực chiến ước tính: {CultivationTable.FormatNumber(rv.power)}") { style = { fontSize = 11.5f, color = new Color(0.76f, 0.70f, 0.60f) } });
+                    var capRv = rv;
+                    var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, justifyContent = Justify.SpaceBetween, marginBottom = 7, paddingBottom = 6, borderBottomWidth = 1, borderBottomColor = new Color(0.32f, 0.26f, 0.22f) } };
+                    var av = BuildAvatarWithFrame(rv.avatarId, rv.gender, rv.avatarFrame, 44f, 0.74f);
+                    av.style.marginRight = 9;
+                    row.Add(av);
+
+                    var left = new VisualElement { style = { flexGrow = 1, flexShrink = 1, marginRight = 6 } };
+                    left.Add(new Label($"{rv.daoName} [{rv.realmText}]") { enableRichText = false, style = { fontSize = 12.5f, unityFontStyleAndWeight = FontStyle.Bold } });
+                    left.Add(new Label($"Lực chiến: {CultivationTable.FormatNumber(rv.combatPower)} · HP {CultivationTable.FormatNumber(rv.maxHp)} · Công {CultivationTable.FormatNumber(rv.atk)}")
+                    { style = { fontSize = 11f, color = new Color(0.76f, 0.70f, 0.60f), whiteSpace = WhiteSpace.Normal } });
                     row.Add(left);
-                    var fightBtn = new Button(() => { engine.TryChallengePvpOpponent(rv.name, rv.power); Refresh(); }) { text = "Tỷ Thí" };
+
+                    var fightBtn = new Button(() =>
+                    {
+                        if (engine.TryStartPvpTurnBasedDuel(capRv, isFriendlyDuel: false))
+                            OnRequestCloseDrawer?.Invoke();
+                    }) { text = "Tỷ Thí 3D" };
                     fightBtn.AddToClassList("btn-primary");
-                    fightBtn.style.paddingLeft = 16; fightBtn.style.paddingRight = 16; fightBtn.style.paddingTop = 5; fightBtn.style.paddingBottom = 5;
+                    fightBtn.style.paddingLeft = 14; fightBtn.style.paddingRight = 14; fightBtn.style.paddingTop = 6; fightBtn.style.paddingBottom = 6;
                     fightBtn.EnableInClassList("btn-unaffordable", !(unlocked && save.pvpDailyRemaining > 0));
                     row.Add(fightBtn);
                     rivalCard.Add(row);
@@ -5481,19 +5966,8 @@ namespace KhiVanChiTu.Remake
             hero.style.alignItems = Align.Stretch;
 
             var topRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center } };
-            var avWrap = new VisualElement { style = { width = 76, height = 76, minWidth = 76, minHeight = 76, marginRight = 12, alignItems = Align.Center, justifyContent = Justify.Center, flexShrink = 0 } };
-            var avPort = new VisualElement { style = { width = 64, height = 64, borderTopLeftRadius = 32, borderTopRightRadius = 32, borderBottomLeftRadius = 32, borderBottomRightRadius = 32, backgroundColor = new Color(0.11f, 0.08f, 0.07f), overflow = Overflow.Hidden } };
-            avPort.AddToClassList("art-slot");
-            avPort.AddToClassList("art-slot-cover");
-            CodexArtLoader.ApplyIconOrPlaceholder(avPort, CultivationTable.GetPortraitCodexKey(save.gender), "", "CharacterPortrait");
-            var avFrame = new VisualElement { pickingMode = PickingMode.Ignore };
-            avFrame.AddToClassList("full-screen");
-            avFrame.AddToClassList("art-slot");
-            string fKey = CultivationTable.GetAvatarFrameCodexKey(save.equippedAvatarFrame);
-            if (!string.IsNullOrEmpty(fKey))
-                CodexArtLoader.ApplyIconOrPlaceholder(avFrame, fKey, "");
-            avWrap.Add(avPort);
-            avWrap.Add(avFrame);
+            var avWrap = BuildAvatarWithFrame(save.equippedAvatarId, save.gender, save.equippedAvatarFrame, 84f, 0.74f);
+            avWrap.style.marginRight = 12;
             topRow.Add(avWrap);
 
             var metaCol = new VisualElement { style = { flexGrow = 1, flexShrink = 1 } };
@@ -5536,6 +6010,127 @@ namespace KhiVanChiTu.Remake
             topRow.Add(metaCol);
             hero.Add(topRow);
             body.Add(hero);
+
+            // 1B. AVATAR & AVATAR FRAME CUSTOMIZATION (12 Generated Avatars + 12 Generated Frames + 2 VIP Frames)
+            void RefreshDetail() => ScheduleRebuild(body, () => BuildCharacterDetail(body, onNavigate));
+            save.unlockedFramesMask |= CultivationTable.FreeAvatarFramesMask;
+
+            var custCard = new VisualElement { name = "character-avatar-customize-card" };
+            custCard.AddToClassList("card-light");
+            custCard.style.marginBottom = 8;
+
+            var custHeader = new VisualElement { style = { flexDirection = FlexDirection.Row, justifyContent = Justify.SpaceBetween, alignItems = Align.Center, marginBottom = 6, flexWrap = Wrap.Wrap } };
+            custHeader.Add(HeadingLabel("Trang Trí Avatar & Khung Avatar", 15.5f));
+            var custTabs = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            var tabAv = new Button(() => { _uiAvatarCustomizeTab = 0; RefreshDetail(); }) { name = "btn-tab-select-avatar", text = $"Ảnh Đại Diện ({CultivationTable.AvatarCatalog.Length})" };
+            var tabFr = new Button(() => { _uiAvatarCustomizeTab = 1; RefreshDetail(); }) { name = "btn-tab-select-frame", text = $"Khung Avatar ({CultivationTable.AvatarFrameCatalog.Length})" };
+            tabAv.AddToClassList("btn-compact");
+            tabFr.AddToClassList("btn-compact");
+            tabAv.EnableInClassList("selected", _uiAvatarCustomizeTab == 0);
+            tabFr.EnableInClassList("selected", _uiAvatarCustomizeTab == 1);
+            tabAv.style.marginRight = 5;
+            custTabs.Add(tabAv);
+            custTabs.Add(tabFr);
+            custHeader.Add(custTabs);
+            custCard.Add(custHeader);
+
+            var custGrid = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            if (_uiAvatarCustomizeTab == 0)
+            {
+                for (int i = 0; i < CultivationTable.AvatarCatalog.Length; i++)
+                {
+                    var avMeta = CultivationTable.AvatarCatalog[i];
+                    bool isSel = save.equippedAvatarId == avMeta.id;
+                    var tileBtn = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        engine.TryEquipAvatar(avMeta.id);
+                        RemakeOnlineService.Instance?.MarkCloudDirty();
+                        RefreshDetail();
+                    })
+                    {
+                        name = $"btn-choose-avatar-{avMeta.id}",
+                        style =
+                        {
+                            width = 86,
+                            height = 98,
+                            paddingTop = 5, paddingBottom = 4, paddingLeft = 3, paddingRight = 3,
+                            marginRight = 5, marginBottom = 5,
+                            alignItems = Align.Center, justifyContent = Justify.Center,
+                            backgroundColor = isSel ? new Color(0.24f, 0.19f, 0.11f, 0.96f) : new Color(0.13f, 0.10f, 0.09f, 0.90f)
+                        }
+                    };
+                    SetBorderAndRadius(tileBtn, isSel ? new Color(0.92f, 0.72f, 0.24f) : new Color(0.42f, 0.34f, 0.26f), isSel ? 2f : 1f, 9f);
+                    var preview = BuildAvatarWithFrame(avMeta.id, save.gender, save.equippedAvatarFrame, 56f, 0.74f);
+                    tileBtn.Add(preview);
+                    var nameLbl = new Label(avMeta.name)
+                    {
+                        pickingMode = PickingMode.Ignore,
+                        style =
+                        {
+                            fontSize = 9.2f,
+                            marginTop = 3,
+                            unityTextAlign = TextAnchor.MiddleCenter,
+                            whiteSpace = WhiteSpace.Normal,
+                            color = isSel ? new Color(0.98f, 0.85f, 0.44f) : new Color(0.90f, 0.86f, 0.78f),
+                            unityFontStyleAndWeight = isSel ? FontStyle.Bold : FontStyle.Normal
+                        }
+                    };
+                    tileBtn.Add(nameLbl);
+                    custGrid.Add(tileBtn);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < CultivationTable.AvatarFrameCatalog.Length; i++)
+                {
+                    var frMeta = CultivationTable.AvatarFrameCatalog[i];
+                    bool unlocked = (save.unlockedFramesMask & (1 << frMeta.id)) != 0;
+                    bool isSel = save.equippedAvatarFrame == frMeta.id;
+                    var tileBtn = new Button(() =>
+                    {
+                        RemakeAudioService.Instance?.PlayClick();
+                        if (engine.TryEquipAvatarFrame(frMeta.id))
+                        {
+                            RemakeOnlineService.Instance?.MarkCloudDirty();
+                            RefreshDetail();
+                        }
+                    })
+                    {
+                        name = $"btn-choose-frame-{frMeta.id}",
+                        style =
+                        {
+                            width = 86,
+                            height = 104,
+                            paddingTop = 5, paddingBottom = 4, paddingLeft = 3, paddingRight = 3,
+                            marginRight = 5, marginBottom = 5,
+                            alignItems = Align.Center, justifyContent = Justify.Center,
+                            opacity = unlocked ? 1f : 0.56f,
+                            backgroundColor = isSel ? new Color(0.24f, 0.19f, 0.11f, 0.96f) : new Color(0.13f, 0.10f, 0.09f, 0.90f)
+                        }
+                    };
+                    SetBorderAndRadius(tileBtn, isSel ? new Color(0.92f, 0.72f, 0.24f) : new Color(0.42f, 0.34f, 0.26f), isSel ? 2f : 1f, 9f);
+                    var preview = BuildAvatarWithFrame(save.equippedAvatarId, save.gender, frMeta.id, 58f, 0.74f);
+                    tileBtn.Add(preview);
+                    var nameLbl = new Label(unlocked ? frMeta.name : $"{frMeta.name}\n({frMeta.prestigeCost} ĐKV)")
+                    {
+                        pickingMode = PickingMode.Ignore,
+                        style =
+                        {
+                            fontSize = 9.0f,
+                            marginTop = 3,
+                            unityTextAlign = TextAnchor.MiddleCenter,
+                            whiteSpace = WhiteSpace.Normal,
+                            color = isSel ? new Color(0.98f, 0.85f, 0.44f) : unlocked ? new Color(0.90f, 0.86f, 0.78f) : new Color(0.86f, 0.62f, 0.42f),
+                            unityFontStyleAndWeight = isSel ? FontStyle.Bold : FontStyle.Normal
+                        }
+                    };
+                    tileBtn.Add(nameLbl);
+                    custGrid.Add(tileBtn);
+                }
+            }
+            custCard.Add(custGrid);
+            body.Add(custCard);
 
             // 2. DETAILED COMBAT & CULTIVATION STATS (2-Column Grid)
             var statCard = new VisualElement();

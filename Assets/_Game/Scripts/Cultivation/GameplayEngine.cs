@@ -763,7 +763,7 @@ namespace KhiVanChiTu.Remake
                     AdvanceBossShieldCycle(dt);
                 }
             }
-            else if (ActiveArenaMode != RemakeArenaMode.Campaign)
+            else if (ActiveArenaMode != RemakeArenaMode.Campaign && ActiveArenaMode != RemakeArenaMode.PvpDuel)
             {
                 ChallengeModeTimeRemaining -= dt;
                 if (ChallengeModeTimeRemaining <= 0f)
@@ -4868,6 +4868,128 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public PvpBattleReport PendingPvpBattleReport { get; private set; }
+        private bool _pvpReportFinalized;
+
+        public bool TryStartPvpTurnBasedDuel(PvpFighterSnapshot opponentSnap, bool isFriendlyDuel = false)
+        {
+            var save = SaveService.Current;
+            if (opponentSnap == null) return false;
+            if (!isFriendlyDuel)
+            {
+                if (!CultivationTable.IsFeatureUnlocked(RemakeFeatureId.PvpArena, save.realmIndex, save.subStage))
+                {
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Luận Kiếm Đài mở ở Nguyên Anh Tầng 5!", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+                EnsureDailyPvpReset();
+                if (save.pvpDailyRemaining <= 0)
+                {
+                    Notify(RemakeNotifyCategory.ImmortalGate, "Đã hết 5 lượt Luận Kiếm hôm nay! Quay lại ngày mai.", true, RemakeNotifyZone.DrawerInline);
+                    return false;
+                }
+            }
+
+            if (ActiveArenaMode != RemakeArenaMode.Campaign || IsInTribulation || IsRespawning)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Hãy hoàn tất hoạt động hiện tại trước khi lên Luận Kiếm Đài!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
+
+            if (!isFriendlyDuel)
+            {
+                save.pvpDailyRemaining = Mathf.Max(0, save.pvpDailyRemaining - 1);
+                SaveService.Save();
+            }
+
+            var playerSnap = PvpFighterSnapshot.BuildFromLocalPlayer(save, this);
+            int seed = Environment.TickCount ^ (opponentSnap.daoName != null ? opponentSnap.daoName.GetHashCode() : 17);
+            PendingPvpBattleReport = PvpTurnBattleSimulator.Simulate(
+                playerSnap,
+                opponentSnap,
+                seed,
+                isFriendlyDuel,
+                GetCurrentStageSpec().linhThachPerKill);
+            _pvpReportFinalized = false;
+
+            ActiveArenaMode = RemakeArenaMode.PvpDuel;
+            SetActiveBoss(false, "", 0, 0);
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
+
+            if (SceneFlowController.Instance != null && SceneFlowController.Instance.IsInGame)
+            {
+                bool switched = SceneFlowController.Instance.SwitchToArenaScene(
+                    SceneFlowController.WorldPvpArenaScene,
+                    $"Luận Kiếm Đài · {opponentSnap.daoName}",
+                    onFailed: () =>
+                    {
+                        FinalizePvpDuelResult(PendingPvpBattleReport);
+                        ActiveArenaMode = RemakeArenaMode.Campaign;
+                        OnStageChanged?.Invoke();
+                    });
+                if (!switched)
+                {
+                    FinalizePvpDuelResult(PendingPvpBattleReport);
+                    ActiveArenaMode = RemakeArenaMode.Campaign;
+                    OnStageChanged?.Invoke();
+                }
+                else if (SceneFlowController.Instance.ActiveWorldSceneName == SceneFlowController.WorldPvpArenaScene && PvpDuelArenaController.Instance != null)
+                {
+                    PvpDuelArenaController.Instance.BeginDuelPlayback(PendingPvpBattleReport);
+                }
+            }
+            else
+            {
+                // Headless / EditMode fallback: apply result immediately
+                FinalizePvpDuelResult(PendingPvpBattleReport);
+                ActiveArenaMode = RemakeArenaMode.Campaign;
+            }
+            return true;
+        }
+
+        public void FinalizePvpDuelResult(PvpBattleReport report)
+        {
+            if (report == null || _pvpReportFinalized) return;
+            _pvpReportFinalized = true;
+            var save = SaveService.Current;
+            if (!report.isFriendlyDuel)
+            {
+                if (report.playerWon)
+                {
+                    save.pvpWins++;
+                    save.swordPrestigePoints += report.prestigeEarned;
+                    save.linhThach += report.linhThachEarned;
+                    RemakeAudioService.Instance?.PlayBreakthrough();
+                }
+                else
+                {
+                    save.swordPrestigePoints += report.prestigeEarned;
+                    RemakeAudioService.Instance?.PlayClick();
+                }
+                SaveService.Save();
+            }
+            else
+            {
+                if (report.playerWon) RemakeAudioService.Instance?.PlayBreakthrough();
+                else RemakeAudioService.Instance?.PlayClick();
+            }
+            OnStatsChanged?.Invoke();
+        }
+
+        public void ExitPvpDuelToCampaign()
+        {
+            if (PendingPvpBattleReport != null && !_pvpReportFinalized)
+                FinalizePvpDuelResult(PendingPvpBattleReport);
+            PendingPvpBattleReport = null;
+            ActiveArenaMode = RemakeArenaMode.Campaign;
+            PlayerCurrentHp = PlayerMaxHp;
+            SetActiveBoss(false, "", 0, 0);
+            SyncArenaOrReturnToCampaignScene();
+            OnStageChanged?.Invoke();
+            OnStatsChanged?.Invoke();
+        }
+
         public bool TryChallengePvpOpponent(string opponentName, double opponentPower)
         {
             var save = SaveService.Current;
@@ -4882,32 +5004,9 @@ namespace KhiVanChiTu.Remake
                 Notify(RemakeNotifyCategory.ImmortalGate, "Đã hết 5 lượt Luận Kiếm hôm nay! Quay lại ngày mai.", true);
                 return false;
             }
-            save.pvpDailyRemaining--;
-            double myPower = GetPlayerCombatPowerEstimate();
-            double ratio = myPower / Math.Max(1.0, opponentPower);
-            float winChance = Mathf.Clamp((float)(0.50 + (ratio - 1.0) * 0.65), 0.12f, 0.96f);
-            bool won = UnityEngine.Random.value <= winChance;
-            if (won)
-            {
-                save.pvpWins++;
-                int prestige = 85;
-                double lt = Math.Round(GetCurrentStageSpec().linhThachPerKill * 24);
-                save.swordPrestigePoints += prestige;
-                save.linhThach += lt;
-                RemakeAudioService.Instance?.PlayBreakthrough();
-                Notify(RemakeNotifyCategory.ImmortalGate, $"Chiến thắng {opponentName}! +{prestige} Kiếm Vọng & +{CultivationTable.FormatNumber(lt)} LT!");
-                RemakeOnlineService.Instance?.BroadcastThienDaoAnnouncement($"{save.daoName} vừa đánh bại {opponentName} tại Luận Kiếm Đài!");
-            }
-            else
-            {
-                int prestige = 30;
-                save.swordPrestigePoints += prestige;
-                RemakeAudioService.Instance?.PlayClick();
-                Notify(RemakeNotifyCategory.ImmortalGate, $"Thất bại trước {opponentName}! Nhận +{prestige} Kiếm Vọng an ủi.", true);
-            }
-            SaveService.Save();
-            OnStatsChanged?.Invoke();
-            return won;
+            var opp = PvpFighterSnapshot.BuildFromProfileOrFallback(null, opponentName, CultivationTable.GetRealmShortName(save.realmIndex, save.subStage), opponentPower, save.realmIndex);
+            if (!TryStartPvpTurnBasedDuel(opp, isFriendlyDuel: false)) return false;
+            return PendingPvpBattleReport != null ? PendingPvpBattleReport.playerWon : true;
         }
 
         public bool TryBuyPvpReward(int rewardIdx)
@@ -4952,15 +5051,83 @@ namespace KhiVanChiTu.Remake
         public bool TryEquipAvatarFrame(int frameId)
         {
             var save = SaveService.Current;
-            int bit = 1 << Mathf.Clamp(frameId, 0, 2);
-            if ((save.unlockedFramesMask & bit) == 0) return false;
-            int clamped = Mathf.Clamp(frameId, 0, 2);
+            save.unlockedFramesMask |= CultivationTable.FreeAvatarFramesMask;
+            int clamped = Mathf.Clamp(frameId, 0, CultivationTable.MaxAvatarFrameId);
+            int bit = 1 << clamped;
+            if ((save.unlockedFramesMask & bit) == 0)
+            {
+                Notify(RemakeNotifyCategory.ImmortalGate, "Khung VIP này cần mở khóa tại Tiệm Kiếm Vọng (Luận Kiếm Đài)!", true, RemakeNotifyZone.DrawerInline);
+                return false;
+            }
             if (save.equippedAvatarFrame == clamped) return true;
             save.equippedAvatarFrame = clamped;
             SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();
-            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Khung Avatar!");
+            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Khung Avatar mới!", false, RemakeNotifyZone.DrawerInline);
             return true;
+        }
+
+        public bool TryEquipAvatar(int avatarId)
+        {
+            var save = SaveService.Current;
+            int clamped = Mathf.Clamp(avatarId, 0, CultivationTable.MaxAvatarId);
+            if (save.equippedAvatarId == clamped) return true;
+            save.equippedAvatarId = clamped;
+            SaveService.RequestDeferredSave();
+            OnStatsChanged?.Invoke();
+            Notify(RemakeNotifyCategory.QuestDiary, "Đã đổi Ảnh Đại Diện mới!", false, RemakeNotifyZone.DrawerInline);
+            return true;
+        }
+
+        public bool HasUnseenEquipment()
+        {
+            var save = SaveService.Current;
+            if (save == null || save.equipmentBag == null || save.equipmentBag.Count == 0) return false;
+            if (save.seenEquipmentUids == null) save.seenEquipmentUids = new List<string>();
+            for (int i = 0; i < save.equipmentBag.Count; i++)
+            {
+                var item = save.equipmentBag[i];
+                if (item == null || string.IsNullOrEmpty(item.uid)) continue;
+                if (!save.seenEquipmentUids.Contains(item.uid))
+                    return true;
+            }
+            return false;
+        }
+
+        public void MarkAllEquipmentSeen()
+        {
+            var save = SaveService.Current;
+            if (save == null || save.equipmentBag == null) return;
+            if (save.seenEquipmentUids == null) save.seenEquipmentUids = new List<string>();
+            bool changed = false;
+            // Prune stale UIDs no longer in bag so list never grows unbounded
+            var bagSet = new HashSet<string>();
+            for (int i = 0; i < save.equipmentBag.Count; i++)
+            {
+                var it = save.equipmentBag[i];
+                if (it != null && !string.IsNullOrEmpty(it.uid)) bagSet.Add(it.uid);
+            }
+            for (int i = save.seenEquipmentUids.Count - 1; i >= 0; i--)
+            {
+                if (!bagSet.Contains(save.seenEquipmentUids[i]))
+                {
+                    save.seenEquipmentUids.RemoveAt(i);
+                    changed = true;
+                }
+            }
+            foreach (string uid in bagSet)
+            {
+                if (!save.seenEquipmentUids.Contains(uid))
+                {
+                    save.seenEquipmentUids.Add(uid);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                SaveService.RequestDeferredSave();
+                OnStatsChanged?.Invoke();
+            }
         }
 
         private void CheckMindCalmReset()

@@ -716,7 +716,7 @@ namespace KhiVanChiTu.Remake
                 _btnPlayContinue.text = $"VÀO NHANH · {save.daoName} (Ô #{SaveService.ActiveSlotIndex + 1})";
             }
 
-            CodexArtLoader.ApplyIconOrPlaceholder(_portraitSlot, CultivationTable.GetPortraitCodexKey(save.gender), "[Chân Dung]", "CharacterPortrait");
+            CodexArtLoader.ApplyIconOrPlaceholder(_portraitSlot, CultivationTable.GetAvatarCodexKey(save.equippedAvatarId, save.gender), "[Chân Dung]", "CharacterPortrait");
             CodexArtLoader.ApplyIconOrPlaceholder(_avatarFrameSlot, CultivationTable.GetAvatarFrameCodexKey(save.equippedAvatarFrame), "");
 
             RefreshAuthTab();

@@ -233,6 +233,7 @@ namespace KhiVanChiTu.Remake.Editor
                     ScenesRoot + "/06_World_Secret_SwordTomb.unity",
                     ScenesRoot + "/07_World_Secret_HerbGarden.unity",
                     ScenesRoot + "/08_World_Secret_OreCavern.unity",
+                    ScenesRoot + "/09_World_PvpArena.unity",
                     ScenesRoot + "/99_UI_Overlay.unity"
                 };
 
@@ -2302,6 +2303,7 @@ namespace KhiVanChiTu.Remake.Editor
                 new EditorBuildSettingsScene(ScenesRoot + "/06_World_Secret_SwordTomb.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/07_World_Secret_HerbGarden.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/08_World_Secret_OreCavern.unity", true),
+                new EditorBuildSettingsScene(ScenesRoot + "/09_World_PvpArena.unity", true),
                 new EditorBuildSettingsScene(ScenesRoot + "/99_UI_Overlay.unity", true)
             };
             EditorUtility.SetDirty(bp);

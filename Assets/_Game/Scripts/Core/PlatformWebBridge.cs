@@ -12,7 +12,11 @@ namespace KhiVanChiTu.Remake
         public static bool IsIndexedDbHydrated { get; private set; } = true;
 
         private Action<string> _pendingTextCallback;
+        private Action<string> _inlineOnChange;
+        private Action<string> _inlineOnSubmit;
+        private Action<string> _inlineOnBlur;
         private bool _webSuspended;
+        public bool IsInlineWebInputOpen { get; private set; }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")]
@@ -41,6 +45,21 @@ namespace KhiVanChiTu.Remake
 
         [DllImport("__Internal")]
         private static extern void WebGLBridge_Vibrate(int ms);
+
+        [DllImport("__Internal")]
+        private static extern int WebGLBridge_OpenInlineInput(
+            string go, string onChange, string onSubmit, string onBlur,
+            string initialValue, string placeholder, int maxLength,
+            float nx, float ny, float nw, float nh, int isLight);
+
+        [DllImport("__Internal")]
+        private static extern void WebGLBridge_UpdateInlineInputRect(float nx, float ny, float nw, float nh, int isLight);
+
+        [DllImport("__Internal")]
+        private static extern void WebGLBridge_SetInlineInputValue(string value);
+
+        [DllImport("__Internal")]
+        private static extern void WebGLBridge_CloseInlineInput();
 #endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -136,6 +155,86 @@ namespace KhiVanChiTu.Remake
                 try { WebGLBridge_Vibrate(Mathf.Clamp(ms, 8, 60)); } catch { }
             }
 #endif
+        }
+
+        public bool TryOpenInlineWebInput(
+            string initialValue,
+            string placeholder,
+            int maxLength,
+            Rect normalizedTopLeftRect,
+            bool isLightTheme,
+            Action<string> onChange,
+            Action<string> onSubmit,
+            Action<string> onBlur = null)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            _inlineOnChange = onChange;
+            _inlineOnSubmit = onSubmit;
+            _inlineOnBlur = onBlur;
+            int ok = WebGLBridge_OpenInlineInput(
+                gameObject.name,
+                nameof(OnInlineInputChanged),
+                nameof(OnInlineInputSubmitted),
+                nameof(OnInlineInputBlurred),
+                initialValue ?? "",
+                placeholder ?? "",
+                maxLength,
+                normalizedTopLeftRect.x,
+                normalizedTopLeftRect.y,
+                normalizedTopLeftRect.width,
+                normalizedTopLeftRect.height,
+                isLightTheme ? 1 : 0);
+            IsInlineWebInputOpen = ok == 1;
+            return IsInlineWebInputOpen;
+#else
+            return false;
+#endif
+        }
+
+        public void UpdateInlineWebInputRect(Rect normalizedTopLeftRect, bool isLightTheme)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!IsInlineWebInputOpen) return;
+            WebGLBridge_UpdateInlineInputRect(
+                normalizedTopLeftRect.x,
+                normalizedTopLeftRect.y,
+                normalizedTopLeftRect.width,
+                normalizedTopLeftRect.height,
+                isLightTheme ? 1 : 0);
+#endif
+        }
+
+        public void SetInlineWebInputValue(string value)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!IsInlineWebInputOpen) return;
+            WebGLBridge_SetInlineInputValue(value ?? "");
+#endif
+        }
+
+        public void CloseInlineWebInput()
+        {
+            IsInlineWebInputOpen = false;
+            _inlineOnChange = null;
+            _inlineOnSubmit = null;
+            _inlineOnBlur = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try { WebGLBridge_CloseInlineInput(); } catch { }
+#endif
+        }
+
+        public void OnInlineInputChanged(string val) => _inlineOnChange?.Invoke(val ?? "");
+
+        public void OnInlineInputSubmitted(string val) => _inlineOnSubmit?.Invoke(val ?? "");
+
+        public void OnInlineInputBlurred(string val)
+        {
+            IsInlineWebInputOpen = false;
+            var cb = _inlineOnBlur;
+            _inlineOnChange = null;
+            _inlineOnSubmit = null;
+            _inlineOnBlur = null;
+            cb?.Invoke(val ?? "");
         }
 
         // Called from JS (.jslib) on WebGL builds

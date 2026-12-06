@@ -154,6 +154,50 @@ mergeInto(LibraryManager.library, {
     } catch (e) { }
   },
 
+  WebGLBridge_OpenInlineInput: function (goPtr, changePtr, submitPtr, blurPtr, valPtr, placeholderPtr, maxLength, nx, ny, nw, nh, isLight) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.openInlineInput === "function") {
+        window.KhiVanWebBridge.openInlineInput(
+          UTF8ToString(goPtr),
+          UTF8ToString(changePtr),
+          UTF8ToString(submitPtr),
+          UTF8ToString(blurPtr),
+          UTF8ToString(valPtr),
+          UTF8ToString(placeholderPtr),
+          maxLength,
+          nx, ny, nw, nh,
+          isLight
+        );
+        return 1;
+      }
+    } catch (e) { }
+    return 0;
+  },
+
+  WebGLBridge_UpdateInlineInputRect: function (nx, ny, nw, nh, isLight) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.updateInlineInputRect === "function") {
+        window.KhiVanWebBridge.updateInlineInputRect(nx, ny, nw, nh, isLight);
+      }
+    } catch (e) { }
+  },
+
+  WebGLBridge_SetInlineInputValue: function (valPtr) {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.setInlineInputValue === "function") {
+        window.KhiVanWebBridge.setInlineInputValue(UTF8ToString(valPtr));
+      }
+    } catch (e) { }
+  },
+
+  WebGLBridge_CloseInlineInput: function () {
+    try {
+      if (window.KhiVanWebBridge && typeof window.KhiVanWebBridge.closeInlineInput === "function") {
+        window.KhiVanWebBridge.closeInlineInput();
+      }
+    } catch (e) { }
+  },
+
   WebGLBridge_OpenNativeTextInput: function (gameObjectNamePtr, callbackMethodPtr, titlePtr, initialValuePtr, maxLength) {
     try {
       var goName = UTF8ToString(gameObjectNamePtr);

@@ -19,6 +19,7 @@ namespace KhiVanChiTu.Remake
         public const string WorldSecretSwordScene = "06_World_Secret_SwordTomb";
         public const string WorldSecretHerbScene = "07_World_Secret_HerbGarden";
         public const string WorldSecretOreScene = "08_World_Secret_OreCavern";
+        public const string WorldPvpArenaScene = "09_World_PvpArena";
         public const string UiOverlayScene = "99_UI_Overlay";
 
         public static string GetWorldSceneForAct(int actIndex) => Mathf.Clamp(actIndex, 0, 2) switch
@@ -48,6 +49,7 @@ namespace KhiVanChiTu.Remake
                 WorldSecretSwordScene => RemakeAmbienceZone.SecretSword,
                 WorldSecretHerbScene => RemakeAmbienceZone.SecretHerb,
                 WorldSecretOreScene => RemakeAmbienceZone.SecretOre,
+                WorldPvpArenaScene => RemakeAmbienceZone.Act3JadePeaks,
                 _ => RemakeAmbienceZone.Act1Meadow
             };
         }
@@ -60,7 +62,8 @@ namespace KhiVanChiTu.Remake
             bool isChallenge = sceneName == WorldDemonTowerScene ||
                                sceneName == WorldSecretSwordScene ||
                                sceneName == WorldSecretHerbScene ||
-                               sceneName == WorldSecretOreScene;
+                               sceneName == WorldSecretOreScene ||
+                               sceneName == WorldPvpArenaScene;
             if (isChallenge) audio.PlayBossMusic();
             else audio.PlayGameMusic();
         }

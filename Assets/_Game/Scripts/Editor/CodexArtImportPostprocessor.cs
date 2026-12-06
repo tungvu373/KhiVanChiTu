@@ -70,10 +70,14 @@ namespace KhiVanChiTu.Remake.Editor
                 ? TextureWrapMode.Repeat
                 : TextureWrapMode.Clamp;
 
-            int maxSize = isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 512 : 256;
+            bool isAvatarOrFrame = rel.StartsWith("Avatars/", StringComparison.OrdinalIgnoreCase) ||
+                                   rel.StartsWith("Frames/", StringComparison.OrdinalIgnoreCase);
+            bool isChatEmote = rel.StartsWith("ChatEmotes/", StringComparison.OrdinalIgnoreCase);
+
+            int maxSize = isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 512 : isAvatarOrFrame ? 256 : isChatEmote ? 128 : 256;
             importer.maxTextureSize = maxSize;
             importer.textureCompression = TextureImporterCompression.Compressed;
-            ApplyWebGlMobileCompression(importer, isSkyOrBg ? 1024 : isMapGround ? 512 : is9SliceOrBigDecal ? 256 : 128);
+            ApplyWebGlMobileCompression(importer, isSkyOrBg ? 1024 : isMapGround ? 512 : (is9SliceOrBigDecal || isAvatarOrFrame) ? 256 : 128);
         }
 
         public static void ApplyWebGlMobileCompression(TextureImporter importer, int webGlMaxSize)
@@ -320,6 +324,14 @@ namespace KhiVanChiTu.Remake.Editor
             Add("J11", "VFX/vfx_sparkle_4point_star", "Sprite Lóe Bốn Cánh", false);
             Add("J12", "VFX/vfx_sword_slash_streak", "Sprite Vệt Ánh Thép Lưỡi Kiếm", false);
             Add("J13", "VFX/vfx_jade_shield_shard", "Sprite Mảnh Ngọc Hộ Thể Boss", false);
+
+            // Nhom K (40 — 12 Avatar + 12 Khung Avatar + 16 Biểu Cảm Chat Tiên Hiệp)
+            for (int a = 1; a <= 12; a++)
+                Add($"K_AV{a:00}", $"Avatars/avatar_{a:02d}", $"Avatar Tiên Hiệp #{a:00}", false);
+            for (int f = 1; f <= 12; f++)
+                Add($"K_FR{f:00}", $"Frames/frame_{f:02d}", $"Khung Avatar #{f:00}", false);
+            for (int e = 1; e <= 16; e++)
+                Add($"K_EM{e:00}", $"ChatEmotes/emote_{e:02d}", $"Biểu Cảm Chat #{e:00}", false);
 
             return items;
         }

@@ -114,8 +114,12 @@ namespace KhiVanChiTu.Remake
             public string id;
             public string userId;
             public string daoName;
+            public int gender;
+            public int avatarId;
+            public int avatarFrame;
             public string kind; // "chat" or "announce"
             public string message;
+            public long ts;
         }
 
         [Serializable]
@@ -128,6 +132,7 @@ namespace KhiVanChiTu.Remake
             public long subscore;
             public string realmMeta;
             public int gender;
+            public int avatarId;
             public int avatarFrame;
             public int mainSwordLv = 1;
             public int towerFloor;
@@ -141,6 +146,7 @@ namespace KhiVanChiTu.Remake
             public string userId;
             public string daoName;
             public int gender;
+            public int avatarId;
             public int avatarFrame;
             public string realmText;
             public string combatPowerText;
@@ -152,6 +158,19 @@ namespace KhiVanChiTu.Remake
             public string formationName;
             public int towerFloor;
             public string stageCode;
+            // Authoritative PvP Turn-Based Combat Snapshot
+            public double pvpMaxHp;
+            public double pvpAtk;
+            public float pvpDefPct;
+            public float pvpCritChance;
+            public float pvpCritMult;
+            public float pvpSpeed;
+            public float pvpArmorPen;
+            public int pvpSwordCount = 1;
+            public int loiPhatLv = 1;
+            public int yinYangLv;
+            public int swordRainLv;
+            public int palmLv;
         }
 
         [Serializable]
@@ -162,6 +181,16 @@ namespace KhiVanChiTu.Remake
             public string displayName;
             public int state; // 0=friend, 1=sent, 2=received
             public bool online;
+            public int gender;
+            public int avatarId;
+            public int avatarFrame;
+            public int realmIndex;
+            public int subStage = 1;
+            public double combatPower;
+            public string stageCode;
+            public bool hasUnreadDm;
+            public long lastDmTs;
+            public string lastDmPreview;
         }
 
         [Serializable]
@@ -170,6 +199,7 @@ namespace KhiVanChiTu.Remake
             public string fromId;
             public string fromName;
             public string message;
+            public long ts;
         }
 
         public bool IsConnected { get; private set; }
@@ -203,7 +233,78 @@ namespace KhiVanChiTu.Remake
         public readonly Dictionary<string, List<LeaderboardEntry>> Leaderboards = new Dictionary<string, List<LeaderboardEntry>>();
         public readonly List<FriendEntry> Friends = new List<FriendEntry>();
         public readonly List<DmEntry> ActiveDmHistory = new List<DmEntry>();
+        public readonly Dictionary<string, PublicProfileCard> CachedProfiles = new Dictionary<string, PublicProfileCard>();
         public string ActiveDmFriendId { get; private set; } = "";
+        public int UnreadWorldChatCount { get; private set; }
+        public bool IsWorldChatExpanded { get; set; }
+        public bool HasAnyUnreadDm
+        {
+            get
+            {
+                for (int i = 0; i < Friends.Count; i++)
+                    if (Friends[i] != null && Friends[i].state == 0 && Friends[i].hasUnreadDm)
+                        return true;
+                return false;
+            }
+        }
+
+        private string _lastSeenWorldChatId = "";
+        private readonly Dictionary<string, long> _dmReadCursorByFriend = new Dictionary<string, long>();
+
+        public static string FormatLocalHHmm(long unixMs)
+        {
+            if (unixMs <= 0) return DateTime.Now.ToString("HH:mm");
+            try
+            {
+                return DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime().ToString("HH:mm");
+            }
+            catch
+            {
+                return DateTime.Now.ToString("HH:mm");
+            }
+        }
+
+        public void MarkWorldChatRead()
+        {
+            UnreadWorldChatCount = 0;
+            if (WorldChat.Count > 0)
+                _lastSeenWorldChatId = WorldChat[WorldChat.Count - 1].id ?? "";
+        }
+
+        private long GetDmReadCursor(string friendId)
+        {
+            if (string.IsNullOrEmpty(friendId)) return 0;
+            if (_dmReadCursorByFriend.TryGetValue(friendId, out long cached)) return cached;
+            string prefKey = $"KVCT_DM_READ_{MyUserId}_{friendId}";
+            if (long.TryParse(PlayerPrefs.GetString(prefKey, "0"), out long saved))
+            {
+                _dmReadCursorByFriend[friendId] = saved;
+                return saved;
+            }
+            return 0;
+        }
+
+        public void MarkFriendDmRead(string friendId, long latestTs)
+        {
+            if (string.IsNullOrEmpty(friendId)) return;
+            long cursor = Math.Max(latestTs, GetDmReadCursor(friendId));
+            _dmReadCursorByFriend[friendId] = cursor;
+            try
+            {
+                PlayerPrefs.SetString($"KVCT_DM_READ_{MyUserId}_{friendId}", cursor.ToString());
+                PlayerPrefs.Save();
+            }
+            catch { }
+            for (int i = 0; i < Friends.Count; i++)
+            {
+                if (Friends[i] != null && Friends[i].userId == friendId)
+                {
+                    Friends[i].hasUnreadDm = false;
+                    break;
+                }
+            }
+            OnOnlineStateUpdated?.Invoke();
+        }
 
         public event Action OnOnlineStateUpdated;
         public event Action<CloudConflictInfo> OnCloudConflictDetected;
@@ -861,6 +962,12 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public void MarkCloudDirty()
+        {
+            _cloudDirty = true;
+            _cloudPushTimer = Mathf.Max(_cloudPushTimer, 16.5f);
+        }
+
         public void SyncAllOnlineData()
         {
             if (!IsConnected)
@@ -1063,9 +1170,33 @@ namespace KhiVanChiTu.Remake
                         card.combatPowerText = CultivationTable.FormatNumber(card.combatPower);
                     if (card.mainSwordLv <= 1 && card.bestSwordLevel > 1)
                         card.mainSwordLv = card.bestSwordLevel;
+                    if (!string.IsNullOrEmpty(card.userId))
+                        CachedProfiles[card.userId] = card;
                 }
                 onDone?.Invoke(card);
             }, () => onDone?.Invoke(null)));
+        }
+
+        public void FetchPublicProfilesBatch(IEnumerable<string> userIds, Action onDone = null)
+        {
+            if (!IsConnected || userIds == null)
+            {
+                onDone?.Invoke();
+                return;
+            }
+            StartCoroutine(FetchPublicProfilesBatchRoutine(userIds, onDone));
+        }
+
+        public void RefreshActiveDmIfOpen()
+        {
+            if (!IsConnected || string.IsNullOrEmpty(ActiveDmFriendId)) return;
+            StartCoroutine(FetchDmRoutine(ActiveDmFriendId));
+        }
+
+        public void RefreshFriendsAndDmSummary()
+        {
+            if (!IsConnected) return;
+            StartCoroutine(FetchFriendsRoutine());
         }
 
         public void SendWorldChat(string message)
@@ -1670,17 +1801,40 @@ namespace KhiVanChiTu.Remake
                 ? RemakeCatalogs.Formations[cur.activeMainFormation].name
                 : "Chưa khai trận";
             double pwr = eng != null ? eng.GetPlayerCombatPowerEstimate() : CultivationTable.CalculateSwordDamage(bestSword);
+            double pvpHp = eng != null ? Math.Max(120.0, eng.PlayerMaxHp) : 200.0;
+            double pvpAtk = eng != null ? Math.Max(12.0, eng.GetTotalSwordAttackPower() * eng.GetSwordDamageMultiplier()) : 25.0;
+            float pvpDef = eng != null ? Mathf.Clamp(eng.GetDamageReduction(), 0f, 0.78f) : 0f;
+            float pvpCrit = eng != null ? Mathf.Clamp(eng.GetCritChance(), 0.05f, 0.95f) : 0.08f;
+            float pvpCritM = eng != null ? Mathf.Clamp((float)eng.GetCritDamageMultiplier(), 1.2f, 5.0f) : 1.6f;
+            float pvpSpd = eng != null ? Mathf.Clamp(eng.GetSwordSpeedMultiplier(), 0.5f, 5.0f) : 1.0f;
+            float pvpPen = eng != null ? Mathf.Clamp(eng.GetArmorPenetration(), 0f, 0.85f) : 0f;
+            int pvpSwords = cur.equippedSwordLevels != null ? Mathf.Clamp(cur.equippedSwordLevels.Count, 1, 8) : 1;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
 
             string cardJson =
                 $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\"," +
                 $"\"realmIndex\":{cur.realmIndex}," +
                 $"\"subStage\":{cur.subStage}," +
                 $"\"gender\":{(int)cur.gender}," +
+                $"\"avatarId\":{cur.equippedAvatarId}," +
                 $"\"avatarFrame\":{cur.equippedAvatarFrame}," +
-                $"\"combatPower\":{Math.Round(pwr).ToString(System.Globalization.CultureInfo.InvariantCulture)}," +
+                $"\"combatPower\":{Math.Round(pwr).ToString(ic)}," +
                 $"\"bestSwordLevel\":{bestSword}," +
+                $"\"towerFloor\":{cur.demonTowerHighestFloor}," +
                 $"\"formationName\":\"{EscapeJson(formName)}\"," +
-                $"\"stageCode\":\"{cur.activeAct + 1}-{cur.activeStage}\"}}";
+                $"\"stageCode\":\"{cur.activeAct + 1}-{cur.activeStage}\"," +
+                $"\"pvpMaxHp\":{Math.Round(pvpHp).ToString(ic)}," +
+                $"\"pvpAtk\":{Math.Round(pvpAtk).ToString(ic)}," +
+                $"\"pvpDefPct\":{pvpDef.ToString("0.###", ic)}," +
+                $"\"pvpCritChance\":{pvpCrit.ToString("0.###", ic)}," +
+                $"\"pvpCritMult\":{pvpCritM.ToString("0.###", ic)}," +
+                $"\"pvpSpeed\":{pvpSpd.ToString("0.###", ic)}," +
+                $"\"pvpArmorPen\":{pvpPen.ToString("0.###", ic)}," +
+                $"\"pvpSwordCount\":{pvpSwords}," +
+                $"\"loiPhatLv\":{cur.loiPhatLevel}," +
+                $"\"yinYangLv\":{(CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SkillYinYang, cur.realmIndex, cur.subStage) ? cur.yinYangLevel : 0)}," +
+                $"\"swordRainLv\":{(CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SkillSwordRain, cur.realmIndex, cur.subStage) ? cur.swordRainLevel : 0)}," +
+                $"\"palmLv\":{(CultivationTable.IsFeatureUnlocked(RemakeFeatureId.SkillPalm, cur.realmIndex, cur.subStage) ? cur.palmLevel : 0)}}}";
 
             var sb = new StringBuilder(4096);
             sb.Append("{\"expectedCloudSeq\":").Append(CurrentCloudSeq).Append(",");
@@ -1901,6 +2055,11 @@ namespace KhiVanChiTu.Remake
             long powerScore = (long)Math.Min(9_000_000_000_000.0, Math.Max(1.0, Math.Round(rawPower)));
             string realmShort = CultivationTable.GetRealmShortName(save.realmIndex, save.subStage);
 
+            int bestSword = engine != null ? engine.GetHighestEquippedSwordLevel() : 1;
+            string formName = save.activeMainFormation >= 0 && save.activeMainFormation < RemakeCatalogs.Formations.Count
+                ? RemakeCatalogs.Formations[save.activeMainFormation].name
+                : "Chưa khai trận";
+
             string inner =
                 $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\"," +
                 $"\"realmIndex\":{save.realmIndex}," +
@@ -1911,7 +2070,12 @@ namespace KhiVanChiTu.Remake
                 $"\"towerFloor\":{save.demonTowerHighestFloor}," +
                 $"\"totalKills\":{save.totalKills}," +
                 $"\"alchemyLevel\":{save.alchemistRank}," +
-                $"\"alchemyXp\":{save.alchemistXp}}}";
+                $"\"alchemyXp\":{save.alchemistXp}," +
+                $"\"gender\":{(int)save.gender}," +
+                $"\"avatarId\":{save.equippedAvatarId}," +
+                $"\"avatarFrame\":{save.equippedAvatarFrame}," +
+                $"\"bestSwordLevel\":{bestSword}," +
+                $"\"formationName\":\"{EscapeJson(formName)}\"}}";
 
             yield return PostRpcRoutine("rpc_submit_leaderboards", inner, null);
             _isSyncingScores = false;
@@ -1942,6 +2106,7 @@ namespace KhiVanChiTu.Remake
                                 if (!string.IsNullOrEmpty(meta.daoName)) entry.displayName = RemakeTextSanitizer.StripRichTextTags(meta.daoName);
                                 if (!string.IsNullOrEmpty(meta.realm)) entry.realmMeta = RemakeTextSanitizer.StripRichTextTags(meta.realm);
                                 entry.gender = meta.gender;
+                                entry.avatarId = meta.avatarId;
                                 entry.avatarFrame = meta.frame;
                                 entry.mainSwordLv = Mathf.Max(1, meta.swordLv);
                                 entry.towerFloor = meta.towerFloor > 0 ? meta.towerFloor : meta.tower;
@@ -1975,17 +2140,132 @@ namespace KhiVanChiTu.Remake
                     foreach (var f in parsed.friends)
                     {
                         if (f?.user == null) continue;
-                        Friends.Add(new FriendEntry
+                        var fe = new FriendEntry
                         {
                             userId = f.user.id,
                             username = RemakeTextSanitizer.StripRichTextTags(f.user.username),
                             displayName = RemakeTextSanitizer.StripRichTextTags(!string.IsNullOrEmpty(f.user.display_name) ? f.user.display_name : f.user.username),
                             state = f.state,
                             online = f.user.online
-                        });
+                        };
+                        if (CachedProfiles.TryGetValue(fe.userId, out var cp) && cp != null)
+                        {
+                            ApplyProfileToFriend(fe, cp);
+                        }
+                        Friends.Add(fe);
                     }
                 }
                 OnOnlineStateUpdated?.Invoke();
+            });
+
+            if (Friends.Count > 0)
+            {
+                var ids = new List<string>(Friends.Count);
+                var mutualIds = new List<string>(Friends.Count);
+                for (int i = 0; i < Friends.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(Friends[i].userId))
+                    {
+                        ids.Add(Friends[i].userId);
+                        if (Friends[i].state == 0) mutualIds.Add(Friends[i].userId);
+                    }
+                }
+                if (ids.Count > 0) yield return FetchPublicProfilesBatchRoutine(ids, null);
+                if (mutualIds.Count > 0) yield return FetchDmUnreadSummaryRoutine(mutualIds);
+            }
+        }
+
+        private static void ApplyProfileToFriend(FriendEntry fe, PublicProfileCard cp)
+        {
+            if (fe == null || cp == null) return;
+            if (!string.IsNullOrEmpty(cp.daoName)) fe.displayName = cp.daoName;
+            fe.gender = cp.gender;
+            fe.avatarId = cp.avatarId;
+            fe.avatarFrame = cp.avatarFrame;
+            fe.realmIndex = cp.realmIndex;
+            fe.subStage = Math.Max(1, cp.subStage);
+            fe.combatPower = cp.combatPower;
+            fe.stageCode = cp.stageCode;
+        }
+
+        private IEnumerator FetchPublicProfilesBatchRoutine(IEnumerable<string> userIds, Action onDone)
+        {
+            var sb = new StringBuilder("{\"userIds\":[");
+            int cnt = 0;
+            foreach (string uid in userIds)
+            {
+                if (string.IsNullOrEmpty(uid) || cnt >= 40) continue;
+                if (cnt > 0) sb.Append(',');
+                sb.Append('"').Append(EscapeJson(uid)).Append('"');
+                cnt++;
+            }
+            sb.Append("]}");
+            if (cnt == 0) { onDone?.Invoke(); yield break; }
+
+            yield return PostRpcRoutine("rpc_get_public_profiles_batch", sb.ToString(), json =>
+            {
+                var wrap = JsonUtility.FromJson<PublicProfileBatchResponse>(NormalizeEmptyItemsArray(json).Replace("\"profiles\":{}", "\"profiles\":[]"));
+                if (wrap?.profiles != null)
+                {
+                    for (int i = 0; i < wrap.profiles.Length; i++)
+                    {
+                        var card = wrap.profiles[i];
+                        if (card == null || string.IsNullOrEmpty(card.userId)) continue;
+                        if (string.IsNullOrEmpty(card.realmText))
+                            card.realmText = CultivationTable.GetRealmDisplayName(card.realmIndex, Math.Max(1, card.subStage));
+                        if (string.IsNullOrEmpty(card.combatPowerText) && card.combatPower > 0)
+                            card.combatPowerText = CultivationTable.FormatNumber(card.combatPower);
+                        if (card.mainSwordLv <= 1 && card.bestSwordLevel > 1)
+                            card.mainSwordLv = card.bestSwordLevel;
+                        CachedProfiles[card.userId] = card;
+                        for (int j = 0; j < Friends.Count; j++)
+                        {
+                            if (Friends[j].userId == card.userId)
+                                ApplyProfileToFriend(Friends[j], card);
+                        }
+                    }
+                    OnOnlineStateUpdated?.Invoke();
+                }
+            });
+            onDone?.Invoke();
+        }
+
+        private IEnumerator FetchDmUnreadSummaryRoutine(List<string> mutualFriendIds)
+        {
+            if (mutualFriendIds == null || mutualFriendIds.Count == 0) yield break;
+            var sb = new StringBuilder("{\"friendIds\":[");
+            for (int i = 0; i < mutualFriendIds.Count && i < 40; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append('"').Append(EscapeJson(mutualFriendIds[i])).Append('"');
+            }
+            sb.Append("]}");
+            yield return PostRpcRoutine("rpc_get_dm_unread_summary", sb.ToString(), json =>
+            {
+                var wrap = JsonUtility.FromJson<DmUnreadSummaryResponse>(NormalizeEmptyItemsArray(json));
+                if (wrap?.items != null)
+                {
+                    for (int i = 0; i < wrap.items.Length; i++)
+                    {
+                        var item = wrap.items[i];
+                        if (item == null || string.IsNullOrEmpty(item.friendId)) continue;
+                        for (int j = 0; j < Friends.Count; j++)
+                        {
+                            var fe = Friends[j];
+                            if (fe == null || fe.userId != item.friendId) continue;
+                            fe.lastDmTs = item.lastTs;
+                            fe.lastDmPreview = RemakeTextSanitizer.StripRichTextTags(item.lastMsg);
+                            long seenTs = GetDmReadCursor(fe.userId);
+                            bool fromOther = !string.IsNullOrEmpty(item.lastFromId) && item.lastFromId != MyUserId;
+                            bool isCurrentlyOpen = ActiveDmFriendId == fe.userId;
+                            fe.hasUnreadDm = fromOther && item.lastTs > seenTs && !isCurrentlyOpen;
+                            if (isCurrentlyOpen && item.lastTs > seenTs)
+                                MarkFriendDmRead(fe.userId, item.lastTs);
+                            break;
+                        }
+                    }
+                    OnOnlineStateUpdated?.Invoke();
+                }
             });
         }
 
@@ -2152,7 +2432,26 @@ namespace KhiVanChiTu.Remake
                         if (WorldChat.Count > 0)
                         {
                             var last = WorldChat[WorldChat.Count - 1];
-                            LatestChatTicker = $"{last.daoName}: {last.message}";
+                            LatestChatTicker = $"[{FormatLocalHHmm(last.ts)}] {last.daoName}: {last.message}";
+                            if (IsWorldChatExpanded)
+                            {
+                                UnreadWorldChatCount = 0;
+                                _lastSeenWorldChatId = last.id ?? "";
+                            }
+                            else if (!string.IsNullOrEmpty(_lastSeenWorldChatId) && !string.Equals(last.id, _lastSeenWorldChatId, StringComparison.Ordinal))
+                            {
+                                int newCount = 0;
+                                for (int k = WorldChat.Count - 1; k >= 0; k--)
+                                {
+                                    if (string.Equals(WorldChat[k].id, _lastSeenWorldChatId, StringComparison.Ordinal)) break;
+                                    if (WorldChat[k].userId != MyUserId) newCount++;
+                                }
+                                UnreadWorldChatCount = Mathf.Min(99, newCount);
+                            }
+                            else if (string.IsNullOrEmpty(_lastSeenWorldChatId))
+                            {
+                                _lastSeenWorldChatId = last.id ?? "";
+                            }
                         }
                     }
                 }
@@ -2180,7 +2479,11 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator PostWorldChatRoutine(string kind, string message)
         {
-            string inner = $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\",\"kind\":\"{EscapeJson(kind)}\",\"message\":\"{EscapeJson(message)}\"}}";
+            var cur = SaveService.Current;
+            int gender = cur != null ? (int)cur.gender : 0;
+            int avatarId = cur != null ? cur.equippedAvatarId : 0;
+            int avatarFrame = cur != null ? cur.equippedAvatarFrame : 0;
+            string inner = $"{{\"daoName\":\"{EscapeJson(GetSafeDaoName())}\",\"gender\":{gender},\"avatarId\":{avatarId},\"avatarFrame\":{avatarFrame},\"kind\":\"{EscapeJson(kind)}\",\"message\":\"{EscapeJson(message)}\"}}";
             bool sentOk = false;
             yield return PostRpcRoutine("rpc_post_world_chat", inner, json =>
             {
@@ -2215,12 +2518,15 @@ namespace KhiVanChiTu.Remake
                 ActiveDmHistory.Clear();
                 if (dmResp?.items != null)
                 {
+                    long maxTs = 0;
                     for (int i = 0; i < dmResp.items.Length; i++)
                     {
                         dmResp.items[i].fromName = RemakeTextSanitizer.StripRichTextTags(dmResp.items[i].fromName);
                         dmResp.items[i].message = RemakeTextSanitizer.StripRichTextTags(dmResp.items[i].message);
+                        if (dmResp.items[i].ts > maxTs) maxTs = dmResp.items[i].ts;
                         ActiveDmHistory.Add(dmResp.items[i]);
                     }
+                    if (maxTs > 0) MarkFriendDmRead(targetUid, maxTs);
                 }
                 OnOnlineStateUpdated?.Invoke();
             });
@@ -2308,7 +2614,7 @@ namespace KhiVanChiTu.Remake
         [Serializable] private sealed class UserDto { public string id; public string username; public string display_name; public bool online; }
         [Serializable] private sealed class LeaderboardResponse { public RecordDto[] records; }
         [Serializable] private sealed class RecordDto { public string owner_id; public string username; public string score; public string subscore; public string rank; public string metadata; }
-        [Serializable] private sealed class RecordMeta { public string daoName; public string realm; public int gender; public int frame; public int swordLv; public int tower; public int towerFloor; public string formation; public string powerStr; public double power; }
+        [Serializable] private sealed class RecordMeta { public string daoName; public string realm; public int gender; public int avatarId; public int frame; public int swordLv; public int tower; public int towerFloor; public string formation; public string powerStr; public double power; }
         [Serializable] private sealed class FriendsResponse { public FriendDto[] friends; }
         [Serializable] private sealed class FriendDto { public UserDto user; public int state; }
         [Serializable] private sealed class RpcEnvelope { public string payload; }
@@ -2338,5 +2644,8 @@ namespace KhiVanChiTu.Remake
             public string slot2;
         }
         [Serializable] private sealed class PublicProfileResponse { public bool ok; public PublicProfileCard profile; }
+        [Serializable] private sealed class PublicProfileBatchResponse { public bool ok; public PublicProfileCard[] profiles; }
+        [Serializable] private sealed class DmUnreadSummaryItem { public string friendId; public long lastTs; public string lastFromId; public string lastMsg; }
+        [Serializable] private sealed class DmUnreadSummaryResponse { public bool ok; public DmUnreadSummaryItem[] items; }
     }
 }

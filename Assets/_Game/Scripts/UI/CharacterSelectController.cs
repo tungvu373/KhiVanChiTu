@@ -432,7 +432,8 @@ namespace KhiVanChiTu.Remake
                         style = { width = 42, height = 42, borderTopLeftRadius = 21, borderTopRightRadius = 21, borderBottomLeftRadius = 21, borderBottomRightRadius = 21, backgroundColor = new Color(0.10f, 0.07f, 0.06f) }
                     };
                     port.AddToClassList("art-slot");
-                    CodexArtLoader.ApplyIconOrPlaceholder(port, CultivationTable.GetPortraitCodexKey(data.gender), "", "CharacterPortrait");
+                    port.AddToClassList("art-slot-cover");
+                    CodexArtLoader.ApplyIconOrPlaceholder(port, CultivationTable.GetAvatarCodexKey(data.equippedAvatarId, data.gender), "", "CharacterPortrait");
                     var frame = new VisualElement { pickingMode = PickingMode.Ignore };
                     frame.AddToClassList("full-screen");
                     frame.AddToClassList("art-slot");
