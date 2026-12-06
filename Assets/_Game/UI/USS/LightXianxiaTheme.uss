@@ -1628,11 +1628,11 @@
 
 .desktop-wide #cluster-cultivation-drawer,
 .desktop-wide #cluster-world-drawer {
-    position: relative;
-    right: auto;
-    bottom: auto;
+    position: absolute;
+    right: 0;
+    bottom: 68px;
     margin-bottom: 0;
-    margin-right: 8px;
+    margin-right: 0;
     padding: 8px 10px;
 }
 
@@ -2885,6 +2885,18 @@
 
 .theme-light .wc-header-title {
     color: #824B08;
+}
+
+.theme-light .wc-mini-icon-btn {
+    background-color: #EFE2C8;
+    border-color: #B98838;
+    color: #362214;
+}
+
+.theme-light .wc-mini-icon-btn:hover {
+    background-color: #E7D2AC;
+    border-color: #9C691B;
+    color: #22140B;
 }
 
 .theme-light .wc-scroll {

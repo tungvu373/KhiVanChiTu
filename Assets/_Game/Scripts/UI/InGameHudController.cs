@@ -1327,7 +1327,15 @@ namespace KhiVanChiTu.Remake
             }
             if (BootOverlayController.Instance != null)
                 BootOverlayController.Instance.OnDrawerInlineRequested += ShowDrawerInlineToast;
+            if (PlatformWebBridge.Instance != null)
+                PlatformWebBridge.Instance.OnInlineEscapeRequested += HandleInlineInputEscaped;
             RemakeDrawerViews.OnRequestNavigateToResourceSource = NavigateToResourceSource;
+        }
+
+        private void HandleInlineInputEscaped()
+        {
+            if (_wcExpanded)
+                SetWorldChatExpanded(false);
         }
 
         private void NavigateToResourceSource(RemakeDrawerViews.RemakeResourceLinkKind kind)
@@ -1427,6 +1435,8 @@ namespace KhiVanChiTu.Remake
                 RemakeOnlineService.Instance.OnOnlineStateUpdated -= HandleOnlineUpdated;
                 RemakeOnlineService.Instance.OnCloudConflictDetected -= HandleCloudConflictDetected;
             }
+            if (PlatformWebBridge.Instance != null)
+                PlatformWebBridge.Instance.OnInlineEscapeRequested -= HandleInlineInputEscaped;
         }
 
         private float _lastAutoDrawerRefreshTime = -10f;
@@ -2240,10 +2250,7 @@ namespace KhiVanChiTu.Remake
         private void UpdateActionButtonsDockCollision()
         {
             if (_hudActionButtons == null) return;
-            bool isDesktopWide = uiDocument != null && uiDocument.rootVisualElement != null &&
-                                 uiDocument.rootVisualElement.ClassListContains("desktop-wide") &&
-                                 !uiDocument.rootVisualElement.ClassListContains("compact-landscape");
-            bool dockBlocksRightActions = !_isMiniMode && (_cultivationExpanded || _worldExpanded) && !isDesktopWide;
+            bool dockBlocksRightActions = !_isMiniMode && (_cultivationExpanded || _worldExpanded);
             _hudActionButtons.style.display = (_isMiniMode || dockBlocksRightActions) ? DisplayStyle.None : DisplayStyle.Flex;
         }
 

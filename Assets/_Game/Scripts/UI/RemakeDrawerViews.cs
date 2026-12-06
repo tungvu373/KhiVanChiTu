@@ -4968,7 +4968,7 @@ namespace KhiVanChiTu.Remake
             btnAdd.AddToClassList("btn-primary");
             btnAdd.style.paddingLeft = 12; btnAdd.style.paddingRight = 12; btnAdd.style.height = 30;
             addRow.Add(btnAdd);
-            var btnRef = new Button(() => svc?.RefreshFriendsAndDmSummary()) { text = "↻" };
+            var btnRef = new Button(() => svc?.RefreshFriendsAndDmSummary()) { text = "Tải lại" };
             btnRef.AddToClassList("btn-compact");
             btnRef.style.marginLeft = 5; btnRef.style.height = 30;
             addRow.Add(btnRef);

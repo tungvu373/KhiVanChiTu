@@ -833,7 +833,16 @@
             inlineEl.value = "";
           } else if (e.key === "Escape") {
             e.preventDefault();
+            var stEsc = inlineState;
+            inlineState = null;
+            inlineEl.style.display = "none";
             inlineEl.blur();
+            if (stEsc && window.unityInstance) {
+              window.unityInstance.SendMessage(stEsc.go, "OnInlineInputEscaped", "");
+            }
+            if (!isMobileBrowser && canvas) {
+              try { canvas.focus(); } catch (err) { }
+            }
           }
         });
         inlineEl.addEventListener("keyup", function (e) { e.stopPropagation(); });
@@ -850,6 +859,9 @@
               if (window.unityInstance) {
                 window.unityInstance.SendMessage(st.go, st.onBlur, val);
               }
+            }
+            if (!isMobileBrowser && canvas && (!modal || modal.style.display === "none")) {
+              try { canvas.focus(); } catch (err) { }
             }
           }, 90);
         });
@@ -1148,21 +1160,21 @@
       arguments: [],
       #if PROGRESSIVE_ASSET_LOADING
         primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
-        secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
-      #else
-        dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+    secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
+    #else
+    dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
       #endif
-      frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+    frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
       #if USE_WASM
-        codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+    codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
       #endif
-      #if SYMBOLS_FILENAME
-        symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+    #if SYMBOLS_FILENAME
+    symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
       #endif
-      streamingAssetsUrl: "StreamingAssets",
+    streamingAssetsUrl: "StreamingAssets",
       companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
-      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
-      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
     showBanner: unityShowBanner,
       devicePixelRatio: computeOptimalDpr(),
         webglContextAttributes: {

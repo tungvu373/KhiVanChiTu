@@ -497,8 +497,8 @@
                 <ui:VisualElement class="wc-header-row">
                     <ui:Label name="wc-status-label" text="Kênh Thế Giới · Trực tuyến" class="font-ui-semibold wc-header-title" />
                     <ui:VisualElement style="flex-direction: row; align-items: center;">
-                        <ui:Button name="btn-wc-refresh" text="↻" class="btn-compact wc-mini-icon-btn" style="margin-right: 4px;" />
-                        <ui:Button name="btn-wc-collapse" text="▾" class="btn-compact wc-mini-icon-btn" />
+                        <ui:Button name="btn-wc-refresh" text="Tải" class="btn-compact wc-mini-icon-btn" style="margin-right: 4px;" />
+                        <ui:Button name="btn-wc-collapse" text="Thu" class="btn-compact wc-mini-icon-btn" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 

@@ -9,6 +9,7 @@ namespace KhiVanChiTu.Remake
         public static PlatformWebBridge Instance { get; private set; }
 
         public event Action<string> OnLifecycleSignal;
+        public event Action OnInlineEscapeRequested;
         public static bool IsIndexedDbHydrated { get; private set; } = true;
 
         private Action<string> _pendingTextCallback;
@@ -115,7 +116,9 @@ namespace KhiVanChiTu.Remake
             if (IsTouchPlatform())
             {
                 _pendingTextCallback = onConfirmed;
-                return WebGLBridge_OpenNativeTextInputEx(gameObject.name, nameof(OnNativeInputCompleted), title, initialValue ?? "", maxLength, inputKind) == 1;
+                bool ok = WebGLBridge_OpenNativeTextInputEx(gameObject.name, nameof(OnNativeInputCompleted), title, initialValue ?? "", maxLength, inputKind) == 1;
+                if (ok) WebGLInput.captureAllKeyboardInput = false;
+                return ok;
             }
 #endif
             return false;
@@ -185,6 +188,8 @@ namespace KhiVanChiTu.Remake
                 normalizedTopLeftRect.height,
                 isLightTheme ? 1 : 0);
             IsInlineWebInputOpen = ok == 1;
+            if (IsInlineWebInputOpen)
+                WebGLInput.captureAllKeyboardInput = false;
             return IsInlineWebInputOpen;
 #else
             return false;
@@ -220,12 +225,27 @@ namespace KhiVanChiTu.Remake
             _inlineOnBlur = null;
 #if UNITY_WEBGL && !UNITY_EDITOR
             try { WebGLBridge_CloseInlineInput(); } catch { }
+            if (_pendingTextCallback == null)
+                WebGLInput.captureAllKeyboardInput = true;
 #endif
         }
 
         public void OnInlineInputChanged(string val) => _inlineOnChange?.Invoke(val ?? "");
 
         public void OnInlineInputSubmitted(string val) => _inlineOnSubmit?.Invoke(val ?? "");
+
+        public void OnInlineInputEscaped(string _)
+        {
+            IsInlineWebInputOpen = false;
+            _inlineOnChange = null;
+            _inlineOnSubmit = null;
+            _inlineOnBlur = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (_pendingTextCallback == null)
+                WebGLInput.captureAllKeyboardInput = true;
+#endif
+            OnInlineEscapeRequested?.Invoke();
+        }
 
         public void OnInlineInputBlurred(string val)
         {
@@ -234,6 +254,10 @@ namespace KhiVanChiTu.Remake
             _inlineOnChange = null;
             _inlineOnSubmit = null;
             _inlineOnBlur = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (_pendingTextCallback == null)
+                WebGLInput.captureAllKeyboardInput = true;
+#endif
             cb?.Invoke(val ?? "");
         }
 
@@ -242,6 +266,10 @@ namespace KhiVanChiTu.Remake
         {
             Action<string> cb = _pendingTextCallback;
             _pendingTextCallback = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!IsInlineWebInputOpen)
+                WebGLInput.captureAllKeyboardInput = true;
+#endif
             cb?.Invoke(submittedValue ?? "");
         }
 
