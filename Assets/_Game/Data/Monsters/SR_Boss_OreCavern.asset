@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7cddbc7b583bb7e42a61af99bc1d4743, type: 3}
+  m_Name: SR_Boss_OreCavern
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.MonsterDefinitionSO
+  monsterId: sr_boss_ore_cavern
+  displayName: "Kho\xE1ng M\u1EA1ch Th\u1EA1ch V\u01B0\u01A1ng"
+  description: "Th\u1EE7 L\u0129nh Tinh Thi\u1EBFt \u0110\u1ED9ng \u2014 h\u1ED9 gi\xE1p ki\xEAn c\u1ED1, th\u01B0\u1EDFng Huy\u1EC1n Thi\u1EBFt Qu\u1EB7ng & B\u1ED9t Ti\xEAn."
+  archetype: 3
+  codexPortraitKey: Monsters/act2_boss_overlord
+  prefab: {fileID: 2027352406122920243, guid: a8275f208a9f41c43a51586f4bc61bcb, type: 3}
+  hpMultiplier: 1
+  damageMultiplier: 1
+  moveSpeed: 2
+  attackRange: 4.15
+  hoverHeight: 0
+  attackInterval: 1.35
+  armorMitigation: 0.38
+  tuViMultiplier: 1
+  linhThachMultiplier: 1
+  hpBarHeight: 3.5
+  visualScale: 1.55
+  isBoss: 1
+  audioFamily: 5
+  isSecretRealmBoss: 1
+  secretRealmKind: 2
+  secretRealmHpScale: 1.15
+  secretRealmDamageScale: 1
+  eliteHpMultiplier: 2.4
+  eliteDamageMultiplier: 1.45
+  bossArmorFloorOverride: -1
+  bossWardReductionOverride: -1
+  bossSingleHitSoftCapPct: 0.035
+  bossEnablePhaseShields: 1
+  bossShieldHpRatio: 0.3
+  bossPhase2Threshold: 0.7
+  bossPhase3Threshold: 0.35
+  bossEnrageDamageMult: 1.28
+  bossEnrageSkillCooldownMult: 0.8
+  bossPreferredCombatDistance: 0
+  bossPhaseAuraPrefab: {fileID: 0}
+  bossShieldPrefab: {fileID: 0}
+  bossDeathBurstPrefab: {fileID: 0}

@@ -1,0 +1,72 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf6b175893eaf2147a6d3d537e5ca671, type: 3}
+  m_Name: MonsterDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.MonsterDatabaseSO
+  campaignMonsters:
+  - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+  - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+  - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+  - {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+  - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+  - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+  - {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+  - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+  - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+  - {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  secretRealmBosses:
+  - {fileID: 11400000, guid: a13d5bc09bf415a459af2c3b04fb7879, type: 2}
+  - {fileID: 11400000, guid: ab90eef818f67774882609048e5ed03e, type: 2}
+  - {fileID: 11400000, guid: e3cae62dffcce864c8b375f8d08522b3, type: 2}
+  eliteAffixes:
+  - affix: 1
+    displayName: "H\u1ED9 Gi\xE1p Nham Th\u1EA1ch"
+    description: "Gi\u1EA3m 50% s\xE1t th\u01B0\u01A1ng nh\u1EADn v\xE0o; b\u1ECB kh\u1EAFc ch\u1EBF b\u1EDFi Xuy\xEAn Gi\xE1p Ng\u1EF1 Ki\u1EBFm."
+    damageMitigation: 0.5
+    berserkHpThreshold: 0.4
+    berserkStatMultiplier: 1.45
+    lifeLeechMaxHpRatio: 0.08
+    venomNovaRadius: 3.2
+    venomNovaDamageMult: 1.35
+    tintColor: {r: 0.68, g: 0.72, b: 0.78, a: 1}
+  - affix: 2
+    displayName: "Cu\u1ED3ng B\u1EA1o"
+    description: "D\u01B0\u1EDBi 40% HP t\u0103ng +45% T\u1ED1c \u0110\u1ED9 & S\xE1t Th\u01B0\u01A1ng."
+    damageMitigation: 0
+    berserkHpThreshold: 0.4
+    berserkStatMultiplier: 1.45
+    lifeLeechMaxHpRatio: 0.08
+    venomNovaRadius: 3.2
+    venomNovaDamageMult: 1.35
+    tintColor: {r: 1, g: 0.35, b: 0.28, a: 1}
+  - affix: 3
+    displayName: "H\u1EA5p Linh"
+    description: "M\u1ED7i \u0111\xF2n tr\xFAng h\u1ED3i 8% M\xE1u t\u1ED1i \u0111a."
+    damageMitigation: 0
+    berserkHpThreshold: 0.4
+    berserkStatMultiplier: 1.45
+    lifeLeechMaxHpRatio: 0.08
+    venomNovaRadius: 3.2
+    venomNovaDamageMult: 1.35
+    tintColor: {r: 0.32, g: 0.92, b: 0.54, a: 1}
+  - affix: 4
+    displayName: "L\xF4i \u0110\u1ED9c"
+    description: "Khi t\u1EED vong ph\xE1t n\u1ED5 v\xF2ng L\xF4i \u0110\u1ED9c b\xE1n k\xEDnh 3.2m."
+    damageMitigation: 0
+    berserkHpThreshold: 0.4
+    berserkStatMultiplier: 1.45
+    lifeLeechMaxHpRatio: 0.08
+    venomNovaRadius: 3.2
+    venomNovaDamageMult: 1.6
+    tintColor: {r: 0.76, g: 0.4, b: 1, a: 1}

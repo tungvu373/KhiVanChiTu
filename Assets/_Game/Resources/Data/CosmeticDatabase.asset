@@ -1,0 +1,343 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 814a893ff648d9a41ba19c8e87f69846, type: 3}
+  m_Name: CosmeticDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.CosmeticDatabaseSO
+  avatars:
+  - id: 0
+    name: "B\u1EA3n M\u1EC7nh M\u1EB7c \u0110\u1ECBnh"
+    codexKey: 
+    subtitle: "Theo gi\u1EDBi t\xEDnh nh\xE2n v\u1EADt"
+  - id: 1
+    name: "Thanh V\xE2n Ki\u1EBFm Kh\xE1ch"
+    codexKey: Avatars/avatar_01
+    subtitle: "B\u1EA1ch y ki\u1EBFm ti\xEAn"
+  - id: 2
+    name: "B\u0103ng T\xE2m Ti\xEAn T\u1EED"
+    codexKey: Avatars/avatar_02
+    subtitle: "Thanh li\xEAn b\u0103ng ng\u1ECDc"
+  - id: 3
+    name: "Huy\u1EC1n Thi\xEAn \u0110\u1EA1o T\xF4n"
+    codexKey: Avatars/avatar_03
+    subtitle: "Ti\xEAn phong \u0111\u1EA1o c\u1ED1t"
+  - id: 4
+    name: "H\u1ED3ng Li\xEAn \u0110an S\u01B0"
+    codexKey: Avatars/avatar_04
+    subtitle: "Linh h\u1ECFa luy\u1EC7n \u0111an"
+  - id: 5
+    name: "U Minh Ma Ki\u1EBFm"
+    codexKey: Avatars/avatar_05
+    subtitle: "T\u1EED kh\xED ma t\xF4n"
+  - id: 6
+    name: "Nguy\u1EC7t \u1EA2nh Ki\u1EBFm C\u01A1"
+    codexKey: Avatars/avatar_06
+    subtitle: "Minh nguy\u1EC7t thanh ki\u1EBFm"
+  - id: 7
+    name: "L\xF4i \u0110\xECnh Chi\u1EBFn Th\u1EA7n"
+    codexKey: Avatars/avatar_07
+    subtitle: "Kim l\xF4i h\u1ED9 gi\xE1p"
+  - id: 8
+    name: "Linh H\u1ED3 Thi\u1EBFu N\u1EEF"
+    codexKey: Avatars/avatar_08
+    subtitle: "B\u1EA1ch h\u1ED3 ti\xEAn linh"
+  - id: 9
+    name: "C\u1ED5 Ki\u1EBFm Tr\u01B0\u1EDFng L\xE3o"
+    codexKey: Avatars/avatar_09
+    subtitle: "Th\u01B0\u1EE3ng c\u1ED5 ki\u1EBFm t\xF4n"
+  - id: 10
+    name: "Ph\u01B0\u1EE3ng Ho\xE0ng Th\xE1nh N\u1EEF"
+    codexKey: Avatars/avatar_10
+    subtitle: "Chu T\u01B0\u1EDBc th\xE1nh h\u1ECFa"
+  - id: 11
+    name: "Thanh Long C\xF4ng T\u1EED"
+    codexKey: Avatars/avatar_11
+    subtitle: "Long t\u1ED9c ch\xE2n truy\u1EC1n"
+  - id: 12
+    name: "Tr\xFAc L\xE2m Th\u01B0 Sinh"
+    codexKey: Avatars/avatar_12
+    subtitle: "Thanh tr\xFAc ti\xEAu dao"
+  avatarFrames:
+  - id: 0
+    name: "Thanh Li\xEAn M\u1EB7c \u0110\u1ECBnh"
+    codexKey: HUD/hud_avatar_frame
+    bonusLabel: "+1% C\xF4ng \xB7 +1% HP"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.01
+    hpPct: 0.01
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 3
+    name: "Thanh Tr\xFAc Linh Ng\u1ECDc"
+    codexKey: Frames/frame_01
+    bonusLabel: "+4% C\xF4ng Ki\u1EBFm"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.04
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 4
+    name: "B\u1EA1ch Ng\u1ECDc V\xE2n V\u0103n"
+    codexKey: Frames/frame_02
+    bonusLabel: "+5% Kh\xED Huy\u1EBFt"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0.05
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 5
+    name: "Kim Li\xEAn T\u1ECBnh Th\u1EBF"
+    codexKey: Frames/frame_03
+    bonusLabel: "+6% Hi\u1EC7u Su\u1EA5t Tu Vi"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0.06
+    linhThachPct: 0
+  - id: 6
+    name: "Huy\u1EC1n B\u0103ng H\xE0n S\u01B0\u01A1ng"
+    codexKey: Frames/frame_04
+    bonusLabel: "+3% Gi\u1EA3m ST \xB7 +3% HP"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0.03
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0.03
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 7
+    name: "X\xEDch Di\u1EC5m H\u1ECFa Ph\u01B0\u1EE3ng"
+    codexKey: Frames/frame_05
+    bonusLabel: "+14% ST Ch\xED M\u1EA1ng"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0.14
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 8
+    name: "C\u1EEDu Ti\xEAu L\xF4i V\xE2n"
+    codexKey: Frames/frame_06
+    bonusLabel: "+3% C\xF4ng \xB7 +2.5% B\u1EA1o K\xEDch"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.03
+    hpPct: 0
+    critChance: 0.025
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 9
+    name: "Th\u01B0\u01A1ng Long Kim L\xE2n"
+    codexKey: Frames/frame_07
+    bonusLabel: "+4% Xuy\xEAn Gi\xE1p \xB7 +2% C\xF4ng"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.02
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0.04
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 10
+    name: "Tinh H\xE0 Huy\u1EC1n Tinh"
+    codexKey: Frames/frame_08
+    bonusLabel: "+6% Linh Th\u1EA1ch R\u01A1i"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0.06
+  - id: 11
+    name: "C\u1ED5 \u0110\u1ED3ng Th\xE1i C\u1EF1c"
+    codexKey: Frames/frame_09
+    bonusLabel: "+4% Gi\u1EA3m S\xE1t Th\u01B0\u01A1ng"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0.04
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 12
+    name: "Huy\u1EBFt Ng\u1ECDc Ma T\xF4n"
+    codexKey: Frames/frame_10
+    bonusLabel: "+4.5% C\xF4ng \xB7 +8% ST B\u1EA1o"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.045
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0.08
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 13
+    name: "\u0110\xE0o Hoa Ti\xEAn \u1EA2nh"
+    codexKey: Frames/frame_11
+    bonusLabel: "+4% Tu Vi \xB7 +4% Linh Th\u1EA1ch"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0
+    hpPct: 0
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0.04
+    linhThachPct: 0.04
+  - id: 14
+    name: "B\xEDch Ng\u1ECDc Linh Ki\u1EBFm"
+    codexKey: Frames/frame_12
+    bonusLabel: "+3% C\xF4ng \xB7 +3% HP \xB7 +3% Tu Vi"
+    isVipPvp: 0
+    prestigeCost: 0
+    atkPct: 0.03
+    hpPct: 0.03
+    critChance: 0
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0.03
+    linhThachPct: 0
+  - id: 1
+    name: "Ki\u1EBFm Th\xE1nh (VIP)"
+    codexKey: HUD/frame_sword_saint
+    bonusLabel: "+8% C\xF4ng \xB7 +4% B\u1EA1o \xB7 +5% HP"
+    isVipPvp: 1
+    prestigeCost: 350
+    atkPct: 0.08
+    hpPct: 0.05
+    critChance: 0.04
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0
+    linhThachPct: 0
+  - id: 2
+    name: "Thi\xEAn \u0110\u1EA1o Ch\xED T\xF4n (VIP)"
+    codexKey: HUD/frame_heavenly_dao
+    bonusLabel: "+10% C\xF4ng \xB7 +10% HP \xB7 +5% B\u1EA1o \xB7 +6% Tu Vi"
+    isVipPvp: 1
+    prestigeCost: 600
+    atkPct: 0.1
+    hpPct: 0.1
+    critChance: 0.05
+    critDmgPct: 0
+    drPct: 0
+    armorPenPct: 0
+    tuViPct: 0.06
+    linhThachPct: 0
+  chatEmotes:
+  - id: 1
+    code: '[cuoi]'
+    label: "C\u01B0\u1EDDi t\u01B0\u01A1i"
+    codexKey: ChatEmotes/emote_01
+  - id: 2
+    code: '[haha]'
+    label: Haha
+    codexKey: ChatEmotes/emote_02
+  - id: 3
+    code: '[yeu]'
+    label: "Y\xEAu th\xEDch"
+    codexKey: ChatEmotes/emote_03
+  - id: 4
+    code: '[ngau]'
+    label: "Ng\u1EA7u"
+    codexKey: ChatEmotes/emote_04
+  - id: 5
+    code: '[khoc]'
+    label: "Kh\xF3c"
+    codexKey: ChatEmotes/emote_05
+  - id: 6
+    code: '[gian]'
+    label: "N\u1ED5i gi\u1EADn"
+    codexKey: ChatEmotes/emote_06
+  - id: 7
+    code: '[toatmo]'
+    label: "To\xE1t m\u1ED3 h\xF4i"
+    codexKey: ChatEmotes/emote_07
+  - id: 8
+    code: '[kiem]'
+    label: "Phi Ki\u1EBFm"
+    codexKey: ChatEmotes/emote_08
+  - id: 9
+    code: '[loi]'
+    label: "Thi\xEAn L\xF4i"
+    codexKey: ChatEmotes/emote_09
+  - id: 10
+    code: '[vinhquang]'
+    label: Vinh Quang
+    codexKey: ChatEmotes/emote_10
+  - id: 11
+    code: '[linhthach]'
+    label: "Linh Th\u1EA1ch"
+    codexKey: ChatEmotes/emote_11
+  - id: 12
+    code: '[ngu]'
+    label: "Ng\u1EE7 g\u1EADt"
+    codexKey: ChatEmotes/emote_12
+  - id: 13
+    code: '[tuyet]'
+    label: "Tuy\u1EC7t v\u1EDDi"
+    codexKey: ChatEmotes/emote_13
+  - id: 14
+    code: '[soc]'
+    label: "Kinh ng\u1EA1c"
+    codexKey: ChatEmotes/emote_14
+  - id: 15
+    code: '[tra]'
+    label: "Tr\xE0 \u0110\u1EA1o"
+    codexKey: ChatEmotes/emote_15
+  - id: 16
+    code: '[phaohoa]'
+    label: "Ph\xE1o Hoa"
+    codexKey: ChatEmotes/emote_16

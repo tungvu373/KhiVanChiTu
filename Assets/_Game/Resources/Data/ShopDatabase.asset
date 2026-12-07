@@ -1,0 +1,176 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 48f87d6a90a91d54ba89cabd22bf91f7, type: 3}
+  m_Name: ShopDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.ShopDatabaseSO
+  items:
+  - id: lt_herbs_bundle
+    tab: 0
+    kind: 0
+    title: "B\xF3 Linh Th\u1EA3o C\u1EA3nh Gi\u1EDBi"
+    description: "+3 Th\u1EA3o D\u01B0\u1EE3c \u1EE9ng c\u1EA3nh gi\u1EDBi hi\u1EC7n t\u1EA1i \u0111\u1EC3 Luy\u1EC7n \u0110an."
+    quantityPerPurchase: 3
+    basePrice: 12000
+    dailyLimit: 3
+    scalePriceWithRealm: 1
+    codexIconKey: Pills/herb_04_long_huyet
+    reusedIconKey: RouteAlchemy
+    badgeText: "LUY\u1EC6N \u0110AN"
+  - id: lt_ore_pouch
+    tab: 0
+    kind: 1
+    title: "T\xFAi Huy\u1EC1n Thi\u1EBFt Qu\u1EB7ng"
+    description: "+15 Qu\u1EB7ng d\xF9ng C\u01B0\u1EDDng H\xF3a Trang B\u1ECB & Ng\u1EF1 Ki\u1EBFm."
+    quantityPerPurchase: 15
+    basePrice: 18000
+    dailyLimit: 3
+    scalePriceWithRealm: 1
+    codexIconKey: 
+    reusedIconKey: Ore
+    badgeText: "C\u01AF\u1EDCNG H\xD3A"
+  - id: lt_fairy_dust
+    tab: 0
+    kind: 2
+    title: "T\xFAi B\u1ED9t Ti\xEAn"
+    description: "+10 B\u1ED9t Ti\xEAn \u0111\u1EC3 T\u1EA9y Luy\u1EC7n & kh\xF3a d\xF2ng Trang B\u1ECB."
+    quantityPerPurchase: 10
+    basePrice: 25000
+    dailyLimit: 3
+    scalePriceWithRealm: 1
+    codexIconKey: Equipment/mat_reforge_stone
+    reusedIconKey: Dust
+    badgeText: "T\u1EA8Y LUY\u1EC6N"
+  - id: lt_sword_pack
+    tab: 0
+    kind: 3
+    title: "R\u01B0\u01A1ng 3 Ph\xF4i Phi Ki\u1EBFm"
+    description: "+3 Ph\xF4i Phi Ki\u1EBFm (Lv.1\u20133 theo C\u1EA3nh Gi\u1EDBi)."
+    quantityPerPurchase: 3
+    basePrice: 40000
+    dailyLimit: 2
+    scalePriceWithRealm: 1
+    codexIconKey: Swords/sword_3d_icon_02
+    reusedIconKey: Sword02
+    badgeText: "KI\u1EBEM L\u1ED8"
+  - id: lt_secret_ticket
+    tab: 0
+    kind: 4
+    title: "L\u1EC7nh B\xE0i B\xED C\u1EA3nh"
+    description: "+1 l\u01B0\u1EE3t v\xE0o Th\xE1i H\u01B0 B\xED C\u1EA3nh h\xF4m nay."
+    quantityPerPurchase: 1
+    basePrice: 120000
+    dailyLimit: 1
+    scalePriceWithRealm: 1
+    codexIconKey: Stages/mode_secret_realm
+    reusedIconKey: Chest
+    badgeText: "B\xCD C\u1EA2NH"
+  - id: lt_forge_talisman
+    tab: 0
+    kind: 5
+    title: "B\xF9a H\u1ED9 Ki\u1EBFm (+10%)"
+    description: "+10% t\u1EC9 l\u1EC7 cho 1 l\u01B0\u1EE3t R\xE8n Phi Ki\u1EBFm."
+    quantityPerPurchase: 1
+    basePrice: 180000
+    dailyLimit: 2
+    scalePriceWithRealm: 1
+    codexIconKey: Equipment/mat_forge_talisman
+    reusedIconKey: RouteMerge
+    badgeText: "HI\u1EBEM"
+  - id: cd_skill_scroll_1
+    tab: 1
+    kind: 6
+    title: "T\xE0n Quy\u1EC3n C\xF4ng Ph\xE1p (\xD71)"
+    description: "N\xE2ng c\u1EA5p K\u1EF9 N\u0103ng trong m\u1EE5c K\u1EF9 N\u0103ng."
+    quantityPerPurchase: 1
+    basePrice: 25
+    dailyLimit: 5
+    scalePriceWithRealm: 0
+    codexIconKey: Equipment/mat_skill_scroll
+    reusedIconKey: SkillThunder
+    badgeText: "K\u1EF8 N\u0102NG"
+  - id: cd_skill_scroll_5
+    tab: 1
+    kind: 6
+    title: "H\u1ED9p T\xE0n Quy\u1EC3n (\xD75)"
+    description: "+5 T\xE0n Quy\u1EC3n C\xF4ng Ph\xE1p (ti\u1EBFt ki\u1EC7m 15 C\u01A1 Duy\xEAn)."
+    quantityPerPurchase: 5
+    basePrice: 110
+    dailyLimit: 1
+    scalePriceWithRealm: 0
+    codexIconKey: Equipment/mat_skill_scroll
+    reusedIconKey: SkillThunder
+    badgeText: "\u01AFU \u0110\xC3I"
+  - id: cd_fairy_dust_30
+    tab: 1
+    kind: 2
+    title: "H\u0169 30 B\u1ED9t Ti\xEAn"
+    description: "+30 B\u1ED9t Ti\xEAn \u0111\u1EC3 T\u1EA9y Luy\u1EC7n & kh\xF3a d\xF2ng Trang B\u1ECB."
+    quantityPerPurchase: 30
+    basePrice: 40
+    dailyLimit: 2
+    scalePriceWithRealm: 0
+    codexIconKey: Equipment/mat_reforge_stone
+    reusedIconKey: Dust
+    badgeText: "T\u1EA8Y LUY\u1EC6N"
+  - id: cd_forge_talisman_3
+    tab: 1
+    kind: 5
+    title: "T\xFAi 3 B\xF9a H\u1ED9 Ki\u1EBFm"
+    description: "+3 B\xF9a H\u1ED9 Ki\u1EBFm (+10% r\xE8n m\u1ED7i l\u01B0\u1EE3t)."
+    quantityPerPurchase: 3
+    basePrice: 60
+    dailyLimit: 2
+    scalePriceWithRealm: 0
+    codexIconKey: Equipment/mat_forge_talisman
+    reusedIconKey: RouteMerge
+    badgeText: "KI\u1EBEM L\u1ED8"
+  - id: cd_calm_incense
+    tab: 1
+    kind: 7
+    title: "T\u0129nh T\xE2m H\u01B0\u01A1ng"
+    description: "X\xF3a ngay chu\u1ED7i th\u1EA5t b\u1EA1i khi \u0110\u1ED9t Ph\xE1."
+    quantityPerPurchase: 1
+    basePrice: 50
+    dailyLimit: 2
+    scalePriceWithRealm: 0
+    codexIconKey: Equipment/mat_calm_incense
+    reusedIconKey: RouteAlchemy
+    badgeText: "TR\u1EA4N T\xC2M"
+  - id: cd_pill_box
+    tab: 1
+    kind: 8
+    title: "H\u1ED9p \u0110an \u0110\u1ED9t Ph\xE1"
+    description: "1 \u0110an \u0110\u1ED9t Ph\xE1 c\u1EA3nh gi\u1EDBi hi\u1EC7n t\u1EA1i (70% Trung \xB7 30% Th\u01B0\u1EE3ng)."
+    quantityPerPurchase: 1
+    basePrice: 120
+    dailyLimit: 1
+    scalePriceWithRealm: 0
+    codexIconKey: Pills/pill_01_truc_co
+    reusedIconKey: RouteAlchemy
+    badgeText: "\u0110\u1ED8T PH\xC1"
+  - id: cd_companion_egg
+    tab: 1
+    kind: 9
+    title: "Tr\u1EE9ng Linh Th\xFA Huy\u1EC1n Tho\u1EA1i"
+    description: "\u1EA4p m\u1EDF Linh Th\xFA H\u1ED9 \u0110\u1EA1o ch\u01B0a s\u1EDF h\u1EEFu."
+    quantityPerPurchase: 1
+    basePrice: 350
+    dailyLimit: 1
+    scalePriceWithRealm: 0
+    codexIconKey: Companions/pet_azure_crane
+    reusedIconKey: SpiritLotus
+    badgeText: "C\u1EF0C HI\u1EBEM"
+  baseRefreshCostLt: 50000
+  refreshLtGrowth: 2
+  refreshCostCoDuyen: 30
+  maxDailyCoDuyenRefresh: 1
+  realmPriceGrowth: 1.8

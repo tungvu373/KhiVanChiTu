@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport"
+    content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Khí Vận Chi Tử">
+  <title>Khí Vận Chi Tử — Bản Thương Mại</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    :root {
+      --jade-bg-top: #cbeeff;
+      --jade-bg-bot: #eef7ea;
+      --jade-card: rgba(250, 246, 236, 0.96);
+      --jade-ink: #1e2a28;
+      --jade-muted: #506460;
+      --jade-accent: #1d866b;
+      --jade-gold: #c8942c;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--jade-bg-top) 0%, var(--jade-bg-bot) 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #unity-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      background: #140E0C;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #unity-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      outline: none;
+      background: linear-gradient(180deg, #98dcff 0%, #c8f0be 100%);
+    }
+
+    #unity-loading-overlay {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      padding: 0;
+      margin: 0;
+      background: linear-gradient(180deg, #102a38 0%, #1c4c56 58%, #2a665b 100%);
+      z-index: 20;
+      transition: opacity 0.30s ease;
+      overflow: hidden;
+    }
+
+    #kv-minigame-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      border: none;
+      border-radius: 0;
+      background: transparent;
+      cursor: ew-resize;
+      touch-action: none;
+      z-index: 1;
+    }
+
+    .loader-hud-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: max(14px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+    }
+
+    .loader-top-hud {
+      width: min(640px, 94vw);
+      background: rgba(17, 30, 34, 0.54);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(226, 178, 76, 0.52);
+      border-radius: 16px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 28px rgba(8, 20, 24, 0.28);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+    }
+
+    .loader-brand {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .loader-title {
+      font-size: 19px;
+      font-weight: 800;
+      color: #f8e7be;
+      letter-spacing: 0.9px;
+      line-height: 1.12;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    .loader-sub {
+      margin-top: 2px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #cce8df;
+    }
+
+    #kv-swgpu-badge {
+      display: none;
+      width: 100%;
+      margin-top: 2px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: rgba(214, 128, 34, 0.24);
+      border: 1px solid rgba(235, 168, 68, 0.55);
+      color: #ffe3a8;
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .mg-stats {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .mg-stat-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(16, 26, 30, 0.65);
+      border: 1px solid rgba(226, 178, 76, 0.48);
+      color: #f5ebd4;
+      font-weight: 800;
+    }
+
+    .mg-stat-pill.combo-hot {
+      background: rgba(218, 156, 36, 0.36);
+      color: #ffe796;
+      border-color: rgba(245, 200, 82, 0.85);
+    }
+
+    .mg-stat-pill.sword-x2 {
+      background: rgba(40, 178, 140, 0.38);
+      color: #a6ffe4;
+      border-color: rgba(96, 240, 198, 0.88);
+    }
+
+    .mg-stat-pill.sword-x3 {
+      background: linear-gradient(135deg, rgba(226, 162, 34, 0.55), rgba(196, 114, 24, 0.52));
+      color: #fff2b2;
+      border-color: rgba(255, 222, 108, 0.96);
+      box-shadow: 0 0 12px rgba(245, 196, 68, 0.45);
+    }
+
+    .loader-bottom-hud {
+      width: min(560px, 94vw);
+      background: rgba(17, 30, 34, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(226, 178, 76, 0.52);
+      border-radius: 16px;
+      padding: 10px 14px 11px;
+      box-shadow: 0 12px 32px rgba(8, 20, 24, 0.34);
+      text-align: center;
+    }
+
+    .mg-hint {
+      font-size: 11px;
+      color: #b7ded3;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+
+    .tip-box {
+      padding: 5px 9px;
+      border-radius: 9px;
+      background: rgba(255, 250, 236, 0.10);
+      border: 1px solid rgba(226, 178, 76, 0.32);
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #kv-tip-text {
+      font-size: 11.5px;
+      color: #f3ead4;
+      line-height: 1.35;
+      transition: opacity 0.22s ease;
+    }
+
+    .progress-track {
+      margin-top: 8px;
+      width: 100%;
+      height: 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+      border: 1px solid rgba(226, 178, 76, 0.36);
+    }
+
+    #unity-progress-bar-full {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #25b88f, #69e2b6, #f0be4a);
+      transition: width 0.12s linear;
+    }
+
+    #unity-progress-label {
+      margin-top: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #f8dfa0;
+      pointer-events: auto;
+    }
+
+    #kv-input-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(25, 38, 35, 0.42);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: max(48px, env(safe-area-inset-top));
+      z-index: 40;
+    }
+
+    .kv-input-box {
+      width: min(380px, 92vw);
+      background: #faf7ef;
+      border: 2px solid var(--jade-gold);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+    }
+
+    .kv-input-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--jade-ink);
+      margin-bottom: 10px;
+    }
+
+    #kv-native-input {
+      width: 100%;
+      font-size: 16px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1.5px solid #22886f;
+      background: #ffffff;
+      color: #16201f;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .kv-input-actions {
+      margin-top: 12px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .kv-btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .kv-btn-cancel {
+      background: #dfe7e2;
+      color: #364744;
+    }
+
+    .kv-btn-ok {
+      background: linear-gradient(135deg, #249276, #1b725b);
+      color: #ffffff;
+    }
+
+    #unity-warning {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      display: none;
+      max-width: 90vw;
+    }
+
+    @media (max-height: 580px) {
+      .loader-top-hud,
+      .loader-bottom-hud {
+        padding: 7px 10px;
+      }
+
+      .loader-title {
+        font-size: 16px;
+      }
+
+      .tip-box {
+        min-height: 28px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+  </div>
+
+  <div id="unity-loading-overlay">
+    <canvas id="kv-minigame-canvas"></canvas>
+    <div class="loader-hud-layer">
+      <div class="loader-top-hud">
+        <div class="loader-brand">
+          <div class="loader-title">KHÍ VẬN CHI TỬ</div>
+          <div class="loader-sub" id="kv-loader-stage">Ngự Kiếm Hứng Linh Châu · Đang tụ linh khí Tiên Giới...</div>
+        </div>
+        <div class="mg-stats">
+          <span class="mg-stat-pill" id="kv-mg-sword-pill">Kiếm x1</span>
+          <span class="mg-stat-pill">Điểm: <span id="kv-mg-score">0</span></span>
+          <span class="mg-stat-pill" id="kv-mg-combo-pill">x1</span>
+          <span class="mg-stat-pill">Kỷ lục: <span id="kv-mg-best">0</span></span>
+        </div>
+        <div id="kv-swgpu-badge"></div>
+      </div>
+
+      <div class="loader-bottom-hud">
+        <div class="mg-hint">Di chuột / kéo ngón tay điều khiển Phi Kiếm · Hứng Linh Châu (+1), Tiên Đan (+5) · Chơi lâu tự tách Song Kiếm x2 &amp; Tam Kiếm x3!</div>
+        <div class="tip-box">
+          <div id="kv-tip-text">Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.</div>
+        </div>
+        <div class="progress-track">
+          <div id="unity-progress-bar-full"></div>
+        </div>
+        <div id="unity-progress-label">0% · Đang tải linh khí...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seamless inline HTML text input overlay for native Vietnamese IME (Unikey/Telex/VNI/iOS/Android) inside Chat & DM without any popup -->
+  <input id="kv-inline-input" type="text" autocomplete="off" spellcheck="false"
+    style="display:none; position:fixed; z-index:42; box-sizing:border-box; border:1.5px solid #D8A23E; border-radius:6px; padding:0 10px; outline:none; font-family:'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; font-size:13px; background:rgba(24,17,15,0.96); color:#F8EED8; box-shadow:0 2px 10px rgba(0,0,0,0.45);" />
+
+  <div id="kv-input-modal" role="dialog" aria-modal="true">
+    <div class="kv-input-box">
+      <div class="kv-input-title" id="kv-input-title">Nhập Đạo Hiệu</div>
+      <input id="kv-native-input" type="text" autocomplete="off" autocorrect="off" spellcheck="false" />
+      <div class="kv-input-actions">
+        <button type="button" class="kv-btn kv-btn-cancel" id="kv-btn-cancel">Hủy</button>
+        <button type="button" class="kv-btn kv-btn-ok" id="kv-btn-ok">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="unity-warning"></div>
+
+  <script>
+    var canvas = document.querySelector("#unity-canvas");
+    var loadingOverlay = document.querySelector("#unity-loading-overlay");
+    var progressBarFull = document.querySelector("#unity-progress-bar-full");
+    var progressLabel = document.querySelector("#unity-progress-label");
+    var loaderStageEl = document.querySelector("#kv-loader-stage");
+    var swGpuBadgeEl = document.querySelector("#kv-swgpu-badge");
+    var warningBanner = document.querySelector("#unity-warning");
+
+    function unityShowBanner(msg, type) {
+      function updateBannerVisibility() {
+        warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+      }
+      var div = document.createElement("div");
+      div.textContent = msg;
+      div.style.padding = "8px 14px";
+      div.style.borderRadius = "10px";
+      div.style.marginBottom = "6px";
+      div.style.fontSize = "13px";
+      div.style.fontWeight = "600";
+      div.style.background = type === "error" ? "#d94136" : "#fff2cc";
+      div.style.color = type === "error" ? "#fff" : "#3a2d0a";
+      warningBanner.appendChild(div);
+      if (type !== "error") {
+        setTimeout(function () {
+          if (div.parentNode === warningBanner) warningBanner.removeChild(div);
+          updateBannerVisibility();
+        }, 4500);
+      }
+      updateBannerVisibility();
+    }
+
+    // 1) Rotating Xianxia gameplay tips + 60 FPS Canvas 2D Mini-Game ("Ngự Kiếm Hứng Linh Châu")
+    var stopLoadingMiniGame = (function initLoadingExperience() {
+      var tips = [
+        "Mẹo Tu Tiên: Ghép Kiếm Lộ cùng bậc có Bảo Hiểm (Pity) — càng rèn càng dễ chạm Thần Kiếm.",
+        "Mẹo Tu Tiên: Luyện Đan Đột Phá trước khi trùng kích đại cảnh giới giúp tăng mạnh tỉ lệ thành công.",
+        "Mẹo Tu Tiên: 6 Đại Trận Pháp cộng dồn chỉ số cực lớn — mở sớm để vượt Ải X-10 nhàn hơn.",
+        "Mẹo Tu Tiên: Cây Đạo Vận đã hợp nhất 6 chỉ số Thể Phách, ưu tiên tăng Công Kích & Chí Mạng đầu game.",
+        "Mẹo Tu Tiên: Bật Chế Độ Tĩnh Tọa AFK (15 FPS) khi treo máy 24/7 để tiết kiệm pin và mát máy.",
+        "Mẹo Tu Tiên: Nhấn Space (hoặc nút Lướt) để dùng Khinh Công né vùng đỏ của Yêu Vương Ải X-10.",
+        "Mẹo Tu Tiên: Trong Cài Đặt có nút chuyển nhanh Giao Diện Tối / Sáng mà không cần tải lại game.",
+        "Mẹo Tu Tiên: 3 ô nhân vật được lưu 5 lớp (Cloud + Dự phòng cục bộ), đổi máy vẫn giữ nguyên tiến trình.",
+        "Mẹo Tu Tiên: Chế độ Thu Nhỏ (Mini-Mode) giúp treo cày gọn góc màn hình khi làm việc trên máy tính.",
+        "Mẹo Tu Tiên: Mỗi ngày có 1 lượt Trấn Tâm miễn phí giúp tránh hao tổn Tu Vi nếu đột phá thất bại.",
+        "Mẹo Tu Tiên: Nếu chơi trên laptop bị 15–30 FPS, hãy bật Tăng tốc đồ họa (GPU) trong Cài đặt trình duyệt.",
+        "Mẹo Tu Tiên: Nhớ nhận thưởng Mốc Tiên Phong và Sổ Sưu Tầm để nhận thêm Linh Thạch & Dị Bảo!"
+      ];
+
+      var tipEl = document.getElementById("kv-tip-text");
+      var tipIdx = Math.floor(Math.random() * tips.length);
+      if (tipEl) tipEl.textContent = tips[tipIdx];
+      var tipInterval = setInterval(function () {
+        if (!tipEl) return;
+        tipEl.style.opacity = "0";
+        setTimeout(function () {
+          tipIdx = (tipIdx + 1) % tips.length;
+          tipEl.textContent = tips[tipIdx];
+          tipEl.style.opacity = "1";
+        }, 210);
+      }, 4000);
+
+      var mgCanvas = document.getElementById("kv-minigame-canvas");
+      var swordPill = document.getElementById("kv-mg-sword-pill");
+      var scoreEl = document.getElementById("kv-mg-score");
+      var comboPill = document.getElementById("kv-mg-combo-pill");
+      var bestEl = document.getElementById("kv-mg-best");
+      if (!mgCanvas || !mgCanvas.getContext) {
+        return function () { clearInterval(tipInterval); };
+      }
+
+      var ctx = mgCanvas.getContext("2d");
+      var W = Math.max(320, window.innerWidth || 960);
+      var H = Math.max(480, window.innerHeight || 640);
+      var BEST_KEY = "kvct_loading_best_score";
+      var bestScore = 0;
+      try { bestScore = Math.max(0, parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0); } catch (_) { }
+      if (bestEl) bestEl.textContent = String(bestScore);
+
+      var running = true;
+      var rafId = 0;
+      var lastTs = 0;
+      var score = 0;
+      var streak = 0;
+      var combo = 1;
+      var swordX = W * 0.5;
+      var targetX = W * 0.5;
+      var swordY = H - 156;
+      var swordHalfW = 40;
+      var stunTimer = 0;
+      var spawnTimer = 0.20;
+      var keyDir = 0;
+      var elapsedPlaySec = 0;
+      var swordCount = 1;
+      var swordSpreadAnim = 0;
+      var upgradeFlashTimer = 0;
+      var upgradeBannerText = "";
+      var rings = [];
+      var items = [];
+      var floats = [];
+      var sparks = [];
+      var stars = [];
+      var clouds = [];
+
+      function resizeMiniGameCanvas() {
+        var cw = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 960);
+        var ch = Math.max(420, window.innerHeight || document.documentElement.clientHeight || 640);
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        var oldW = W > 0 ? W : cw;
+        W = cw;
+        H = ch;
+        mgCanvas.width = Math.round(W * dpr);
+        mgCanvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        swordHalfW = Math.max(34, Math.min(54, Math.round(W * 0.048)));
+        swordY = Math.max(180, H - Math.max(176, Math.min(224, Math.round(H * 0.27))));
+        swordX = Math.max(swordHalfW + 8, Math.min(W - swordHalfW - 8, (swordX / oldW) * W));
+        targetX = Math.max(swordHalfW + 8, Math.min(W - swordHalfW - 8, (targetX / oldW) * W));
+      }
+      resizeMiniGameCanvas();
+
+      for (var s = 0; s < 56; s++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          r: 1.0 + Math.random() * 2.2,
+          sp: 10 + Math.random() * 22,
+          ph: Math.random() * 6.28
+        });
+      }
+      for (var cl = 0; cl < 7; cl++) {
+        clouds.push({
+          x: Math.random() * W,
+          y: 80 + Math.random() * (H * 0.45),
+          w: 110 + Math.random() * 140,
+          h: 26 + Math.random() * 22,
+          sp: 12 + Math.random() * 16
+        });
+      }
+
+      function updateHud() {
+        if (swordPill) {
+          swordPill.textContent = "Kiếm x" + swordCount;
+          swordPill.classList.toggle("sword-x2", swordCount === 2);
+          swordPill.classList.toggle("sword-x3", swordCount >= 3);
+        }
+        if (scoreEl) scoreEl.textContent = String(score);
+        if (comboPill) {
+          comboPill.textContent = "x" + combo;
+          if (combo >= 2) comboPill.classList.add("combo-hot");
+          else comboPill.classList.remove("combo-hot");
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          if (bestEl) bestEl.textContent = String(bestScore);
+          try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (_) { }}}
+
+      function spawnBurst(x, y, color, count) {
+        for (var i = 0; i < count; i++) {
+          var ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+          var spd = 34 + Math.random() * 68;
+          sparks.push({ x: x, y: y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 14, life: 0.38, maxLife: 0.38, color: color });
+        }
+      }
+
+      function getSwordFormationPositions(centerX) {
+        var spread = swordSpreadAnim;
+        var gap = Math.max(46, Math.min(82, swordHalfW * 1.48));
+        if (swordCount === 1) {
+          return [{ x: centerX, y: swordY, isLead: true, tilt: 0 }];
+        }
+        if (swordCount === 2) {
+          var d2 = gap * 0.68 * spread;
+          return [
+            { x: Math.max(swordHalfW + 6, centerX - d2), y: swordY, isLead: true, tilt: -0.05 },
+            { x: Math.min(W - swordHalfW - 6, centerX + d2), y: swordY, isLead: false, tilt: 0.05 }
+          ];
+        }
+        var d3 = gap * 1.18 * spread;
+        return [
+          { x: Math.max(swordHalfW + 6, centerX - d3), y: swordY + 11, isLead: false, tilt: -0.08 },
+          { x: centerX, y: swordY - 12, isLead: true, tilt: 0 },
+          { x: Math.min(W - swordHalfW - 6, centerX + d3), y: swordY + 11, isLead: false, tilt: 0.08 }
+        ];
+      }
+
+      function checkSwordMultiplication() {
+        var desired = (score >= 35 || elapsedPlaySec >= 13.0) ? 3 : ((score >= 12 || elapsedPlaySec >= 6.0) ? 2 : 1);
+        if (desired > swordCount) {
+          swordCount = desired;
+          swordSpreadAnim = 0.15;
+          upgradeFlashTimer = 2.0;
+          upgradeBannerText = swordCount >= 3 ? "TAM KIẾM TRẬN PHÁP · KIẾM x3!" : "SONG KIẾM HỢP BÍCH · KIẾM x2!";
+          var ringCol = swordCount >= 3 ? "#ffe070" : "#62ffd2";
+          rings.push({ x: swordX, y: swordY, r: 16, maxR: Math.min(W, H) * 0.28, life: 0.58, maxLife: 0.58, color: ringCol });
+          spawnBurst(swordX, swordY, ringCol, swordCount >= 3 ? 30 : 20);
+          floats.push({ x: swordX, y: swordY - 34, text: swordCount >= 3 ? "KIẾM x3!" : "KIẾM x2!", color: ringCol, life: 1.35, big: true });
+          updateHud();
+        }
+      }
+
+      function spawnItem() {
+        var r = Math.random();
+        var kind = r < 0.62 ? "orb" : (r < 0.80 ? "pill" : "bolt");
+        var margin = Math.max(28, swordHalfW);
+        var heightScale = Math.max(1.0, H / 480);
+        var speedBase = (kind === "bolt" ? 180 : (kind === "pill" ? 150 : 132)) * heightScale;
+        var speedBoost = Math.min(95, score * 0.45);
+        items.push({
+          kind: kind,
+          x: margin + Math.random() * Math.max(40, W - margin * 2),
+          y: 64,
+          vy: speedBase + speedBoost + Math.random() * 38,
+          r: kind === "pill" ? 14 : (kind === "bolt" ? 13 : 11.5),
+          phase: Math.random() * 6.28
+        });
+      }
+
+      function setPointerFromClientX(clientX) {
+        var rect = mgCanvas.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        var nx = (clientX - rect.left) / rect.width;
+        targetX = Math.max(swordHalfW + 8, Math.min(W - swordHalfW - 8, nx * W));
+      }
+
+      var onPointerMove = function (e) { setPointerFromClientX(e.clientX); };
+      var onPointerDown = function (e) { setPointerFromClientX(e.clientX); };
+      var onTouchMove = function (e) {
+        if (e.touches && e.touches.length > 0) setPointerFromClientX(e.touches[0].clientX);
+      };
+      var onKeyDown = function (e) {
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keyDir = -1;
+        else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keyDir = 1;
+      };
+      var onKeyUp = function (e) {
+        if ((e.key === "ArrowLeft" || e.key === "a" || e.key === "A") && keyDir < 0) keyDir = 0;
+        else if ((e.key === "ArrowRight" || e.key === "d" || e.key === "D") && keyDir > 0) keyDir = 0;
+      };
+
+      mgCanvas.addEventListener("pointermove", onPointerMove, { passive: true });
+      mgCanvas.addEventListener("pointerdown", onPointerDown, { passive: true });
+      mgCanvas.addEventListener("touchmove", onTouchMove, { passive: true });
+      window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+      window.addEventListener("resize", resizeMiniGameCanvas);
+
+      function step(ts) {
+        if (!running) return;
+        if (!lastTs) lastTs = ts;
+        var dt = Math.min(0.05, Math.max(0.004, (ts - lastTs) / 1000));
+        lastTs = ts;
+
+        if (keyDir !== 0) {
+          var kbSpeed = Math.max(360, W * 0.52);
+          targetX = Math.max(swordHalfW + 8, Math.min(W - swordHalfW - 8, targetX + keyDir * kbSpeed * dt));
+        }
+
+        elapsedPlaySec += dt;
+        swordSpreadAnim = Math.min(1, swordSpreadAnim + dt * 3.6);
+        if (upgradeFlashTimer > 0) upgradeFlashTimer = Math.max(0, upgradeFlashTimer - dt);
+        checkSwordMultiplication();
+
+        if (stunTimer > 0) {
+          stunTimer = Math.max(0, stunTimer - dt);
+        } else {
+          swordX += (targetX - swordX) * Math.min(1, dt * 18);
+        }
+
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnItem();
+          if (swordCount >= 2 && Math.random() < (swordCount >= 3 ? 0.52 : 0.26)) spawnItem();
+          var widthFactor = Math.max(0.50, Math.min(1.0, 560 / Math.max(360, W)));
+          var tierRate = swordCount >= 3 ? 0.72 : (swordCount === 2 ? 0.84 : 1.0);
+          spawnTimer = Math.max(0.16, (0.56 - Math.min(0.24, score * 0.002)) * widthFactor * tierRate);
+        }
+
+        // Full-Screen Xianxia Daylight-to-Twilight Gradient Sky + Parallax Misty Mountains
+        var bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, "#0c2230");
+        bg.addColorStop(0.45, "#153d49");
+        bg.addColorStop(0.80, "#1f5a55");
+        bg.addColorStop(1, "#2a6958");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Soft glowing Moon / Sun Halo behind distant peaks
+        var sunGrad = ctx.createRadialGradient(W * 0.5, H * 0.34, 14, W * 0.5, H * 0.34, Math.min(W, H) * 0.42);
+        sunGrad.addColorStop(0, "rgba(255, 232, 168, 0.24)");
+        sunGrad.addColorStop(0.45, "rgba(116, 224, 198, 0.10)");
+        sunGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = sunGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Distant layered Xianxia mountain silhouettes
+        ctx.fillStyle = "rgba(15, 44, 52, 0.45)";
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        ctx.lineTo(0, H * 0.72);
+        ctx.lineTo(W * 0.18, H * 0.56);
+        ctx.lineTo(W * 0.34, H * 0.68);
+        ctx.lineTo(W * 0.54, H * 0.50);
+        ctx.lineTo(W * 0.74, H * 0.65);
+        ctx.lineTo(W * 0.90, H * 0.54);
+        ctx.lineTo(W, H * 0.66);
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+
+        // Drifting golden-jade spirit clouds
+        for (var ci = 0; ci < clouds.length; ci++) {
+          var c = clouds[ci];
+          c.x += c.sp * dt;
+          if (c.x - c.w > W) { c.x = -c.w; c.y = 74 + Math.random() * (H * 0.42); }
+          ctx.fillStyle = "rgba(195, 242, 230, 0.08)";
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y, c.w * 0.5, c.h * 0.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Drifting spirit motes
+        for (var i = 0; i < stars.length; i++) {
+          var st = stars[i];
+          st.y += st.sp * dt;
+          if (st.y > H) { st.y = -4; st.x = Math.random() * W; }
+          var alpha = 0.25 + 0.35 * Math.sin(ts * 0.003 + st.ph);
+          ctx.fillStyle = "rgba(182, 245, 224, " + alpha.toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        var sxBase = swordX + (stunTimer > 0 ? Math.sin(ts * 0.06) * 4 : 0);
+        var activeSwords = getSwordFormationPositions(sxBase);
+
+        // Update & draw falling items
+        for (var j = items.length - 1; j >= 0; j--) {
+          var it = items[j];
+          it.y += it.vy * dt;
+          if (it.kind === "pill") {
+            it.x += Math.sin(ts * 0.006 + it.phase) * 26 * dt;
+          }
+
+          // Multi-sword hit test across all active Phi Kiếm (x1 / x2 / x3)!
+          var hitSword = null;
+          for (var swi = 0; swi < activeSwords.length; swi++) {
+            var sw = activeSwords[swi];
+            if (it.y + it.r >= sw.y - 9 && it.y - it.r <= sw.y + 9 && Math.abs(it.x - sw.x) <= swordHalfW * 0.92 + it.r * 0.7) {
+              hitSword = sw;
+              break;
+            }
+          }
+          if (hitSword) {
+            if (it.kind === "bolt") {
+              stunTimer = 0.55;
+              streak = 0;
+              combo = 1;
+              floats.push({ x: swordX, y: swordY - 14, text: "Thiên Lôi!", color: "#ff7a6b", life: 0.72 });
+              spawnBurst(it.x, it.y, "#ff5b4d", 10);
+              updateHud();
+            } else {
+              streak += (it.kind === "pill" ? 2 : 1);
+              combo = Math.min(4, 1 + Math.floor(streak / 5));
+              var gain = (it.kind === "pill" ? 5 : 1) * combo;
+              score += gain;
+              floats.push({
+                x: it.x,
+                y: swordY - 14,
+                text: "+" + gain + (it.kind === "pill" ? " Tiên Đan" : ""),
+                color: it.kind === "pill" ? "#ffe074" : "#80ffd4",
+                life: 0.68
+              });
+              spawnBurst(it.x, it.y, it.kind === "pill" ? "#ffd24c" : "#4bf0b8", it.kind === "pill" ? 11 : 7);
+              updateHud();
+            }
+            items.splice(j, 1);
+            continue;
+          }
+
+          if (it.y > H + 18) {
+            if (it.kind === "orb" || it.kind === "pill") {
+              streak = Math.max(0, streak - 1);
+            }
+            items.splice(j, 1);
+            continue;
+          }
+
+          if (it.kind === "orb") {
+            ctx.fillStyle = "rgba(72, 238, 186, 0.25)";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#5cf2c2";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#e8fff7";
+            ctx.beginPath();
+            ctx.arc(it.x - 2.4, it.y - 2.4, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (it.kind === "pill") {
+            ctx.strokeStyle = "rgba(255, 214, 92, 0.75)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 3.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "#f2b830";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fff5c8";
+            ctx.beginPath();
+            ctx.arc(it.x - 2.8, it.y - 2.8, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Crimson Thiên Lôi lightning bolt
+            ctx.fillStyle = "rgba(255, 76, 86, 0.22)";
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, it.r + 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ff535e";
+            ctx.beginPath();
+            ctx.moveTo(it.x + 2, it.y - 11);
+            ctx.lineTo(it.x - 7, it.y + 1);
+            ctx.lineTo(it.x - 1, it.y + 1);
+            ctx.lineTo(it.x - 4, it.y + 12);
+            ctx.lineTo(it.x + 7, it.y - 2);
+            ctx.lineTo(it.x + 1, it.y - 2);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        // Draw shockwave rings on x2/x3 sword evolution
+        for (var ri = rings.length - 1; ri >= 0; ri--) {
+          var rg = rings[ri];
+          rg.life -= dt;
+          if (rg.life <= 0) { rings.splice(ri, 1); continue; }
+          var ru = 1 - rg.life / rg.maxLife;
+          var rr = rg.r + (rg.maxR - rg.r) * (1 - Math.pow(1 - ru, 3));
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, (1 - ru) * 0.85);
+          ctx.strokeStyle = rg.color;
+          ctx.lineWidth = 3.5 * (1 - ru) + 1;
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Subtle golden-jade formation link line when Song Kiếm x2 or Tam Kiếm x3 is active!
+        if (activeSwords.length >= 2) {
+          ctx.save();
+          ctx.strokeStyle = swordCount >= 3 ? "rgba(255, 218, 96, 0.42)" : "rgba(92, 245, 202, 0.36)";
+          ctx.lineWidth = swordCount >= 3 ? 2.4 : 1.8;
+          ctx.beginPath();
+          ctx.moveTo(activeSwords[0].x, activeSwords[0].y);
+          for (var li = 1; li < activeSwords.length; li++) {
+            ctx.lineTo(activeSwords[li].x, activeSwords[li].y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Draw ALL active Phi Kiếm (x1, Song Kiếm x2, Tam Kiếm x3)
+        for (var dr = 0; dr < activeSwords.length; dr++) {
+          var sw = activeSwords[dr];
+          var isGoldTier = swordCount >= 3 && sw.isLead;
+          var bladeW = sw.isLead ? swordHalfW : swordHalfW * 0.86;
+          ctx.save();
+          ctx.translate(sw.x, sw.y);
+          ctx.rotate(sw.tilt);
+          // Aura glow
+          ctx.fillStyle = stunTimer > 0
+            ? "rgba(255, 92, 82, 0.34)"
+            : (isGoldTier ? "rgba(255, 212, 82, 0.36)" : (swordCount >= 2 ? "rgba(86, 246, 204, 0.30)" : "rgba(92, 240, 194, 0.22)"));
+          ctx.beginPath();
+          ctx.ellipse(0, 0, bladeW + 10, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Blade body
+          ctx.fillStyle = stunTimer > 0 ? "#ffb4a8" : (isGoldTier ? "#fff6cf" : "#e8f8f3");
+          ctx.beginPath();
+          ctx.moveTo(-bladeW + 8, -4.5);
+          ctx.lineTo(bladeW - 8, -4.5);
+          ctx.lineTo(bladeW + 5, 0);
+          ctx.lineTo(bladeW - 8, 4.5);
+          ctx.lineTo(-bladeW + 8, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          // Golden crossguard & hilt
+          ctx.fillStyle = isGoldTier ? "#ffd24a" : "#d9a438";
+          ctx.fillRect(-bladeW + 2, -6.5, 6, 13);
+          ctx.fillStyle = "#8a5a18";
+          ctx.fillRect(-bladeW - 6, -3, 8, 6);
+          ctx.fillStyle = stunTimer > 0 ? "#ff6454" : (isGoldTier ? "#f2b82c" : "#35c99c");
+          ctx.fillRect(-bladeW + 10, -1.3, bladeW * 2 - 20, 2.6);
+          ctx.restore();
+        }
+
+        // Big celebratory evolution banner ("SONG KIẾM HỢP BÍCH · KIẾM x2!" / "TAM KIẾM TRẬN PHÁP · KIẾM x3!")
+        if (upgradeFlashTimer > 0 && upgradeBannerText) {
+          ctx.save();
+          var ba = Math.min(1, upgradeFlashTimer * 1.4);
+          ctx.globalAlpha = ba;
+          ctx.font = "800 " + (W < 460 ? 15 : 19) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = swordCount >= 3 ? "#ffe57f" : "#80ffe0";
+          ctx.shadowColor = "rgba(0,0,0,0.65)";
+          ctx.shadowBlur = 10;
+          ctx.fillText(upgradeBannerText, W * 0.5, swordY - 56 - (2.0 - upgradeFlashTimer) * 14);
+          ctx.restore();
+        }
+
+        // Sparks
+        for (var k = sparks.length - 1; k >= 0; k--) {
+          var sp = sparks[k];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) { sparks.splice(k, 1); continue; }
+          ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+          ctx.fillStyle = sp.color;
+          ctx.fillRect(sp.x - 1.5, sp.y - 1.5, 3, 3);
+        }
+        ctx.globalAlpha = 1;
+
+        // Floating score texts
+        ctx.textAlign = "center";
+        for (var f = floats.length - 1; f >= 0; f--) {
+          var fl = floats[f];
+          fl.y -= 34 * dt;
+          fl.life -= dt;
+          if (fl.life <= 0) { floats.splice(f, 1); continue; }
+          ctx.font = fl.big ? "800 16px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" : "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.globalAlpha = Math.min(1, fl.life * 2.2);
+          ctx.fillStyle = fl.color;
+          ctx.fillText(fl.text, fl.x, fl.y);
+        }
+        ctx.globalAlpha = 1;
+
+        rafId = requestAnimationFrame(step);
+      }
+
+      rafId = requestAnimationFrame(step);
+
+      return function stopAll() {
+        if (!running) return;
+        running = false;
+        if (rafId) cancelAnimationFrame(rafId);
+        clearInterval(tipInterval);
+        mgCanvas.removeEventListener("pointermove", onPointerMove);
+        mgCanvas.removeEventListener("pointerdown", onPointerDown);
+        mgCanvas.removeEventListener("touchmove", onTouchMove);
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+        window.removeEventListener("resize", resizeMiniGameCanvas);
+      };
+    })();
+
+    // iOS Safari native Vietnamese Telex / input dialog bridge
+    (function () {
+      var modal = document.getElementById("kv-input-modal");
+      var titleEl = document.getElementById("kv-input-title");
+      var inputEl = document.getElementById("kv-native-input");
+      var okBtn = document.getElementById("kv-btn-ok");
+      var cancelBtn = document.getElementById("kv-btn-cancel");
+      var pending = null;
+
+      function closeModal(commit) {
+        modal.style.display = "none";
+        inputEl.blur();
+        if (commit && pending && window.unityInstance) {
+          window.unityInstance.SendMessage(pending.go, pending.method, inputEl.value || "");
+        }
+        pending = null;
+        if (!/iPhone|iPad|iPod/i.test(navigator.userAgent || "")) {
+          canvas.focus();
+        }
+      }
+
+      okBtn.addEventListener("click", function () { closeModal(true); });
+      cancelBtn.addEventListener("click", function () { closeModal(false); });
+      inputEl.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); closeModal(true); }
+        if (e.key === "Escape") { e.preventDefault(); closeModal(false); }
+      });
+
+      var inlineEl = document.getElementById("kv-inline-input");
+      var inlineState = null;
+      var inlineComposing = false;
+
+      function positionInlineInput(nx, ny, nw, nh, isLight) {
+        if (!inlineEl || !canvas) return;
+        var rect = canvas.getBoundingClientRect();
+        var left = rect.left + nx * rect.width;
+        var top = rect.top + ny * rect.height;
+        var width = Math.max(96, nw * rect.width);
+        var height = Math.max(26, nh * rect.height);
+        inlineEl.style.left = Math.round(left) + "px";
+        inlineEl.style.top = Math.round(top) + "px";
+        inlineEl.style.width = Math.round(width) + "px";
+        inlineEl.style.height = Math.round(height) + "px";
+        inlineEl.style.fontSize = Math.max(12, Math.min(16, Math.round(height * 0.44))) + "px";
+        if (isLight) {
+          inlineEl.style.background = "rgba(251, 245, 234, 0.98)";
+          inlineEl.style.color = "#241913";
+          inlineEl.style.borderColor = "#B98838";
+        } else {
+          inlineEl.style.background = "rgba(20, 15, 14, 0.97)";
+          inlineEl.style.color = "#F8EED8";
+          inlineEl.style.borderColor = "#D8A23E";
+        }
+      }
+
+      if (inlineEl) {
+        inlineEl.addEventListener("compositionstart", function () { inlineComposing = true; });
+        inlineEl.addEventListener("compositionend", function () {
+          inlineComposing = false;
+          if (inlineState && window.unityInstance) {
+            window.unityInstance.SendMessage(inlineState.go, inlineState.onChange, inlineEl.value || "");
+          }
+        });
+        inlineEl.addEventListener("input", function () {
+          if (inlineComposing) return;
+          if (inlineState && window.unityInstance) {
+            window.unityInstance.SendMessage(inlineState.go, inlineState.onChange, inlineEl.value || "");
+          }
+        });
+        inlineEl.addEventListener("keydown", function (e) {
+          e.stopPropagation();
+          if (e.key === "Enter" && !inlineComposing) {
+            e.preventDefault();
+            var val = inlineEl.value || "";
+            if (inlineState && window.unityInstance) {
+              window.unityInstance.SendMessage(inlineState.go, inlineState.onSubmit, val);
+            }
+            inlineEl.value = "";
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            inlineEl.blur();
+          }
+        });
+        inlineEl.addEventListener("keyup", function (e) { e.stopPropagation(); });
+        inlineEl.addEventListener("keypress", function (e) { e.stopPropagation(); });
+        inlineEl.addEventListener("blur", function () {
+          var st = inlineState;
+          var val = inlineEl.value || "";
+          // Delay slightly so clicking Unity's Send/Emote button receives current text before hiding
+          setTimeout(function () {
+            if (document.activeElement === inlineEl) return;
+            inlineEl.style.display = "none";
+            if (st && inlineState === st) {
+              inlineState = null;
+              if (window.unityInstance) {
+                window.unityInstance.SendMessage(st.go, st.onBlur, val);
+              }}}, 90);
+        });
+      }
+
+      window.KhiVanLocalMirror = {
+        get: function (k) {
+          try { return window.localStorage.getItem(String(k || "")) || ""; } catch (_) { return ""; }
+        },
+        set: function (k, v) {
+          try { window.localStorage.setItem(String(k || ""), String(v || "")); return 1; } catch (_) { return 0; }
+        },
+        remove: function (k) {
+          try { window.localStorage.removeItem(String(k || "")); return 1; } catch (_) { return 0; }
+        }
+      };
+
+      window.KhiVanWebBridge = {
+        openInlineInput: function (go, onChange, onSubmit, onBlur, initialValue, placeholder, maxLength, nx, ny, nw, nh, isLight) {
+          if (!inlineEl) return;
+          inlineState = { go: go, onChange: onChange, onSubmit: onSubmit, onBlur: onBlur };
+          inlineComposing = false;
+          inlineEl.placeholder = placeholder || "Nhập tin nhắn Tiếng Việt...";
+          inlineEl.value = initialValue || "";
+          if (maxLength && maxLength > 0) inlineEl.maxLength = maxLength;
+          else inlineEl.removeAttribute("maxLength");
+          positionInlineInput(nx, ny, nw, nh, !!isLight);
+          inlineEl.style.display = "block";
+          setTimeout(function () {
+            try {
+              inlineEl.focus();
+              var len = inlineEl.value.length;
+              inlineEl.setSelectionRange(len, len);
+            } catch (e) { }
+          }, 10);
+        },
+        updateInlineInputRect: function (nx, ny, nw, nh, isLight) {
+          if (!inlineEl || inlineEl.style.display === "none") return;
+          positionInlineInput(nx, ny, nw, nh, !!isLight);
+        },
+        setInlineInputValue: function (val) {
+          if (!inlineEl) return;
+          inlineEl.value = val || "";
+          if (inlineEl.style.display !== "none") {
+            try {
+              inlineEl.focus();
+              var len = inlineEl.value.length;
+              inlineEl.setSelectionRange(len, len);
+            } catch (e) { }}},
+        closeInlineInput: function () {
+          if (!inlineEl) return;
+          inlineState = null;
+          inlineEl.style.display = "none";
+          try { inlineEl.blur(); } catch (e) { }
+        },
+        openInput: function (go, method, title, initialValue, maxLength, inputKind) {
+          pending = { go: go, method: method };
+          titleEl.textContent = title || "Nhập nội dung";
+          var kind = Number(inputKind || 0);
+          if (kind === 1) {
+            inputEl.type = "password";
+            inputEl.setAttribute("inputmode", "text");
+            inputEl.setAttribute("autocomplete", "current-password");
+          } else if (kind === 2) {
+            inputEl.type = "email";
+            inputEl.setAttribute("inputmode", "email");
+            inputEl.setAttribute("autocomplete", "email");
+          } else if (kind === 3) {
+            inputEl.type = "text";
+            inputEl.setAttribute("inputmode", "numeric");
+            inputEl.setAttribute("autocomplete", "one-time-code");
+          } else {
+            inputEl.type = "text";
+            inputEl.setAttribute("inputmode", "text");
+            inputEl.setAttribute("autocomplete", "off");
+          }
+          inputEl.value = initialValue || "";
+          if (maxLength && maxLength > 0) inputEl.maxLength = maxLength;
+          else inputEl.removeAttribute("maxLength");
+          modal.style.display = "flex";
+          setTimeout(function () { inputEl.focus(); if (kind !== 1) inputEl.select(); }, 30);
+        },
+        sendKeepalivePost: function (url, bearerToken, bodyJson) {
+          try {
+            if (!url || !bodyJson || typeof fetch !== "function") return;
+            var headers = { "Content-Type": "application/json" };
+            if (bearerToken) headers["Authorization"] = "Bearer " + bearerToken;
+            var canKeepalive = bodyJson.length <= 60000;
+            fetch(url, { method: "POST", headers: headers, body: bodyJson, keepalive: canKeepalive }).catch(function () { });
+          } catch (e) { }
+        },
+        downloadTextFile: function (filename, content) {
+          try {
+            var blob = new Blob([content || ""], { type: "application/json;charset=utf-8" });
+            var link = document.createElement("a");
+            var objUrl = URL.createObjectURL(blob);
+            link.href = objUrl;
+            link.download = filename || "KhiVanChiTu_Backup.json";
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(function () { URL.revokeObjectURL(objUrl); }, 2500);
+          } catch (e) { }
+        },
+        vibrate: function (ms) {
+          try {
+            if (navigator && typeof navigator.vibrate === "function") {
+              navigator.vibrate(Math.max(5, Math.min(80, Number(ms || 15))));
+            }
+          } catch (e) { }}};
+
+      // Unlock WebAudio cleanly on iPhone Safari touch + tab return
+      var unlockAudio = function () {
+        try {
+          if (window.WEBAudio && window.WEBAudio.audioContext && window.WEBAudio.audioContext.state === "suspended") {
+            window.WEBAudio.audioContext.resume();
+          }
+        } catch (e) { }
+      };
+      window.addEventListener("touchstart", unlockAudio, { passive: true });
+      window.addEventListener("touchend", unlockAudio, { passive: true });
+      window.addEventListener("pointerup", unlockAudio, { passive: true });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") setTimeout(unlockAudio, 120);
+      });
+
+      // Restoring a WebGL context does not rebuild Unity's GPU resources.
+      // On iOS Safari, reloading immediately after webglcontextlost collides with the dying WebKit GPU process
+      // and causes _emscripten_glCreateShader -> TypeError: null is not an object during callMain().
+      var SAFE_DPR_KEY = "khivan-ios-safe-mode";
+      var RELOAD_AT_KEY = "khivan-graphics-reload-at:" + location.pathname;
+      var graphicsRecovery = null;
+      var gracefulReload = function () {
+        try { sessionStorage.setItem(SAFE_DPR_KEY, "1"); } catch (_) { }
+        var quitPromise = Promise.resolve();
+        if (window.unityInstance && typeof window.unityInstance.Quit === "function") {
+          quitPromise = Promise.race([
+            window.unityInstance.Quit().catch(function () { }),
+            new Promise(function (resolve) { setTimeout(resolve, 900); })
+          ]);
+        }
+        quitPromise.then(function () {
+          setTimeout(function () { location.reload(); }, 1800);
+        });
+      };
+      var reloadAfterGraphicsRestore = function () {
+        if (!graphicsRecovery || !graphicsRecovery.restored || graphicsRecovery.reloading || document.hidden) return;
+        if (!window.unityInstance) return; // Boot-phase context loss is handled by createUnityInstance().catch()
+        graphicsRecovery.reloading = true;
+        graphicsRecovery.saved.then(function (saved) {
+          if (document.hidden) {
+            graphicsRecovery.reloading = false;
+            graphicsRecovery.message.textContent = "Đồ họa đã sẵn sàng. Hãy quay lại tab để tiếp tục...";
+            return;
+          }
+          try {
+            var lastReload = Number(sessionStorage.getItem(RELOAD_AT_KEY) || 0);
+            if (Date.now() - lastReload < 30000) {
+              graphicsRecovery.reloading = false;
+              graphicsRecovery.message.textContent = "Bộ nhớ đồ họa iPhone vừa bị gián đoạn. Bấm nút bên dưới để vào lại ở chế độ siêu nhẹ.";
+              return;
+            }
+            sessionStorage.setItem(RELOAD_AT_KEY, String(Date.now()));
+          } catch (_) {
+            graphicsRecovery.reloading = false;
+            return;
+          }
+          graphicsRecovery.message.textContent = (saved ? "Đã lưu tiến trình. " : "") + "Đang giải phóng GPU & mở lại ở chế độ nhẹ...";
+          gracefulReload();
+        });
+      };
+      canvas.addEventListener("webglcontextlost", function (e) {
+        e.preventDefault();
+        if (window.__khivanSafeModeClearTimer) {
+          clearTimeout(window.__khivanSafeModeClearTimer);
+          window.__khivanSafeModeClearTimer = null;
+        }
+        try { sessionStorage.setItem(SAFE_DPR_KEY, "1"); } catch (_) { }
+        if (!window.unityInstance) {
+          window.__khivanBootContextLost = true;
+          return; // Avoid double banner during initial boot; loader card shows clean recovery UI
+        }
+        if (graphicsRecovery) return;
+        var box = document.createElement("div");
+        box.style.cssText = "padding:10px 14px;border-radius:12px;background:#c84338;color:#fff;font-size:13px;box-shadow:0 8px 20px rgba(0,0,0,0.22);text-align:center;";
+        var message = document.createElement("div");
+        message.textContent = "Đồ họa bị gián đoạn (trình duyệt vừa thu hồi RAM). Đang lưu tiến trình...";
+        var reload = document.createElement("button");
+        reload.type = "button";
+        reload.textContent = "Tải lại chế độ nhẹ";
+        reload.style.cssText = "margin-top:8px;padding:7px 14px;border:none;border-radius:999px;background:#fff;color:#1f2b29;font-weight:700;cursor:pointer;pointer-events:auto;";
+        reload.onclick = function () {
+          reload.disabled = true;
+          reload.textContent = "Đang mở lại...";
+          graphicsRecovery.saved.then(function () { gracefulReload(); });
+        };
+        box.appendChild(message);
+        box.appendChild(reload);
+        warningBanner.appendChild(box);
+        warningBanner.style.display = "block";
+        var checkpoint = window.KhiVanSaveBeforeGraphicsReload
+          ? window.KhiVanSaveBeforeGraphicsReload()
+          : Promise.resolve(false);
+        graphicsRecovery = {
+          message: message,
+          restored: false,
+          reloading: false,
+          saved: Promise.race([
+            checkpoint.catch(function () { return false; }),
+            new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 2500); })
+          ])
+        };
+      }, false);
+      canvas.addEventListener("webglcontextrestored", function () {
+        if (!graphicsRecovery) return;
+        graphicsRecovery.restored = true;
+        reloadAfterGraphicsRestore();
+      }, false);
+      document.addEventListener("visibilitychange", reloadAfterGraphicsRestore);
+
+      // Keep canvas flush with Safari dynamic address bar WITHOUT resizing the WebGL backbuffer
+      // whenever the iOS soft keyboard slides up/down (keyboard resize thrash causes WebGL context loss!).
+      if (window.visualViewport) {
+        var resizeTimer = null;
+        var baseViewportHeight = Math.max(window.innerHeight || 0, window.visualViewport.height || 0);
+        var lastAppliedHeight = 0;
+        var syncViewport = function () {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(function () {
+            var activeTag = document.activeElement ? document.activeElement.tagName : "";
+            if (modal.style.display === "flex" || activeTag === "INPUT" || activeTag === "TEXTAREA") return;
+            var vh = Math.round(window.visualViewport.height || window.innerHeight || 0);
+            if (vh <= 0) return;
+            if (vh > baseViewportHeight) baseViewportHeight = vh;
+            // Ignore transient soft-keyboard shrinks (>20% drop) so Unity never reallocates WebGL RTs mid-input
+            if (baseViewportHeight > 0 && vh < baseViewportHeight * 0.78) return;
+            if (Math.abs(vh - lastAppliedHeight) < 24) return;
+            lastAppliedHeight = vh;
+            var c = document.getElementById("unity-container");
+            if (c) c.style.height = vh + "px";
+          }, 250);
+        };
+        window.addEventListener("orientationchange", function () {
+          baseViewportHeight = 0;
+          lastAppliedHeight = 0;
+          setTimeout(syncViewport, 350);
+        });
+        window.visualViewport.addEventListener("resize", syncViewport);
+        syncViewport();
+      }
+    })();
+
+    var ua = navigator.userAgent || "";
+    var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var isAndroid = /Android/i.test(ua);
+    var isMobileBrowser = isIOS || isAndroid;
+    var isInAppWebView = /\b(Zalo|FBAN|FBAV|FB_IAB|Instagram|BytedanceWebview|TikTok|Line|MicroMessenger)\b/i.test(ua);
+    var iosSafeMode = false;
+    try { iosSafeMode = sessionStorage.getItem("khivan-ios-safe-mode") === "1"; } catch (_) { }
+
+    // Multi-signal hardware profiler (runs BEFORE Unity boots and immediately releases the probe GL context):
+    // Classifies Mobile (iOS + 4-Tier Android + Zalo/FB In-App WebView) AND Desktop (Software / Entry iGPU / Modern iGPU / Discrete GPU).
+    function detectDeviceHardwareProfile() {
+      var info = {
+        isSoftware: false,
+        renderer: "",
+        hasAstc: false,
+        maxTextureSize: 4096,
+        highFloatSupported: true,
+        deviceMemory: Number(navigator.deviceMemory || 0),
+        hardwareConcurrency: Number(navigator.hardwareConcurrency || 0),
+        androidVersion: 0,
+        isInAppWebView: isInAppWebView,
+        deviceTier: 2,
+        desktopGpuClass: 0 // 0=dGPU, 1=Modern iGPU, 2=Entry iGPU, 3=Software
+      };
+      var mVer = ua.match(/Android\s+(\d+)/i);
+      if (mVer) info.androidVersion = parseInt(mVer[1], 10) || 0;
+
+      try {
+        var probe = document.createElement("canvas");
+        probe.width = 1;
+        probe.height = 1;
+        var gl = probe.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+          probe.getContext("webgl", { failIfMajorPerformanceCaveat: false });
+        if (gl) {
+          var dbg = gl.getExtension("WEBGL_debug_renderer_info");
+          var renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : String(gl.getParameter(gl.RENDERER) || "");
+          info.renderer = renderer;
+          info.isSoftware = /SwiftShader|llvmpipe|Software|Basic Render|Mesa OffScreen/i.test(renderer);
+          info.hasAstc = Boolean(gl.getExtension("WEBGL_compressed_texture_astc"));
+          info.maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
+          try {
+            var hf = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+            info.highFloatSupported = !hf || hf.precision > 0;
+          } catch (_) { }
+          var lose = gl.getExtension("WEBGL_lose_context");
+          if (lose) lose.loseContext();
+        }
+      } catch (_) { }
+
+      var rawDpr = window.devicePixelRatio || 1;
+      var minScreen = Math.min(screen.width || window.innerWidth || 0, screen.height || window.innerHeight || 0);
+      var r = info.renderer || "";
+
+      if (info.isSoftware) {
+        info.deviceTier = 0;
+        info.desktopGpuClass = 3;
+        return info;
+      }
+
+      if (isMobileBrowser) {
+        info.desktopGpuClass = 0;
+        if (isIOS) {
+          var isIpad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) || minScreen >= 768;
+          var isLegacyIphone = !isIpad && ((minScreen > 0 && minScreen <= 375 && rawDpr <= 2) || !info.hasAstc);
+          var isMidIphone = !isIpad && !isLegacyIphone && (minScreen <= 389 || rawDpr < 3);
+          info.deviceTier = isIpad ? 3 : (isLegacyIphone ? 0 : (isMidIphone ? 1 : 2));
+        } else {
+          // Android 4-tier classifier: handles Chrome W3C deviceMemory bucket (0.25, 0.5, 1, 2, 4, 8),
+          // ANGLE-wrapped GPU strings, Unisoc Mali-G57 MP1, Adreno 610, PowerVR, and masked WebViews.
+          var entryGpuRe = /Adreno[^0-9]*(3\d\d|4\d\d|5\d\d|610|612|613|702)\b|Mali-(4\d\d|T[678]\d\d|G31|G51|G52)\b|Mali-G57\s*MP1\b|PowerVR\s*(GE8|Rogue|SGX)|IMG8322|Vivante|VideoCore/i;
+          var flagshipGpuRe = /Adreno[^0-9]*(730|740|750|83\d|84\d)\b|Mali-G71[05]|Mali-G720|Immortalis-G|Xclipse\s*(920|940|950)/i;
+          var upperMidGpuRe = /Adreno[^0-9]*(640|642|650|660|720|725|732)\b|Mali-(G77|G78|G610|G615)\b/i;
+          var lowerMidGpuRe = /Adreno[^0-9]*(615|616|618|619|620|710)\b|Mali-(G57|G68|G71|G72|G76)\b|Xclipse\s*530/i;
+          var mem = info.deviceMemory;
+          var cores = info.hardwareConcurrency;
+          var aver = info.androidVersion;
+
+          if (!info.hasAstc || info.maxTextureSize < 4096 || !info.highFloatSupported ||
+              (mem > 0 && mem <= 2) || (cores > 0 && cores <= 4) ||
+              (aver > 0 && aver <= 10) || entryGpuRe.test(r)) {
+            info.deviceTier = 0;
+          } else if (mem >= 8 && flagshipGpuRe.test(r)) {
+            info.deviceTier = 3;
+          } else if (upperMidGpuRe.test(r) && (mem === 0 || mem >= 6 || (mem === 4 && cores >= 8))) {
+            info.deviceTier = 2;
+          } else if (lowerMidGpuRe.test(r)) {
+            info.deviceTier = (mem === 4 && aver > 0 && aver <= 11 && cores <= 6) ? 0 : 1;
+          } else {
+            if (mem >= 8 && cores >= 8) info.deviceTier = 2;
+            else if (mem === 4 && cores >= 8 && (aver === 0 || aver >= 12)) info.deviceTier = 1;
+            else info.deviceTier = 0;
+          }
+        }
+        // In-App Browsers (Zalo/FB/Messenger/TikTok) share host app RAM (~35-40% tighter OOM ceiling)
+        if (isInAppWebView) info.deviceTier = Math.max(0, info.deviceTier - 1);
+        if (iosSafeMode && !isIOS) info.deviceTier = 0;
+      } else {
+        // Desktop PC / Laptop classifier (detects Discrete GPU vs Modern iGPU vs Entry Office iGPU)
+        var discreteRe = /NVIDIA|GeForce|RTX|GTX|Quadro|Radeon\s+RX|Radeon\s+Pro|Arc\s*\(?TM\)?\s*A\d{3}|Intel.*Arc\s*A\d{3}/i;
+        var modernIgpuRe = /Iris\s*\(?R\)?\s*(Plus|Xe)|Intel.*Arc|Radeon[^0-9]*(660M|680M|740M|760M|780M|880M|890M)|Apple\s*M[1-9]/i;
+        var entryIgpuRe = /Intel.*(HD|UHD)\s*Graphics|Radeon[^0-9]*(Vega\s*[3678]|R[2-7])\b|AMD\s*Radeon\(TM\)\s*Graphics/i;
+
+        if (discreteRe.test(r)) {
+          info.desktopGpuClass = 0;
+          info.deviceTier = 3;
+        } else if (modernIgpuRe.test(r)) {
+          info.desktopGpuClass = 1;
+          info.deviceTier = 2;
+        } else if (entryIgpuRe.test(r) || (info.deviceMemory > 0 && info.deviceMemory <= 4) || (info.hardwareConcurrency > 0 && info.hardwareConcurrency <= 4)) {
+          info.desktopGpuClass = 2;
+          info.deviceTier = 1;
+        } else {
+          info.desktopGpuClass = 1;
+          info.deviceTier = 2;
+        }
+      }
+      return info;
+    }
+
+    var gpuProbe = detectDeviceHardwareProfile();
+    window.KhiVanIsSoftwareGpu = gpuProbe.isSoftware;
+    window.KhiVanWebGlRenderer = gpuProbe.renderer;
+    window.KhiVanDeviceTier = gpuProbe.deviceTier;
+    window.KhiVanDesktopGpuClass = gpuProbe.desktopGpuClass;
+    window.KhiVanIsInAppWebView = gpuProbe.isInAppWebView;
+    if (gpuProbe.isSoftware && swGpuBadgeEl) {
+      swGpuBadgeEl.style.display = "block";
+      swGpuBadgeEl.textContent = "Phát hiện trình duyệt đang tắt GPU · Tự động tối ưu Chế Độ Siêu Nhẹ (có hướng dẫn bật 60 FPS trong game)";
+    }
+
+    // Tiered DPR & pixel ceiling:
+    // - Keeps iPhone 12 Pro Max (Tier 2) crisp above 540x960 UI ref (~620x1342, ~832K px) well below iOS Jetsam ceiling.
+    // - Protects Low-End Android (Tier 0, <=520K px) and Office Laptops with Entry iGPU (1.0 DPR, <=1600x900).
+    function computeOptimalDpr() {
+      if (gpuProbe.isSoftware) return isMobileBrowser ? 0.65 : 0.68;
+      var raw = window.devicePixelRatio || 1;
+      var cssW = Math.max(1, window.innerWidth || (isMobileBrowser ? 390 : 1280));
+      var cssH = Math.max(1, window.innerHeight || (isMobileBrowser ? 844 : 720));
+      var capped = 1.0;
+      var maxPixels = 1920 * 1080;
+      var minFloor = 0.85;
+
+      if (isMobileBrowser) {
+        if (isIOS && iosSafeMode) {
+          capped = Math.min(raw, 1.25);
+          maxPixels = 680000;
+          minFloor = 1.0;
+        } else if (gpuProbe.deviceTier <= 0) {
+          capped = Math.min(raw, 1.10);
+          maxPixels = 520000;
+          minFloor = 0.90;
+        } else if (gpuProbe.deviceTier === 1) {
+          capped = Math.min(raw, 1.35);
+          maxPixels = 760000;
+          minFloor = 1.0;
+        } else if (gpuProbe.deviceTier === 2) {
+          capped = Math.min(raw, 1.50);
+          maxPixels = 920000;
+          minFloor = 1.15;
+        } else {
+          capped = Math.min(raw, 1.65);
+          maxPixels = 1150000;
+          minFloor = 1.20;
+        }
+      } else {
+        if (gpuProbe.desktopGpuClass === 2) {
+          capped = 1.0;
+          maxPixels = 1600 * 900;
+        } else if (gpuProbe.desktopGpuClass === 1) {
+          capped = Math.min(raw, 1.15);
+          maxPixels = 1920 * 1080;
+        } else {
+          capped = Math.min(raw, 1.25);
+          maxPixels = 1920 * 1080;
+        }
+      }
+
+      var scaledPixels = (cssW * capped) * (cssH * capped);
+      if (scaledPixels > maxPixels) {
+        capped = Math.max(minFloor, Math.sqrt(maxPixels / (cssW * cssH)));
+      }
+      return Math.round(capped * 100) / 100;
+    }
+    var buildUrl = "Build";
+    var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
+    var config = {
+      arguments: [],
+      #if PROGRESSIVE_ASSET_LOADING
+        primaryDataUrls: {{{ JSON.stringify(PRIMARY_DATA_FILES) }}},
+    secondaryDataUrls: {{{ JSON.stringify(SECONDARY_DATA_FILES) }}},
+    #else
+    dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+      #endif
+    frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+      #if USE_WASM
+    codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+      #endif
+    #if SYMBOLS_FILENAME
+    symbolsUrl: buildUrl + "/{{{ SYMBOLS_FILENAME }}}",
+      #endif
+    streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    showBanner: unityShowBanner,
+      devicePixelRatio: computeOptimalDpr(),
+        webglContextAttributes: {
+      alpha: false,
+        antialias: false,
+          depth: true,
+            stencil: true,
+              preserveDrawingBuffer: false,
+                powerPreference: (isMobileBrowser || gpuProbe.isSoftware) ? "low-power" : "high-performance"
+    },
+      };
+
+    function formatStageLabel(pct) {
+      if (pct < 70) return "Đang tải linh khí...";
+      if (pct < 95) return "Đang giải nén thế giới...";
+      return "Đang khai mở Tiên Giới...";
+    }
+
+    function showFriendlyBootRecovery(message) {
+      stopLoadingMiniGame();
+      var raw = String(message || "");
+      var isWebGlCrash = window.__khivanBootContextLost ||
+        /GL\.shaders|glCreateShader|WebGL|context|null is not an object|Out of memory|memory/i.test(raw);
+      if (isWebGlCrash) {
+        try { sessionStorage.setItem("khivan-ios-safe-mode", "1"); } catch (_) { }
+        progressLabel.innerHTML =
+          "<div style='color:#b93a2e;line-height:1.45;margin-top:6px;'>Trình duyệt vừa tạm ngắt bộ nhớ đồ họa WebGL khi khởi tạo.<br/>Hãy đóng bớt tab nền rồi bấm nút bên dưới để vào lại ở <strong>Chế độ Siêu Nhẹ</strong>.</div>" +
+          "<button type='button' id='kv-boot-retry' style='margin-top:12px;padding:10px 18px;border:none;border-radius:12px;background:linear-gradient(135deg,#249276,#1b725b);color:#fff;font-size:14px;font-weight:700;cursor:pointer;'>Vào lại Chế Độ Siêu Nhẹ</button>";
+        var retryBtn = document.getElementById("kv-boot-retry");
+        if (retryBtn) {
+          retryBtn.onclick = function () {
+            retryBtn.disabled = true;
+            retryBtn.textContent = "Đang khởi tạo lại...";
+            setTimeout(function () { location.reload(); }, 600);
+          };
+        }
+        // One gentle automatic retry after 2.8s so iOS WebKit GPU finishes releasing previous memory
+        try {
+          var bootRetryKey = "khivan-boot-autoretry:" + location.pathname;
+          var lastAuto = Number(sessionStorage.getItem(bootRetryKey) || 0);
+          if (Date.now() - lastAuto > 25000) {
+            sessionStorage.setItem(bootRetryKey, String(Date.now()));
+            if (retryBtn) retryBtn.textContent = "Tự động mở lại sau 3 giây...";
+            setTimeout(function () { location.reload(); }, 2800);
+          }
+        } catch (_) { }
+      } else {
+        progressLabel.textContent = "Lỗi tải: " + raw;
+        progressLabel.style.color = "#c94132";
+      }
+    }
+
+    var script = document.createElement("script");
+    script.src = loaderUrl;
+    script.onload = function () {
+      createUnityInstance(canvas, config, function (progress) {
+        var pct = Math.min(100, Math.max(0, Math.round(progress * 100)));
+        var stageTxt = formatStageLabel(pct);
+        progressBarFull.style.width = pct + "%";
+        progressLabel.textContent = pct + "% · " + stageTxt;
+        if (loaderStageEl) loaderStageEl.textContent = stageTxt;
+      }).then(function (unityInstance) {
+        window.unityInstance = unityInstance;
+        stopLoadingMiniGame();
+        loadingOverlay.style.opacity = "0";
+        setTimeout(function () { loadingOverlay.style.display = "none"; }, 310);
+        // Auto-clear transient safe-mode flag after 45s of healthy gameplay so a single glitch never locks low DPR forever
+        if (iosSafeMode) {
+          window.__khivanSafeModeClearTimer = setTimeout(function () {
+            try { sessionStorage.removeItem("khivan-ios-safe-mode"); } catch (_) { }
+            window.__khivanSafeModeClearTimer = null;
+          }, 45000);
+        }
+      }).catch(showFriendlyBootRecovery);
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+
+</html>

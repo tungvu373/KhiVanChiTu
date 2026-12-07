@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a22d040a0f5a984faeed22a59e213f4, type: 3}
+  m_Name: SkillDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SkillDatabaseSO
+  skills:
+  - {fileID: 11400000, guid: 06bb83d382512e54ca73b062cd667a68, type: 2}
+  - {fileID: 11400000, guid: bb36cd9994c1f0540a4806a1a1e0187c, type: 2}
+  - {fileID: 11400000, guid: 4daaaadf22b6f9640b374f90d97a3f7b, type: 2}
+  - {fileID: 11400000, guid: 9224d50ca5f971642b7bcc94d31742d1, type: 2}
+  maxSkillLevel: 50
+  scrollCostLv1To5: 1
+  scrollCostLv6To10: 2
+  scrollCostLv11To20: 3
+  scrollCostLv21To30: 4
+  scrollCostLv31Plus: 5

@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7cddbc7b583bb7e42a61af99bc1d4743, type: 3}
+  m_Name: Act2_Bear
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.MonsterDefinitionSO
+  monsterId: act2_bear
+  displayName: "Cu\u1ED3ng Sa H\xF9ng Y\xEAu"
+  description: "H\xF9ng y\xEAu l\u1EF1c l\u01B0\u1EE3ng h\xF9ng m\u1EA1nh gi\u1EEFa b\xE3o c\xE1t."
+  archetype: 0
+  codexPortraitKey: Monsters/act2_scorpion
+  prefab: {fileID: 8418428867516785833, guid: 6c5fec3e52ab1bb428d7f2c4862eee53, type: 3}
+  hpMultiplier: 1.35
+  damageMultiplier: 1.1
+  moveSpeed: 2.4
+  attackRange: 1.9
+  hoverHeight: 0
+  attackInterval: 1.35
+  armorMitigation: 0.18
+  tuViMultiplier: 1
+  linhThachMultiplier: 1
+  hpBarHeight: 2.1
+  visualScale: 0.95
+  isBoss: 0
+  audioFamily: 0
+  isSecretRealmBoss: 0
+  secretRealmKind: 0
+  secretRealmHpScale: 1
+  secretRealmDamageScale: 1
+  eliteHpMultiplier: 2.4
+  eliteDamageMultiplier: 1.45
+  bossArmorFloorOverride: -1
+  bossWardReductionOverride: -1
+  bossSingleHitSoftCapPct: 0.035
+  bossEnablePhaseShields: 1
+  bossShieldHpRatio: 0.3
+  bossPhase2Threshold: 0.7
+  bossPhase3Threshold: 0.35
+  bossEnrageDamageMult: 1.28
+  bossEnrageSkillCooldownMult: 0.8
+  bossPreferredCombatDistance: 0
+  bossPhaseAuraPrefab: {fileID: 0}
+  bossShieldPrefab: {fileID: 0}
+  bossDeathBurstPrefab: {fileID: 0}

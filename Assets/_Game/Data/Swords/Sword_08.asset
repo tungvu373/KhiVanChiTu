@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05e8beb4992e9084d99516f175229eff, type: 3}
+  m_Name: Sword_08
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SwordTierDefinitionSO
+  level: 8
+  displayName: "C\u1EEDu Ti\xEAu Kim Ki\u1EBFm"
+  codexIconKey: Swords/sword_3d_icon_08
+  reusedIconKey: Sword08
+  baseDamage: 4671
+  flySpeed: 7.16
+  attackCooldown: 0.86499995
+  orbitSpeedDegPerSec: 84
+  mergeBaseSuccessRate: 0.25
+  mergeLinhThachCost: 2100000
+  dismantleLinhThachYield: 13853

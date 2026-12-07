@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 05e8beb4992e9084d99516f175229eff, type: 3}
+  m_Name: Sword_05
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.SwordTierDefinitionSO
+  level: 5
+  displayName: "T\u1EED L\xF4i Linh Ki\u1EBFm"
+  codexIconKey: Swords/sword_3d_icon_05
+  reusedIconKey: Sword05
+  baseDamage: 410
+  flySpeed: 5.9
+  attackCooldown: 0.99999994
+  orbitSpeedDegPerSec: 73.5
+  mergeBaseSuccessRate: 0.55
+  mergeLinhThachCost: 75000
+  dismantleLinhThachYield: 1067

@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 84982b77c3b491b4380d1ede5f6290fa, type: 3}
+  m_Name: RemakeVisualTuning
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.RemakeVisualTuningSO
+  normalHitStreakMin: 2
+  normalHitStreakMax: 4
+  normalHitLifeMin: 0.12
+  normalHitLifeMax: 0.18
+  multiSwordCoalesceWindowSec: 0.1
+  critStarFlashLife: 0.24
+  ambientPollenRateFull: 3.5
+  battlegroundGrassBrightness: 0.88
+  cloudCenterOpacity: 0.72
+  menuSunbeamIntervalMin: 7.5
+  menuSunbeamIntervalMax: 13
+  swordForgeTotalWaitSec: 1.3
+  swordForgeGatherSec: 0.3
+  swordForgeWrapSec: 0.8
+  swordForgePoiseSec: 0.2
+  revealPanelSlideInSec: 0.25
+  quickActionWaitSec: 0.9
+  modalTouchGuardSec: 0.22
+  hudEmbryoGlintDurationSec: 0.95
+  bossShieldOrbitRadius: 1.45
+  bossShieldSpinDegPerSec: 68
+  bossShieldBreakBurstSec: 0.48
+  bossShieldExpireFadeSec: 0.42

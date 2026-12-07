@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 74d5cd3e8f1f221458318dd9650aa44f, type: 3}
+  m_Name: GiftCodeDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.GiftCodeDatabaseSO
+  giftCodes:
+  - code: TANTHU
+    title: "L\u1EC5 Bao T\xE2n Th\u1EE7"
+    description: "Qu\xE0 nh\u1EADp m\xF4n t\u1EB7ng Linh Th\u1EA1ch, B\u1ED9 Trang B\u1ECB Thanh V\xE2n v\xE0 Ph\xF4i Ki\u1EBFm L\u1ED9."
+    isActive: 1
+    expiresAtUtcIso: 
+    minRealmIndex: 0
+    linhThach: 5000
+    coDuyen: 0
+    tuVi: 0
+    ore: 15
+    fairyDust: 0
+    forgeTalismans: 1
+    swordLevels: 02000000020000000200000003000000i
+    equipmentRewards:
+    - slot: 0
+      rarity: 1
+      setId: 1
+      tier: 1
+    - slot: 1
+      rarity: 1
+      setId: 1
+      tier: 1
+  - code: KHIVANCHITU
+    title: "Ph\xFAc L\u1EE3i Ti\xEAn Gi\u1EDBi"
+    description: "Qu\xE0 tri \xE2n \u0111\u1EA1o h\u1EEFu: Linh Th\u1EA1ch, Nh\u1EABn Huy\u1EC1n V\u0169 v\xE0 Ph\xF4i Phi Ki\u1EBFm."
+    isActive: 1
+    expiresAtUtcIso: 
+    minRealmIndex: 0
+    linhThach: 3000
+    coDuyen: 0
+    tuVi: 0
+    ore: 10
+    fairyDust: 5
+    forgeTalismans: 0
+    swordLevels: 0200000002000000i
+    equipmentRewards:
+    - slot: 5
+      rarity: 1
+      setId: 2
+      tier: 1

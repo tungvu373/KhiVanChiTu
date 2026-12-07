@@ -112,3 +112,10 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Unity WebGL Burst generated root output, Python cache & temporary drops
+/[Dd]ata/
+/[Ss]howcase/
+__pycache__/
+*.py[cod]
+Tools/AudioPipeline/RawGoogleFlowDrop/

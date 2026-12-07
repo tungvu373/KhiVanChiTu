@@ -1,0 +1,2775 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: af9cdacdd1efdfa4a804612e360aa245, type: 3}
+  m_Name: ActStageDatabase
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.ActStageDatabaseSO
+  stages:
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 1
+    stageCode: 1-1
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 1
+    recommendedPower: 64
+    enemyHp: 32
+    enemyDamage: 2
+    tuViPerKill: 11
+    linhThachPerKill: 9
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 2
+    stageCode: 1-2
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 1
+    recommendedPower: 64
+    enemyHp: 32
+    enemyDamage: 3
+    tuViPerKill: 12
+    linhThachPerKill: 10
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 3
+    stageCode: 1-3
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 1
+    recommendedPower: 64
+    enemyHp: 32
+    enemyDamage: 4
+    tuViPerKill: 13
+    linhThachPerKill: 11
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 4
+    stageCode: 1-4
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 2
+    recommendedPower: 75
+    enemyHp: 32
+    enemyDamage: 5
+    tuViPerKill: 13
+    linhThachPerKill: 11
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 5
+    stageCode: 1-5
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 3
+    recommendedPower: 86
+    enemyHp: 32
+    enemyDamage: 7
+    tuViPerKill: 14
+    linhThachPerKill: 12
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 6
+    stageCode: 1-6
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 4
+    recommendedPower: 121
+    enemyHp: 34
+    enemyDamage: 8
+    tuViPerKill: 15
+    linhThachPerKill: 13
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 7
+    stageCode: 1-7
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 5
+    recommendedPower: 139
+    enemyHp: 42
+    enemyDamage: 10
+    tuViPerKill: 16
+    linhThachPerKill: 15
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 8
+    stageCode: 1-8
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 6
+    recommendedPower: 159
+    enemyHp: 53
+    enemyDamage: 12
+    tuViPerKill: 17
+    linhThachPerKill: 16
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 9
+    stageCode: 1-9
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 0
+    requiredSubStage: 7
+    recommendedPower: 182
+    enemyHp: 65
+    enemyDamage: 14
+    tuViPerKill: 19
+    linhThachPerKill: 18
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0
+    herbTier: 1
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 0
+    stageNumber: 10
+    stageCode: 1-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n (1-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 0
+    requiredSubStage: 7
+    recommendedPower: 266
+    enemyHp: 4767
+    enemyDamage: 82
+    tuViPerKill: 360
+    linhThachPerKill: 380
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 1
+    herbDropRate: 0.35
+    herbTier: 1
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 1
+    stageCode: 2-1
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 1
+    recommendedPower: 812
+    enemyHp: 236
+    enemyDamage: 26
+    tuViPerKill: 21
+    linhThachPerKill: 20
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 2
+    stageCode: 2-2
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 1
+    recommendedPower: 812
+    enemyHp: 250
+    enemyDamage: 27
+    tuViPerKill: 23
+    linhThachPerKill: 22
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 3
+    stageCode: 2-3
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 2
+    recommendedPower: 920
+    enemyHp: 300
+    enemyDamage: 31
+    tuViPerKill: 26
+    linhThachPerKill: 25
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 4
+    stageCode: 2-4
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 3
+    recommendedPower: 1041
+    enemyHp: 358
+    enemyDamage: 36
+    tuViPerKill: 29
+    linhThachPerKill: 28
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 5
+    stageCode: 2-5
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 4
+    recommendedPower: 1177
+    enemyHp: 427
+    enemyDamage: 41
+    tuViPerKill: 31
+    linhThachPerKill: 30
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 6
+    stageCode: 2-6
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 5
+    recommendedPower: 1330
+    enemyHp: 508
+    enemyDamage: 46
+    tuViPerKill: 35
+    linhThachPerKill: 35
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 7
+    stageCode: 2-7
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 6
+    recommendedPower: 1502
+    enemyHp: 602
+    enemyDamage: 52
+    tuViPerKill: 38
+    linhThachPerKill: 38
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 8
+    stageCode: 2-8
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 7
+    recommendedPower: 1695
+    enemyHp: 714
+    enemyDamage: 59
+    tuViPerKill: 42
+    linhThachPerKill: 42
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 9
+    stageCode: 2-9
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 1
+    requiredSubStage: 8
+    recommendedPower: 1913
+    enemyHp: 844
+    enemyDamage: 65
+    tuViPerKill: 47
+    linhThachPerKill: 48
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 2
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 1
+    stageNumber: 10
+    stageCode: 2-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng (2-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 1
+    requiredSubStage: 8
+    recommendedPower: 2756
+    enemyHp: 109497
+    enemyDamage: 350
+    tuViPerKill: 936
+    linhThachPerKill: 1080
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0.35
+    herbTier: 2
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 1
+    stageCode: 3-1
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 1
+    recommendedPower: 5298
+    enemyHp: 1623
+    enemyDamage: 83
+    tuViPerKill: 57
+    linhThachPerKill: 59
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 2
+    stageCode: 3-2
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 1
+    recommendedPower: 5298
+    enemyHp: 1721
+    enemyDamage: 87
+    tuViPerKill: 64
+    linhThachPerKill: 67
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 3
+    stageCode: 3-3
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 2
+    recommendedPower: 5947
+    enemyHp: 2043
+    enemyDamage: 98
+    tuViPerKill: 71
+    linhThachPerKill: 75
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 4
+    stageCode: 3-4
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 3
+    recommendedPower: 6673
+    enemyHp: 2421
+    enemyDamage: 110
+    tuViPerKill: 79
+    linhThachPerKill: 84
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 5
+    stageCode: 3-5
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 4
+    recommendedPower: 7486
+    enemyHp: 2863
+    enemyDamage: 123
+    tuViPerKill: 88
+    linhThachPerKill: 95
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 6
+    stageCode: 3-6
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 5
+    recommendedPower: 8396
+    enemyHp: 3379
+    enemyDamage: 137
+    tuViPerKill: 98
+    linhThachPerKill: 107
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 0
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 7
+    stageCode: 3-7
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 6
+    recommendedPower: 9413
+    enemyHp: 3981
+    enemyDamage: 151
+    tuViPerKill: 110
+    linhThachPerKill: 121
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 8
+    stageCode: 3-8
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 7
+    recommendedPower: 10551
+    enemyHp: 4683
+    enemyDamage: 167
+    tuViPerKill: 122
+    linhThachPerKill: 135
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 9
+    stageCode: 3-9
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 2
+    requiredSubStage: 8
+    recommendedPower: 11824
+    enemyHp: 5500
+    enemyDamage: 184
+    tuViPerKill: 137
+    linhThachPerKill: 153
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 3
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 0
+    actIndex: 2
+    stageNumber: 10
+    stageCode: 3-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc (3-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 2
+    requiredSubStage: 8
+    recommendedPower: 16927
+    enemyHp: 1186962
+    enemyDamage: 965
+    tuViPerKill: 2736
+    linhThachPerKill: 3420
+    swordDropRate: 0.004
+    swordDropMinLevel: 1
+    swordDropMaxLevel: 2
+    herbDropRate: 0.35
+    herbTier: 3
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 1
+    stageCode: 1-1
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 1
+    recommendedPower: 22156
+    enemyHp: 7816
+    enemyDamage: 242
+    tuViPerKill: 170
+    linhThachPerKill: 193
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 2
+    stageCode: 1-2
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 1
+    recommendedPower: 22156
+    enemyHp: 8274
+    enemyDamage: 253
+    tuViPerKill: 184
+    linhThachPerKill: 210
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 3
+    stageCode: 1-3
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 2
+    recommendedPower: 24807
+    enemyHp: 9787
+    enemyDamage: 281
+    tuViPerKill: 200
+    linhThachPerKill: 229
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 4
+    stageCode: 1-4
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 2
+    recommendedPower: 24807
+    enemyHp: 10321
+    enemyDamage: 292
+    tuViPerKill: 217
+    linhThachPerKill: 250
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 5
+    stageCode: 1-5
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 3
+    recommendedPower: 27769
+    enemyHp: 12164
+    enemyDamage: 322
+    tuViPerKill: 236
+    linhThachPerKill: 274
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 6
+    stageCode: 1-6
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 4
+    recommendedPower: 31079
+    enemyHp: 14310
+    enemyDamage: 355
+    tuViPerKill: 256
+    linhThachPerKill: 298
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 7
+    stageCode: 1-7
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 4
+    recommendedPower: 31079
+    enemyHp: 15021
+    enemyDamage: 368
+    tuViPerKill: 278
+    linhThachPerKill: 326
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 8
+    stageCode: 1-8
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 5
+    recommendedPower: 34777
+    enemyHp: 17618
+    enemyDamage: 403
+    tuViPerKill: 302
+    linhThachPerKill: 356
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 9
+    stageCode: 1-9
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 6
+    recommendedPower: 38907
+    enemyHp: 20635
+    enemyDamage: 440
+    tuViPerKill: 328
+    linhThachPerKill: 388
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 0
+    stageNumber: 10
+    stageCode: 1-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n (1-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 3
+    requiredSubStage: 6
+    recommendedPower: 55610
+    enemyHp: 5880140
+    enemyDamage: 2304
+    tuViPerKill: 6408
+    linhThachPerKill: 8480
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 2
+    herbDropRate: 0.35
+    herbTier: 4
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 1
+    stageCode: 2-1
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 7
+    recommendedPower: 43521
+    enemyHp: 15353
+    enemyDamage: 345
+    tuViPerKill: 387
+    linhThachPerKill: 463
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 2
+    stageCode: 2-2
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 8
+    recommendedPower: 48673
+    enemyHp: 18176
+    enemyDamage: 380
+    tuViPerKill: 420
+    linhThachPerKill: 505
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 3
+    stageCode: 2-3
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 8
+    recommendedPower: 48673
+    enemyHp: 19202
+    enemyDamage: 396
+    tuViPerKill: 456
+    linhThachPerKill: 551
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 4
+    stageCode: 2-4
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 9
+    recommendedPower: 54426
+    enemyHp: 22644
+    enemyDamage: 433
+    tuViPerKill: 495
+    linhThachPerKill: 601
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 5
+    stageCode: 2-5
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 9
+    recommendedPower: 54426
+    enemyHp: 23840
+    enemyDamage: 450
+    tuViPerKill: 537
+    linhThachPerKill: 655
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 6
+    stageCode: 2-6
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 3
+    requiredSubStage: 10
+    recommendedPower: 60849
+    enemyHp: 28018
+    enemyDamage: 491
+    tuViPerKill: 584
+    linhThachPerKill: 716
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 4
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 7
+    stageCode: 2-7
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 1
+    recommendedPower: 94350
+    enemyHp: 47843
+    enemyDamage: 953
+    tuViPerKill: 634
+    linhThachPerKill: 781
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 8
+    stageCode: 2-8
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 1
+    recommendedPower: 94350
+    enemyHp: 50149
+    enemyDamage: 986
+    tuViPerKill: 691
+    linhThachPerKill: 856
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 9
+    stageCode: 2-9
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 2
+    recommendedPower: 105453
+    enemyHp: 58678
+    enemyDamage: 1074
+    tuViPerKill: 753
+    linhThachPerKill: 937
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 1
+    stageNumber: 10
+    stageCode: 2-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng (2-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 4
+    requiredSubStage: 3
+    recommendedPower: 168252
+    enemyHp: 22416388
+    enemyDamage: 5885
+    tuViPerKill: 14778
+    linhThachPerKill: 20540
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0.35
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 1
+    stageCode: 3-1
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 3
+    recommendedPower: 117845
+    enemyHp: 43618
+    enemyDamage: 838
+    tuViPerKill: 894
+    linhThachPerKill: 1123
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 2
+    stageCode: 3-2
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 4
+    recommendedPower: 131675
+    enemyHp: 51590
+    enemyDamage: 919
+    tuViPerKill: 974
+    linhThachPerKill: 1230
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 3
+    stageCode: 3-3
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 5
+    recommendedPower: 147108
+    enemyHp: 60891
+    enemyDamage: 1005
+    tuViPerKill: 1062
+    linhThachPerKill: 1348
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 4
+    stageCode: 3-4
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 5
+    recommendedPower: 147108
+    enemyHp: 64215
+    enemyDamage: 1046
+    tuViPerKill: 1157
+    linhThachPerKill: 1475
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 5
+    stageCode: 3-5
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 6
+    recommendedPower: 164328
+    enemyHp: 75520
+    enemyDamage: 1139
+    tuViPerKill: 1261
+    linhThachPerKill: 1615
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 6
+    stageCode: 3-6
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 7
+    recommendedPower: 183540
+    enemyHp: 88666
+    enemyDamage: 1237
+    tuViPerKill: 1374
+    linhThachPerKill: 1768
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 1
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 7
+    stageCode: 3-7
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 7
+    recommendedPower: 183540
+    enemyHp: 93068
+    enemyDamage: 1281
+    tuViPerKill: 1497
+    linhThachPerKill: 1936
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 8
+    stageCode: 3-8
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 8
+    recommendedPower: 204972
+    enemyHp: 108947
+    enemyDamage: 1387
+    tuViPerKill: 1631
+    linhThachPerKill: 2119
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 9
+    stageCode: 3-9
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 8
+    recommendedPower: 204972
+    enemyHp: 114054
+    enemyDamage: 1433
+    tuViPerKill: 1777
+    linhThachPerKill: 2320
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 1
+    actIndex: 2
+    stageNumber: 10
+    stageCode: 3-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc (3-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 4
+    requiredSubStage: 9
+    recommendedPower: 326528
+    enemyHp: 43503802
+    enemyDamage: 7762
+    tuViPerKill: 34848
+    linhThachPerKill: 50780
+    swordDropRate: 0.004
+    swordDropMinLevel: 2
+    swordDropMaxLevel: 3
+    herbDropRate: 0.35
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 1
+    stageCode: 1-1
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 10
+    recommendedPower: 255544
+    enemyHp: 102770
+    enemyDamage: 1162
+    tuViPerKill: 2110
+    linhThachPerKill: 2780
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 2
+    stageCode: 1-2
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 4
+    requiredSubStage: 10
+    recommendedPower: 255544
+    enemyHp: 108662
+    enemyDamage: 1212
+    tuViPerKill: 2299
+    linhThachPerKill: 3043
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 5
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 3
+    stageCode: 1-3
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 1
+    recommendedPower: 342340
+    enemyHp: 160822
+    enemyDamage: 2177
+    tuViPerKill: 2497
+    linhThachPerKill: 3320
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 4
+    stageCode: 1-4
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 2
+    recommendedPower: 382137
+    enemyHp: 189113
+    enemyDamage: 2369
+    tuViPerKill: 2709
+    linhThachPerKill: 3619
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 5
+    stageCode: 1-5
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 2
+    recommendedPower: 382137
+    enemyHp: 198894
+    enemyDamage: 2460
+    tuViPerKill: 2939
+    linhThachPerKill: 3944
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 6
+    stageCode: 1-6
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 3
+    recommendedPower: 426514
+    enemyHp: 233115
+    enemyDamage: 2666
+    tuViPerKill: 3189
+    linhThachPerKill: 4299
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 7
+    stageCode: 1-7
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 4
+    recommendedPower: 475995
+    enemyHp: 272805
+    enemyDamage: 2884
+    tuViPerKill: 3460
+    linhThachPerKill: 4685
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 8
+    stageCode: 1-8
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 4
+    recommendedPower: 475995
+    enemyHp: 285681
+    enemyDamage: 2984
+    tuViPerKill: 3754
+    linhThachPerKill: 5106
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 9
+    stageCode: 1-9
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 5
+    recommendedPower: 531162
+    enemyHp: 333419
+    enemyDamage: 3218
+    tuViPerKill: 4073
+    linhThachPerKill: 5565
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 0
+    stageNumber: 10
+    stageCode: 1-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n (1-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 5
+    requiredSubStage: 5
+    recommendedPower: 757291
+    enemyHp: 119227939
+    enemyDamage: 16627
+    tuViPerKill: 79542
+    linhThachPerKill: 121280
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 3
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 1
+    stageCode: 2-1
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 6
+    recommendedPower: 592663
+    enemyHp: 249520
+    enemyDamage: 2490
+    tuViPerKill: 4794
+    linhThachPerKill: 6608
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 2
+    stageCode: 2-2
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 7
+    recommendedPower: 661220
+    enemyHp: 294343
+    enemyDamage: 2707
+    tuViPerKill: 5202
+    linhThachPerKill: 7202
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 3
+    stageCode: 2-3
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 7
+    recommendedPower: 661220
+    enemyHp: 310624
+    enemyDamage: 2820
+    tuViPerKill: 5644
+    linhThachPerKill: 7848
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 4
+    stageCode: 2-4
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 8
+    recommendedPower: 737638
+    enemyHp: 365045
+    enemyDamage: 3055
+    tuViPerKill: 6123
+    linhThachPerKill: 8552
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 5
+    stageCode: 2-5
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 9
+    recommendedPower: 822812
+    enemyHp: 428255
+    enemyDamage: 3302
+    tuViPerKill: 6643
+    linhThachPerKill: 9318
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 6
+    stageCode: 2-6
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 9
+    recommendedPower: 822812
+    enemyHp: 449715
+    enemyDamage: 3424
+    tuViPerKill: 7208
+    linhThachPerKill: 10155
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 7
+    stageCode: 2-7
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 5
+    requiredSubStage: 10
+    recommendedPower: 917739
+    enemyHp: 525978
+    enemyDamage: 3689
+    tuViPerKill: 7820
+    linhThachPerKill: 11064
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 8
+    stageCode: 2-8
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 1
+    recommendedPower: 1194114
+    enemyHp: 748770
+    enemyDamage: 6846
+    tuViPerKill: 8459
+    linhThachPerKill: 12020
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 9
+    stageCode: 2-9
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 1
+    recommendedPower: 1194114
+    enemyHp: 783127
+    enemyDamage: 7075
+    tuViPerKill: 9004
+    linhThachPerKill: 12849
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 1
+    stageNumber: 10
+    stageCode: 2-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng (2-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 6
+    requiredSubStage: 2
+    recommendedPower: 1897366
+    enemyHp: 320367811
+    enemyDamage: 37934
+    tuViPerKill: 172530
+    linhThachPerKill: 274740
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 1
+    stageCode: 3-1
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 3
+    recommendedPower: 1484895
+    enemyHp: 653155
+    enemyDamage: 5680
+    tuViPerKill: 10202
+    linhThachPerKill: 14683
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 2
+    stageCode: 3-2
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 3
+    recommendedPower: 1484895
+    enemyHp: 690601
+    enemyDamage: 5927
+    tuViPerKill: 10860
+    linhThachPerKill: 15696
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 3
+    stageCode: 3-3
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 4
+    recommendedPower: 1655646
+    enemyHp: 812606
+    enemyDamage: 6417
+    tuViPerKill: 11560
+    linhThachPerKill: 16778
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 4
+    stageCode: 3-4
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 4
+    recommendedPower: 1655646
+    enemyHp: 856038
+    enemyDamage: 6674
+    tuViPerKill: 12305
+    linhThachPerKill: 17934
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 5
+    stageCode: 3-5
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 5
+    recommendedPower: 1845885
+    enemyHp: 1003760
+    enemyDamage: 7200
+    tuViPerKill: 13097
+    linhThachPerKill: 19168
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 6
+    stageCode: 3-6
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 6
+    recommendedPower: 2057825
+    enemyHp: 1175082
+    enemyDamage: 7754
+    tuViPerKill: 13941
+    linhThachPerKill: 20488
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 2
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 7
+    stageCode: 3-7
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 6
+    recommendedPower: 2057825
+    enemyHp: 1232199
+    enemyDamage: 8031
+    tuViPerKill: 14840
+    linhThachPerKill: 21900
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 8
+    stageCode: 3-8
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 7
+    recommendedPower: 2293927
+    enemyHp: 1438408
+    enemyDamage: 8623
+    tuViPerKill: 15796
+    linhThachPerKill: 23407
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 9
+    stageCode: 3-9
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 8
+    recommendedPower: 2556929
+    enemyHp: 1676891
+    enemyDamage: 9244
+    tuViPerKill: 16814
+    linhThachPerKill: 25017
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 2
+    actIndex: 2
+    stageNumber: 10
+    stageCode: 3-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc (3-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 6
+    requiredSubStage: 8
+    recommendedPower: 3641515
+    enemyHp: 614865070
+    enemyDamage: 47501
+    tuViPerKill: 322146
+    linhThachPerKill: 534760
+    swordDropRate: 0.004
+    swordDropMinLevel: 3
+    swordDropMaxLevel: 4
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 1
+    stageCode: 1-1
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 9
+    recommendedPower: 2849881
+    enemyHp: 1353408
+    enemyDamage: 7113
+    tuViPerKill: 19051
+    linhThachPerKill: 28578
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 2
+    stageCode: 1-2
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 10
+    recommendedPower: 3176175
+    enemyHp: 1593298
+    enemyDamage: 7694
+    tuViPerKill: 20278
+    linhThachPerKill: 30542
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 3
+    stageCode: 1-3
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 6
+    requiredSubStage: 10
+    recommendedPower: 3176175
+    enemyHp: 1679844
+    enemyDamage: 8015
+    tuViPerKill: 21585
+    linhThachPerKill: 32641
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 24cdc5a6495bada49b5f7cef53dca610, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 4
+    stageCode: 1-4
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 1
+    recommendedPower: 4045242
+    enemyHp: 2348268
+    enemyDamage: 15540
+    tuViPerKill: 23163
+    linhThachPerKill: 35169
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 5
+    stageCode: 1-5
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 1
+    recommendedPower: 4045242
+    enemyHp: 2467502
+    enemyDamage: 16137
+    tuViPerKill: 25026
+    linhThachPerKill: 38149
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 6
+    stageCode: 1-6
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 2
+    recommendedPower: 4507790
+    enemyHp: 2884900
+    enemyDamage: 17342
+    tuViPerKill: 27039
+    linhThachPerKill: 41383
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: b47e107006935be49a6e609dc987a38f, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 7
+    stageCode: 1-7
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 3
+    recommendedPower: 5022902
+    enemyHp: 3367931
+    enemyDamage: 18606
+    tuViPerKill: 29214
+    linhThachPerKill: 44889
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 8
+    stageCode: 1-8
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 3
+    recommendedPower: 5022902
+    enemyHp: 3523961
+    enemyDamage: 19247
+    tuViPerKill: 31564
+    linhThachPerKill: 48692
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 9
+    stageCode: 1-9
+    stageName: "V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n \xB7 \u1EA2i 1-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 4
+    recommendedPower: 5596521
+    enemyHp: 4103211
+    enemyDamage: 20596
+    tuViPerKill: 34102
+    linhThachPerKill: 52815
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 0
+    stageNumber: 10
+    stageCode: 1-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 1: \u0110\u1ED3ng C\u1ECF Thanh V\xE2n (1-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 7
+    requiredSubStage: 5
+    recommendedPower: 8876065
+    enemyHp: 1695312936
+    enemyDamage: 109330
+    tuViPerKill: 663210
+    linhThachPerKill: 1145740
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 4
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 92417075c496f844f89a80dcca2bb728, type: 2}
+    bossMonster: {fileID: 11400000, guid: 141ed314cbce21e46bb984fcf2f32b71, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 1
+    stageCode: 2-1
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 5
+    recommendedPower: 6235263
+    enemyHp: 3088031
+    enemyDamage: 15819
+    tuViPerKill: 39809
+    linhThachPerKill: 62138
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 2
+    stageCode: 2-2
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 6
+    recommendedPower: 6946485
+    enemyHp: 3633980
+    enemyDamage: 17083
+    tuViPerKill: 43011
+    linhThachPerKill: 67398
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 3
+    stageCode: 2-3
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 7
+    recommendedPower: 7738378
+    enemyHp: 4268145
+    enemyDamage: 18410
+    tuViPerKill: 46470
+    linhThachPerKill: 73100
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: ad42fa3ac7006984e987b0c354409216, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 4
+    stageCode: 2-4
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 7
+    recommendedPower: 7738378
+    enemyHp: 4492137
+    enemyDamage: 19146
+    tuViPerKill: 50208
+    linhThachPerKill: 79286
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 5
+    stageCode: 2-5
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 8
+    recommendedPower: 8620049
+    enemyHp: 5258026
+    enemyDamage: 20565
+    tuViPerKill: 54246
+    linhThachPerKill: 85993
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 6
+    stageCode: 2-6
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 9
+    recommendedPower: 9601634
+    enemyHp: 6144863
+    enemyDamage: 22053
+    tuViPerKill: 58609
+    linhThachPerKill: 93266
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 1df6d376b477d5f43bf6a2fe9cd9708a, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 7
+    stageCode: 2-7
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 9
+    recommendedPower: 9601634
+    enemyHp: 6438040
+    enemyDamage: 22841
+    tuViPerKill: 63323
+    linhThachPerKill: 101152
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 8
+    stageCode: 2-8
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 10
+    recommendedPower: 10694409
+    enemyHp: 7502969
+    enemyDamage: 24427
+    tuViPerKill: 68417
+    linhThachPerKill: 109706
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 9
+    stageCode: 2-9
+    stageName: "V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng \xB7 \u1EA2i 2-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 7
+    requiredSubStage: 10
+    recommendedPower: 10694409
+    enemyHp: 7840839
+    enemyDamage: 25241
+    tuViPerKill: 73919
+    linhThachPerKill: 118978
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 1
+    stageNumber: 10
+    stageCode: 2-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 2: Hoang M\u1EA1c N\u1EAFng V\xE0ng (2-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 8
+    requiredSubStage: 1
+    recommendedPower: 19068599
+    enemyHp: 3735455559
+    enemyDamage: 240566
+    tuViPerKill: 1337796
+    linhThachPerKill: 2401580
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: 534ec5f6aca6b1d47a690f8e10e10de7, type: 2}
+    bossMonster: {fileID: 11400000, guid: ad1e31629fe028340b997f583eb93afa, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 1
+    stageCode: 3-1
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-1"
+    killsToClearWave: 120
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 2
+    recommendedPower: 14923251
+    enemyHp: 7593269
+    enemyDamage: 36022
+    tuViPerKill: 74322
+    linhThachPerKill: 120531
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 2
+    stageCode: 3-2
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-2"
+    killsToClearWave: 127
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 2
+    recommendedPower: 14923251
+    enemyHp: 8020830
+    enemyDamage: 37589
+    tuViPerKill: 74322
+    linhThachPerKill: 120983
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 3
+    stageCode: 3-3
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-3"
+    killsToClearWave: 134
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 3
+    recommendedPower: 16619083
+    enemyHp: 9417481
+    enemyDamage: 40437
+    tuViPerKill: 74322
+    linhThachPerKill: 121435
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 642833aaf061116429098a6cb13872a9, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 4
+    stageCode: 3-4
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-4"
+    killsToClearWave: 141
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 4
+    recommendedPower: 18506705
+    enemyHp: 11037498
+    enemyDamage: 43424
+    tuViPerKill: 74322
+    linhThachPerKill: 121888
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 5
+    stageCode: 3-5
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-5"
+    killsToClearWave: 148
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 4
+    recommendedPower: 18506705
+    enemyHp: 11597930
+    enemyDamage: 45094
+    tuViPerKill: 74322
+    linhThachPerKill: 122340
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 6
+    stageCode: 3-6
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-6"
+    killsToClearWave: 155
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 5
+    recommendedPower: 20607726
+    enemyHp: 13549882
+    enemyDamage: 48278
+    tuViPerKill: 74322
+    linhThachPerKill: 122792
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 3
+    enemyPool:
+    - {fileID: 11400000, guid: 73c35a8c96cc9af40bb64a498e2619c0, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 7
+    stageCode: 3-7
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-7"
+    killsToClearWave: 162
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 6
+    recommendedPower: 22946186
+    enemyHp: 15807291
+    enemyDamage: 51612
+    tuViPerKill: 74322
+    linhThachPerKill: 123244
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 8
+    stageCode: 3-8
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-8"
+    killsToClearWave: 169
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 6
+    recommendedPower: 22946186
+    enemyHp: 16539611
+    enemyDamage: 53392
+    tuViPerKill: 74322
+    linhThachPerKill: 123696
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 9
+    stageCode: 3-9
+    stageName: "V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc \xB7 \u1EA2i 3-9"
+    killsToClearWave: 176
+    isBossStage: 0
+    requiredRealmIndex: 8
+    requiredSubStage: 7
+    recommendedPower: 25548822
+    enemyHp: 19244872
+    enemyDamage: 56939
+    tuViPerKill: 74322
+    linhThachPerKill: 124149
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}
+  - difficulty: 3
+    actIndex: 2
+    stageNumber: 10
+    stageCode: 3-10
+    stageName: "Th\u1EE7 L\u0129nh V\u1EF1c 3: Ti\xEAn S\u01A1n B\u1EA1ch Ng\u1ECDc (3-10)"
+    killsToClearWave: 81
+    isBossStage: 1
+    requiredRealmIndex: 8
+    requiredSubStage: 8
+    recommendedPower: 40465861
+    enemyHp: 7927086204
+    enemyDamage: 297216
+    tuViPerKill: 1337796
+    linhThachPerKill: 2492020
+    swordDropRate: 0.004
+    swordDropMinLevel: 4
+    swordDropMaxLevel: 5
+    herbDropRate: 0.35
+    herbTier: 6
+    maxEquipmentRarity: 4
+    enemyPool:
+    - {fileID: 11400000, guid: b7c8a059c92f00c4c918e8262bf0f124, type: 2}
+    bossMonster: {fileID: 11400000, guid: f869fd319f7878148bc21dd973adbd0b, type: 2}

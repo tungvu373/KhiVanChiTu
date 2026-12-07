@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7fc5dee6957f2a64297beb9fc1da496d, type: 3}
+  m_Name: Companion_01_AzureCrane
+  m_EditorClassIdentifier: KhiVanChiTu.Remake.Runtime::KhiVanChiTu.Remake.CompanionDefinitionSO
+  companionId: 1
+  displayName: "Thanh Loan Ti\xEAn H\u1EA1c"
+  codexIconKey: Companions/pet_azure_crane
+  description: "+12% T\u1ED1c \u0110\u1ED9 Phi Ki\u1EBFm & +10% T\u1ED1c \u0110\u1ED9 Tu Vi"
+  requiredRealmIndex: 1
+  swordDamagePct: 0
+  swordSpeedPct: 0.12
+  critChancePct: 0
+  maxHpPct: 0
+  damageReductionPct: 0
+  tuViPct: 0.1
+  linhThachPct: 0
+  bossShieldBreakPct: 0
+  breakthroughPenaltyReduction: 0
+  autoCollectKyNgo: 0
