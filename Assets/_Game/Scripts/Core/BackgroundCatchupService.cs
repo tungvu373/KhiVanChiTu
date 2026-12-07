@@ -123,6 +123,12 @@ namespace KhiVanChiTu.Remake
             }
             if (elapsedSeconds < 3.0) return;
 
+            // Anti-clock-cheat guard: when running strictly offline without verified server clock anchor,
+            // cap a single unverified OS-clock jump to 2 hours (7200s); online verified players get full 12h Be Quan!
+            var onlineSvc = RemakeOnlineService.Instance;
+            if (onlineSvc == null || !onlineSvc.HasSyncedServerClock)
+                elapsedSeconds = Math.Min(elapsedSeconds, 7200.0);
+
             // Piecewise monotonic Be Quan: 100% for first 30m (1800s), 85% for portion > 30m, capped at 12h
             eng.ApplyOfflineCatchup(elapsedSeconds);
         }

@@ -348,9 +348,199 @@ namespace KhiVanChiTu.Remake
             return Math.Round(baseLt * lockMult);
         }
 
+        public const float BossArmorPenEffectiveness = 0.55f;
+        public const float BossShieldDamageAbsorption = 0.88f;
+        public const float BossShieldMaxHpRatio = 0.30f;
+        public const float BossShieldExpireHealRatio = 0.08f;
+        public const float BossSingleHitSoftCapPct = 0.035f;
+        public const float BossSingleHitHardCapPct = 0.060f;
+        public const float BossSingleHitBrokenHardCapPct = 0.085f;
+        public const float BossDpsWindowSoftCapPct = 0.085f;
+        public const float BossDpsWindowHardCapPct = 0.115f;
+        public const float BossDpsWindowBrokenHardCapPct = 0.175f;
+        public const float BossPhase2HpThreshold = 0.70f;
+        public const float BossPhase3HpThreshold = 0.35f;
+
+        private static readonly float[] BossArmorByRealm  = { 0.20f, 0.34f, 0.48f, 0.60f, 0.68f, 0.73f, 0.77f, 0.79f, 0.80f };
+        private static readonly float[] BossWardByRealm   = { 0.05f, 0.12f, 0.22f, 0.30f, 0.35f, 0.38f, 0.40f, 0.41f, 0.42f };
+
         public static float GetBossIntrinsicArmorReduction(int realmIndex)
         {
-            return Mathf.Clamp(0.20f + Mathf.Clamp(realmIndex, 0, 7) * 0.022f, 0.20f, 0.35f);
+            return BossArmorByRealm[Mathf.Clamp(realmIndex, 0, BossArmorByRealm.Length - 1)];
+        }
+
+        public static float GetBossInnateWardReduction(int realmIndex)
+        {
+            return BossWardByRealm[Mathf.Clamp(realmIndex, 0, BossWardByRealm.Length - 1)];
+        }
+
+        public static float GetBossShieldAbsorption(int realmIndex)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, 8);
+            if (r == 0) return 0.62f;
+            if (r == 1) return 0.74f;
+            if (r == 2) return 0.82f;
+            return BossShieldDamageAbsorption; // 0.88f hardcore from Nguyen Anh+
+        }
+
+        public static float GetBossShieldHpRatio(int realmIndex)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, 8);
+            if (r == 0) return 0.16f;
+            if (r == 1) return 0.22f;
+            if (r == 2) return 0.26f;
+            return BossShieldMaxHpRatio; // 0.30f hardcore from Nguyen Anh+
+        }
+
+        public static void GetBossSingleHitCaps(int realmIndex, bool isBroken, out float softCapPct, out float hardCapPct)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, 8);
+            if (r == 0)
+            {
+                softCapPct = 0.100f;
+                hardCapPct = isBroken ? 0.220f : 0.160f;
+            }
+            else if (r == 1)
+            {
+                softCapPct = 0.070f;
+                hardCapPct = isBroken ? 0.150f : 0.110f;
+            }
+            else if (r == 2)
+            {
+                softCapPct = 0.050f;
+                hardCapPct = isBroken ? 0.110f : 0.080f;
+            }
+            else
+            {
+                softCapPct = BossSingleHitSoftCapPct;
+                hardCapPct = isBroken ? BossSingleHitBrokenHardCapPct : BossSingleHitHardCapPct;
+            }
+        }
+
+        public static void GetBossWindowDpsCaps(int realmIndex, bool isBroken, out float softCapPct, out float hardCapPct)
+        {
+            int r = Mathf.Clamp(realmIndex, 0, 8);
+            if (r == 0)
+            {
+                softCapPct = isBroken ? 0.300f : 0.220f;
+                hardCapPct = isBroken ? 0.380f : 0.280f;
+            }
+            else if (r == 1)
+            {
+                softCapPct = isBroken ? 0.230f : 0.160f;
+                hardCapPct = isBroken ? 0.300f : 0.210f;
+            }
+            else if (r == 2)
+            {
+                softCapPct = isBroken ? 0.175f : 0.120f;
+                hardCapPct = isBroken ? 0.230f : 0.155f;
+            }
+            else
+            {
+                softCapPct = isBroken ? 0.135f : BossDpsWindowSoftCapPct;
+                hardCapPct = isBroken ? BossDpsWindowBrokenHardCapPct : BossDpsWindowHardCapPct;
+            }
+        }
+
+        public static int GetDemonTowerBossDefenseTier(int floor)
+        {
+            int f = Mathf.Clamp(floor, 1, 100);
+            if (f <= 5) return 0;
+            if (f <= 15) return 1;
+            if (f <= 25) return 2;
+            if (f <= 35) return 3;
+            return Mathf.Clamp(GetDemonTowerFloorRealm(f), 4, 8);
+        }
+
+        /// <summary>
+        /// Deterministic progressive Boss defense pipeline (gentle early onboarding -> hardcore late realms):
+        /// 1) Armor Mitigation (20%..80%, Armor Penetration works at 55% effectiveness vs Bosses)
+        /// 2) Un-penetrable Dao Uy Ward (5%..42% DR, stripped to 0% + 1.35x bonus damage during 5s Shield-Break!)
+        /// 3) True Damage-Absorbing Boss Shield (62%..88% absorbed while shield active; full post-ward dmg hits shield HP)
+        /// 4) Single-Hit Burst Damper (10%/16% early -> 3.5%/6.0% late, loosened during Shield-Break)
+        /// </summary>
+        public static double ComputeBossMitigatedDamage(
+            double rawDamage,
+            double bossMaxHp,
+            float bossArmor,
+            float bossWard,
+            float playerArmorPen,
+            bool shieldActive,
+            bool isBroken,
+            out double shieldImpactDamage,
+            float softCapPct = BossSingleHitSoftCapPct,
+            float shieldAbsorption = BossShieldDamageAbsorption,
+            float hardCapPctOverride = -1f)
+        {
+            double cleanRaw = Math.Max(0.0, rawDamage);
+            float effPen = Mathf.Clamp01(playerArmorPen) * BossArmorPenEffectiveness;
+            float effArmor = Mathf.Clamp(bossArmor, 0f, 0.85f) * (1f - effPen);
+            double afterArmor = cleanRaw * (1.0 - effArmor);
+
+            double afterWard = isBroken
+                ? afterArmor * 1.35
+                : afterArmor * (1.0 - Mathf.Clamp(bossWard, 0f, 0.55f));
+
+            shieldImpactDamage = Math.Max(1.0, Math.Round(afterWard));
+            float effAbsorb = Mathf.Clamp(shieldAbsorption, 0.25f, 0.92f);
+            double toHp = shieldActive ? afterWard * (1.0 - effAbsorb) : afterWard;
+
+            if (bossMaxHp > 0.0)
+            {
+                float safeSoftPct = Mathf.Clamp(softCapPct, 0.02f, 0.30f);
+                float defaultHard = isBroken ? BossSingleHitBrokenHardCapPct : BossSingleHitHardCapPct;
+                float effHardPct = hardCapPctOverride > 0f ? Mathf.Clamp(hardCapPctOverride, safeSoftPct, 0.40f) : defaultHard;
+                double softCap = Math.Max(1.0, bossMaxHp * safeSoftPct);
+                double hardCap = Math.Max(softCap, bossMaxHp * effHardPct);
+                if (toHp > softCap)
+                    toHp = softCap + (toHp - softCap) * 0.18;
+                if (toHp > hardCap)
+                    toHp = hardCap;
+            }
+
+            return Math.Max(1.0, Math.Round(toHp));
+        }
+
+        /// <summary>
+        /// Progressive leaky-bucket sustained DPS damper per 1s rolling window:
+        /// Early bosses (Luyen Khi/Truc Co) allow generous 21-28%/s flow; Kim Dan+ ramps to full 11.5%/s hardcore!
+        /// </summary>
+        public static double ApplyBossWindowDpsCap(
+            double hitDamage,
+            double bossMaxHp,
+            bool isBroken,
+            ref double windowDamageTaken,
+            int bossRealmIndex = 3)
+        {
+            if (bossMaxHp <= 0.0 || hitDamage <= 0.0)
+                return Math.Max(1.0, Math.Round(hitDamage));
+
+            GetBossWindowDpsCaps(bossRealmIndex, isBroken, out float softPct, out float hardPct);
+            double softWindow = Math.Max(1.0, bossMaxHp * softPct);
+            double hardWindow = Math.Max(softWindow, bossMaxHp * hardPct);
+
+            double remainingHard = Math.Max(0.0, hardWindow - windowDamageTaken);
+            if (remainingHard <= 1.0)
+            {
+                // Always show at least 1 damage chip so player never sees 0-damage immune bugs
+                windowDamageTaken = Math.Min(hardWindow, windowDamageTaken + 1.0);
+                return 1.0;
+            }
+
+            double finalDmg = hitDamage;
+            double projected = windowDamageTaken + finalDmg;
+            if (projected > softWindow)
+            {
+                double freePortion = Math.Max(0.0, softWindow - windowDamageTaken);
+                double overPortion = finalDmg - freePortion;
+                finalDmg = freePortion + overPortion * 0.25;
+            }
+            if (finalDmg > remainingHard)
+                finalDmg = remainingHard;
+
+            finalDmg = Math.Max(1.0, Math.Round(finalDmg));
+            windowDamageTaken = Math.Min(hardWindow, windowDamageTaken + finalDmg);
+            return finalDmg;
         }
 
         /// <summary>
@@ -683,8 +873,21 @@ namespace KhiVanChiTu.Remake
             double targetNormalTtk = (1.9 + diffIdx * 0.18 + (stageNum - 1) * 0.03) * (v5PowerMult * 0.68);
             double normalBaseHp = Math.Max(32.0, Math.Round(expectedDps * targetNormalTtk * stageFactor));
 
-            // Can bang mau Boss: giu Act 1-10 >100x quai 1-1 (>25x quai 1-9) & Boss 120 trong (280..390)x expectedDps nhung giam ~25% do day o dai canh gioi cao!
-            double bossToughnessMult = 3.50 * (reqR == 0 ? 1.0 : Math.Min(1.48, 1.0 + reqR * 0.06));
+            // Progressive Boss Curve (v3):
+            // Friendly onboarding in Act 1-2 (Luyen Khi 4.6x, Truc Co 10.2x) so newcomers aren't brick-walled,
+            // steeply ramping from Kim Dan (18x) -> Nguyen Anh (25x) -> Hoa Than..Do Kiep (31.5x..40x) full hardcore!
+            double bossToughnessMult = reqR switch
+            {
+                0 => 4.60,
+                1 => 10.20,
+                2 => 18.00,
+                3 => 25.00,
+                4 => 31.50,
+                5 => 34.50,
+                6 => 37.00,
+                7 => 39.00,
+                _ => 40.00
+            };
             double targetBossTtk = (35.0 + diffIdx * 3.0) * bossToughnessMult;
             enemyHp = isBoss ? Math.Round(expectedDps * targetBossTtk * stageFactor) : normalBaseHp;
 
@@ -699,7 +902,7 @@ namespace KhiVanChiTu.Remake
             {
                 normalHit = Math.Max(6.0, Math.Round(expectedEhp * 0.0135 * stageFactor * Math.Min(2.4, v5PowerMult * 0.82)));
             }
-            enemyDamage = isBoss ? Math.Round(normalHit * 4.2) : normalHit;
+            enemyDamage = isBoss ? Math.Round(normalHit * 4.8) : normalHit;
 
             // Continuous strictly monotonic Tu Vi & Linh Thach scaling (divided by 100.0 baseline so x100 BaseRealmTotalTuVi is GENUINELY x100 harder!)
             double cultProg = lin < 30
@@ -1337,6 +1540,13 @@ namespace KhiVanChiTu.Remake
             return Mathf.Round(score + enhBaseScore);
         }
 
+        public static int GetDemonTowerFloorRealm(int floor)
+        {
+            int f = Mathf.Clamp(floor, 1, 100);
+            double prog = 1.4 + (f - 1) * (7.4 / 99.0);
+            return Mathf.Clamp((int)Math.Floor(prog), 1, 8);
+        }
+
         public static (double hp, double dmg, double rewardLt, int enemyCount) GetDemonTowerFloorSpec(int floor)
         {
             int f = Mathf.Clamp(floor, 1, 100);
@@ -1346,8 +1556,16 @@ namespace KhiVanChiTu.Remake
             double dps = EstimateExpectedPlayerDps(r, s);
             double ehp = EstimateExpectedPlayerHp(r, s);
             bool isBossFloor = (f % 5 == 0);
-            double hp = Math.Round(dps * (isBossFloor ? 38.0 : 4.2));
-            double dmg = Math.Round(ehp * (isBossFloor ? 0.080 : 0.034));
+            // Progressive Tower Guardian Curve (v3): gentle F5-F15 (135x..310x) -> mid ramp F20-F35 (450x..780x) -> hardcore F40-F100 (820x..1450x)!
+            double bossHpFactor;
+            if (f <= 5) bossHpFactor = 135.0;
+            else if (f <= 10) bossHpFactor = 215.0;
+            else if (f <= 15) bossHpFactor = 310.0;
+            else if (f <= 25) bossHpFactor = 450.0 + (f - 20) * 28.0;
+            else if (f <= 35) bossHpFactor = 620.0 + (f - 30) * 32.0;
+            else bossHpFactor = 820.0 + (f - 40) * 10.5;
+            double hp = Math.Round(dps * (isBossFloor ? bossHpFactor : (6.2 + f * 0.06)));
+            double dmg = Math.Round(ehp * (isBossFloor ? 0.105 : 0.036));
             double rewardLt = Math.Round(350.0 * Math.Pow(1.13, f - 1));
             int count = isBossFloor ? 1 : 4; // Floor 5,10,15... is Elite Guardian Boss
             return (hp, dmg, rewardLt, count);
@@ -1365,9 +1583,43 @@ namespace KhiVanChiTu.Remake
             int r = Mathf.Clamp(1 + t, 2, 6); // T1=Kim Dan .. T5=Hop The
             double dps = EstimateExpectedPlayerDps(r, 4);
             double ehp = EstimateExpectedPlayerHp(r, 4);
-            double hp = Math.Round(dps * 4.8);
-            double dmg = Math.Round(ehp * 0.032);
+            double hp = Math.Round(dps * (6.0 + t * 0.5));
+            double dmg = Math.Round(ehp * 0.034);
             return ($"{baseName} · Tầng {t}", hp, dmg, 5);
+        }
+
+        public static (string title, double hp, double dmg, int bossRealm) GetSecretRealmBossSpec(RemakeSecretRealmKind kind, int tier)
+        {
+            int t = Mathf.Clamp(tier, 1, 5);
+            string baseName = kind switch
+            {
+                RemakeSecretRealmKind.SwordTomb => "Kiếm Hồn Thủ Lĩnh",
+                RemakeSecretRealmKind.HerbGarden => "Dược Linh Yêu Vương",
+                _ => "Khoáng Mạch Thạch Vương"
+            };
+            int r = t switch
+            {
+                1 => 1, // T1: gentle Truc Co defense tier so new entrants aren't brick-walled
+                2 => 2, // T2: Kim Dan ramp
+                3 => 3, // T3: Nguyen Anh strong
+                4 => 5, // T4: Luyen Hu hardcore
+                _ => 7  // T5: Dai Thua peak hardcore
+            };
+            double dps = EstimateExpectedPlayerDps(Mathf.Clamp(1 + t, 2, 6), 6);
+            double ehp = EstimateExpectedPlayerHp(Mathf.Clamp(1 + t, 2, 6), 6);
+            double kindHpMult = kind == RemakeSecretRealmKind.OreCavern ? 1.15 : 1.0;
+            // Progressive Secret Realm Boss Curve (v3): T1 friendly (165x) -> T2 (370x) -> T3 (680x) -> T4 (980x) -> T5 hardcore (1280x)!
+            double srBossFactor = t switch
+            {
+                1 => 165.0,
+                2 => 370.0,
+                3 => 680.0,
+                4 => 980.0,
+                _ => 1280.0
+            };
+            double hp = Math.Round(dps * srBossFactor * kindHpMult);
+            double dmg = Math.Round(ehp * 0.100);
+            return (baseName, hp, dmg, r);
         }
 
         public static string FormatNumber(double value)

@@ -239,6 +239,7 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnRespawnStateChanged += HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnBreakthroughResolved += HandleBreakthroughRealmVisual;
                 GameplayEngine.Instance.OnBossShieldTransition += HandleBossShieldTransition;
+                GameplayEngine.Instance.OnBossHealRequested += HandleBossHealRequested;
                 GameplayEngine.Instance.OnFormationShieldReflected += HandleFormationShieldReflected;
             }
             if (GraphicsSettingsService.Instance != null)
@@ -257,6 +258,7 @@ namespace KhiVanChiTu.Remake
                 GameplayEngine.Instance.OnRespawnStateChanged -= HandleRespawnStateChanged;
                 GameplayEngine.Instance.OnBreakthroughResolved -= HandleBreakthroughRealmVisual;
                 GameplayEngine.Instance.OnBossShieldTransition -= HandleBossShieldTransition;
+                GameplayEngine.Instance.OnBossHealRequested -= HandleBossHealRequested;
                 GameplayEngine.Instance.OnFormationShieldReflected -= HandleFormationShieldReflected;
             }
             if (GraphicsSettingsService.Instance != null)
@@ -302,6 +304,19 @@ namespace KhiVanChiTu.Remake
                         RemakeVfxPool.Instance?.SpawnBossShieldBurst(m.transform.position, true);
                     else if (kind == RemakeBossShieldEventKind.Expired)
                         RemakeVfxPool.Instance?.SpawnBossShieldBurst(m.transform.position, false);
+                    break;
+                }
+            }
+        }
+
+        private void HandleBossHealRequested(double healAmt)
+        {
+            for (int i = 0; i < _activeMonsters.Count; i++)
+            {
+                var m = _activeMonsters[i];
+                if (m != null && m.IsAlive && m.Definition != null && m.Definition.isBoss)
+                {
+                    m.HealBossFromShieldExpire(healAmt);
                     break;
                 }
             }
@@ -857,9 +872,11 @@ namespace KhiVanChiTu.Remake
                 var towerSpec = CultivationTable.GetDemonTowerFloorSpec(engine.ActiveChallengeFloor);
                 if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
+                    int towerDefTier = CultivationTable.GetDemonTowerBossDefenseTier(engine.ActiveChallengeFloor);
                     Vector3 bossPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(0f, 0f, 3.2f), 0.7f);
-                    SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, bossPos);
-                    engine.SetActiveBoss(true, $"Hộ Tháp Tầng {engine.ActiveChallengeFloor}", towerSpec.hp, towerSpec.hp);
+                    var bossActor = SpawnOneCustom(bossDef, towerSpec.hp, towerSpec.dmg, bossPos);
+                    bossActor?.ConfigureBossEncounter(towerDefTier);
+                    engine.SetActiveBoss(true, $"Hộ Tháp Tầng {engine.ActiveChallengeFloor}", towerSpec.hp, towerSpec.hp, towerDefTier, towerSpec.dmg);
                     MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
                     MeadowEnvironmentController.Instance?.AddCameraTrauma(0.24f);
                     OnBossEntranceBannerRequested?.Invoke($"Hộ Tháp Tầng {engine.ActiveChallengeFloor}");
@@ -867,8 +884,14 @@ namespace KhiVanChiTu.Remake
                 }
                 else if (pool != null && pool.Length > 0)
                 {
-                    double waveHp = _finalWaveIsBoss ? Math.Round(towerSpec.hp * 0.24) : towerSpec.hp;
-                    SpawnWaveRingCustom(pool, count, waveHp, towerSpec.dmg, center, isFinalWave && !_finalWaveIsBoss);
+                    // On Boss floors (5, 10, ...), vanguard Waves 1-2 use normal floor mob HP instead of 24% of huge Boss HP!
+                    double waveHp = _finalWaveIsBoss
+                        ? CultivationTable.GetDemonTowerFloorSpec(Mathf.Max(1, engine.ActiveChallengeFloor - 1)).hp
+                        : towerSpec.hp;
+                    double waveDmg = _finalWaveIsBoss
+                        ? CultivationTable.GetDemonTowerFloorSpec(Mathf.Max(1, engine.ActiveChallengeFloor - 1)).dmg
+                        : towerSpec.dmg;
+                    SpawnWaveRingCustom(pool, count, waveHp, waveDmg, center, isFinalWave && !_finalWaveIsBoss);
                     string nodeTag = linearCtrl != null && _currentWaveIndex - 1 < linearCtrl.StageCount
                         ? linearCtrl.Stages[_currentWaveIndex - 1].title
                         : $"Điểm {_currentWaveIndex}/{_totalWaves}";
@@ -882,23 +905,20 @@ namespace KhiVanChiTu.Remake
                 var srSpec = CultivationTable.GetSecretRealmTierSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
                 if (_finalWaveIsBoss && isFinalWave && bossDef != null)
                 {
+                    var srBossSpec = CultivationTable.GetSecretRealmBossSpec(engine.ActiveSecretRealmKind, engine.ActiveSecretRealmTier);
                     var srBossDef = RemakeGameDatabaseSO.Active?.monsters?.GetSecretRealmBoss(engine.ActiveSecretRealmKind);
                     MonsterDefinitionSO effectiveBossDef = (srBossDef != null && srBossDef.prefab != null) ? srBossDef : bossDef;
                     string srBossName = srBossDef != null && !string.IsNullOrEmpty(srBossDef.displayName)
                         ? srBossDef.displayName
-                        : engine.ActiveSecretRealmKind switch
-                        {
-                            RemakeSecretRealmKind.SwordTomb => "Kiếm Hồn Thủ Lĩnh",
-                            RemakeSecretRealmKind.HerbGarden => "Dược Linh Yêu Vương",
-                            _ => "Khoáng Mạch Thạch Vương"
-                        };
-                    float hpMult = srBossDef != null ? srBossDef.secretRealmHpScale : (engine.ActiveSecretRealmKind == RemakeSecretRealmKind.OreCavern ? 2.6f : 2.35f);
-                    float dmgMult = srBossDef != null ? srBossDef.secretRealmDamageScale : 1.45f;
-                    double bossHp = Math.Max(120, Math.Round(srSpec.hp * hpMult));
-                    double bossDmg = Math.Max(6, Math.Round(srSpec.dmg * dmgMult));
+                        : srBossSpec.title;
+                    float customHpMult = effectiveBossDef != null ? Mathf.Clamp(effectiveBossDef.hpMultiplier, 0.5f, 3.0f) : 1.0f;
+                    float customDmgMult = effectiveBossDef != null ? Mathf.Clamp(effectiveBossDef.damageMultiplier, 0.5f, 3.0f) : 1.0f;
+                    double bossHp = Math.Max(400, Math.Round(srBossSpec.hp * customHpMult));
+                    double bossDmg = Math.Max(10, Math.Round(srBossSpec.dmg * customDmgMult));
                     Vector3 bossPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(0f, 0f, 3.4f), 0.75f);
-                    SpawnOneCustom(effectiveBossDef, bossHp, bossDmg, bossPos);
-                    engine.SetActiveBoss(true, srBossName, bossHp, bossHp);
+                    var bossActor = SpawnOneCustom(effectiveBossDef, bossHp, bossDmg, bossPos);
+                    bossActor?.ConfigureBossEncounter(srBossSpec.bossRealm);
+                    engine.SetActiveBoss(true, srBossName, bossHp, bossHp, srBossSpec.bossRealm, bossDmg);
                     MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
                     MeadowEnvironmentController.Instance?.AddCameraTrauma(0.26f);
                     OnBossEntranceBannerRequested?.Invoke(srBossName);
@@ -928,8 +948,11 @@ namespace KhiVanChiTu.Remake
                 {
                     Vector3 bossDropPos = RemakeArenaBounds.ClampAndSlide(center + new Vector3(1.2f, 0f, 3.8f), 0.75f);
                     bossDropPos.y = 0f;
-                    SpawnOne(bossDef, stage, bossDropPos);
-                    engine.SetActiveBoss(true, bossDef.displayName, stage.enemyHp * bossDef.hpMultiplier, stage.enemyHp * bossDef.hpMultiplier);
+                    var bossActor = SpawnOne(bossDef, stage, bossDropPos);
+                    bossActor?.ConfigureBossEncounter(stage.requiredRealmIndex);
+                    double bHp = Math.Round(stage.enemyHp * bossDef.hpMultiplier);
+                    double bDmg = Math.Round(stage.enemyDamage * bossDef.damageMultiplier);
+                    engine.SetActiveBoss(true, bossDef.displayName, bHp, bHp, stage.requiredRealmIndex, bDmg);
                     MeadowEnvironmentController.Instance?.TriggerBossEntranceDim();
                     OnBossEntranceBannerRequested?.Invoke(bossDef.displayName);
                     banner = $"Thủ Lĩnh {bossDef.displayName} giáng lâm!";
@@ -1034,25 +1057,27 @@ namespace KhiVanChiTu.Remake
                 _spawnCooldown = 0.85f;
         }
 
-        private void SpawnOneCustom(MonsterDefinitionSO def, double hp, double dmg, Vector3 pos)
+        private RemakeMonsterActor SpawnOneCustom(MonsterDefinitionSO def, double hp, double dmg, Vector3 pos)
         {
-            if (def == null || def.prefab == null) return;
+            if (def == null || def.prefab == null) return null;
             RemakeMonsterActor actor = RentMonsterFromPool(def);
-            if (actor == null) return;
+            if (actor == null) return null;
             _activeMonsters.Add(actor);
             actor.Spawn(def, Math.Round(hp), Math.Round(dmg), pos, playerTransform, HandleMonsterDied);
+            return actor;
         }
 
-        private void SpawnOne(MonsterDefinitionSO def, ActStageDatabaseSO.StageSpec stage, Vector3 pos)
+        private RemakeMonsterActor SpawnOne(MonsterDefinitionSO def, ActStageDatabaseSO.StageSpec stage, Vector3 pos)
         {
-            if (def == null || def.prefab == null) return;
+            if (def == null || def.prefab == null) return null;
             RemakeMonsterActor actor = RentMonsterFromPool(def);
-            if (actor == null) return;
+            if (actor == null) return null;
 
             double hp = Math.Round(stage.enemyHp * def.hpMultiplier);
             double dmg = Math.Round(stage.enemyDamage * def.damageMultiplier);
             _activeMonsters.Add(actor);
             actor.Spawn(def, hp, dmg, pos, playerTransform, HandleMonsterDied);
+            return actor;
         }
 
         private void HandleMonsterDied(RemakeMonsterActor deadActor)
@@ -1567,6 +1592,28 @@ namespace KhiVanChiTu.Remake
             return best;
         }
 
+        public bool TryGetActiveBossSpacing(out Vector3 bossPos, out float minSepRadius, out float preferredDist, out float visualScale)
+        {
+            for (int i = 0; i < _activeMonsters.Count; i++)
+            {
+                var m = _activeMonsters[i];
+                if (m != null && m.IsAlive && m.Definition != null && m.Definition.isBoss)
+                {
+                    bossPos = m.transform.position;
+                    bossPos.y = 0f;
+                    minSepRadius = m.GetBossMinSeparationRadius();
+                    preferredDist = m.GetBossPreferredCombatDistance();
+                    visualScale = m.Definition.visualScale;
+                    return true;
+                }
+            }
+            bossPos = Vector3.zero;
+            minSepRadius = 0f;
+            preferredDist = 0f;
+            visualScale = 1f;
+            return false;
+        }
+
         public bool TryGetActiveBossHazardEvadeDir(Vector3 playerPos, out Vector3 evadeDir)
         {
             for (int i = 0; i < _activeMonsters.Count; i++)
@@ -1602,7 +1649,11 @@ namespace KhiVanChiTu.Remake
                     Vector3 toM = m.transform.position - origin;
                     toM.y = 0f;
                     float d2 = toM.sqrMagnitude;
-                    if (d2 > radSq) continue;
+                    // Account for Boss physical body reach so melee sword waves connect cleanly from 3.8m-4.4m dueling spacing!
+                    bool isBossTarget = m.Definition != null && m.Definition.isBoss;
+                    float bossReachPad = isBossTarget ? Mathf.Clamp(1.45f + m.Definition.visualScale * 0.55f, 2.05f, 2.80f) : 0f;
+                    float effRad = radius + bossReachPad;
+                    if (d2 > effRad * effRad) continue;
                     if (d2 > 0.35f && Vector3.Dot(toM.normalized, flatFwd) < minDot) continue;
 
                     Vector3 pushDir = d2 > 0.001f ? toM.normalized : flatFwd;
@@ -1639,7 +1690,10 @@ namespace KhiVanChiTu.Remake
                     if (m == null || !m.IsAlive) continue;
                     Vector3 toM = m.transform.position - center;
                     toM.y = 0f;
-                    if (toM.sqrMagnitude > radSq) continue;
+                    bool isBossTarget = m.Definition != null && m.Definition.isBoss;
+                    float bossReachPad = isBossTarget ? Mathf.Clamp(1.45f + m.Definition.visualScale * 0.55f, 2.05f, 2.80f) : 0f;
+                    float effRad = radius + bossReachPad;
+                    if (toM.sqrMagnitude > effRad * effRad) continue;
 
                     Vector3 pushDir = toM.sqrMagnitude > 0.001f ? toM.normalized : (m.transform.position - PlayerWorldPosition).normalized;
                     Vector3 hitPt = m.HitTargetPoint;

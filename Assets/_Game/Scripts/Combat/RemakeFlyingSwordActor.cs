@@ -416,8 +416,7 @@ namespace KhiVanChiTu.Remake
             }
 
             RemakeVfxPool.Instance?.SpawnSwordHit(hitPoint, isCrit, _dashImpactDirection);
-            if (isCrit) RemakeAudioService.Instance?.PlayCritPing();
-            else RemakeAudioService.Instance?.PlaySwordHit();
+            RemakeAudioService.Instance?.PlayFlyingSwordHit(isCrit);
 
             _punchTimer = 0.09f;
             float cd = CultivationTable.CalculateSwordAttackCooldown(_swordLevel);

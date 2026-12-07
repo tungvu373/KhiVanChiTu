@@ -23,19 +23,18 @@ namespace KhiVanChiTu.Remake.Editor
             bool isAmbience = norm.IndexOf("/Ambience/", System.StringComparison.OrdinalIgnoreCase) >= 0;
             bool isBgm = norm.IndexOf("/BGM/", System.StringComparison.OrdinalIgnoreCase) >= 0;
             bool isVoice = norm.IndexOf("/Voice/", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            bool isCinematicVoice = isVoice && norm.IndexOf("_realm_", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
-            // Keep stereo for Ambience, BGM, and FullCinematic breakthrough voice lines (baked music bed);
-            // force mono for short combat SFX, monster sounds, and clean voice lines to halve size!
-            importer.forceToMono = !(isAmbience || isBgm || isCinematicVoice);
+            // Keep stereo ONLY for Ambience & BGM; all clean studio Voices, SFX & Monsters stay Mono 22050Hz
+            // so 68+ voice lines & 60+ SFX clips fit comfortably in ~2-3 MB compressed (WebGL/iOS Safari OOM-safe!).
+            importer.forceToMono = !(isAmbience || isBgm);
             importer.loadInBackground = isAmbience || isBgm;
             importer.ambisonic = false;
 
             var settings = importer.defaultSampleSettings;
             settings.compressionFormat = AudioCompressionFormat.Vorbis;
-            settings.quality = isBgm || isCinematicVoice ? 0.50f : (isVoice ? 0.48f : 0.42f);
+            settings.quality = isBgm ? 0.50f : (isVoice ? 0.44f : (isAmbience ? 0.40f : 0.42f));
             settings.sampleRateSetting = AudioSampleRateSetting.OverrideSampleRate;
-            settings.sampleRateOverride = isAmbience || isBgm || isCinematicVoice ? 44100u : 22050u;
+            settings.sampleRateOverride = isBgm ? 44100u : 22050u;
             settings.loadType = (isAmbience || isBgm || isVoice)
                 ? AudioClipLoadType.CompressedInMemory
                 : AudioClipLoadType.DecompressOnLoad;
@@ -43,7 +42,8 @@ namespace KhiVanChiTu.Remake.Editor
 
             var webSettings = settings;
             webSettings.compressionFormat = AudioCompressionFormat.AAC;
-            webSettings.loadType = (isAmbience || isBgm)
+            // CRITICAL for WebGL/iPhone Safari RAM: keep ALL Voice, Ambience, and BGM CompressedInMemory!
+            webSettings.loadType = (isAmbience || isBgm || isVoice)
                 ? AudioClipLoadType.CompressedInMemory
                 : AudioClipLoadType.DecompressOnLoad;
             importer.SetOverrideSampleSettings("WebGL", webSettings);

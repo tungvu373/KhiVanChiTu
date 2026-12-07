@@ -5,11 +5,11 @@ using UnityEngine.InputSystem;
 namespace KhiVanChiTu.Remake
 {
     /// <summary>
-    /// 5-Bus Software Audio Mixing Engine (100% WebGL & iOS Safari safe):
+    /// 5-Bus Software Audio Mixing Engine v2 (100% WebGL & iOS Safari safe):
     /// Bus 1: BGM A/B Crossfade (preserves existing game BGM clips)
-    /// Bus 2: Ambience A/B Crossfade (8 Scenes + Tribulation Storm)
-    /// Bus 3: Gendered Voice Nam/Nu with Priority Queue + Auto-Ducking (Standard 40% / FullCinematic 8%)
-    /// Bus 4: Combat & UI SFX Pool (6 sources, throttled anti-spam)
+    /// Bus 2: Ambience A/B Crossfade (9 seamless zones including Tribulation Storm)
+    /// Bus 3: Studio-Clean Gendered Voice Nam/Nu (34 lines x 2) with Priority Queue, Fisher-Yates Shuffle Bag & Natural Auto-Ducking
+    /// Bus 4: Anti-Fatigue Layered Combat & UI SFX Pool (6 sources, multi-variant sword pools, horde density attenuation, quiet AFK mode)
     /// Bus 5: Monster & Boss SFX Pool (4 sources, max 2 concurrent normal monsters)
     /// </summary>
     public sealed class RemakeAudioService : MonoBehaviour
@@ -18,12 +18,12 @@ namespace KhiVanChiTu.Remake
 
         [SerializeField] private RemakeAudioBankSO audioBank;
 
-        private const float MaxBgmGain = 0.38f;
-        private const float MaxAmbienceGain = 0.32f;
-        private const float MaxVoiceGain = 0.95f;
-        private const float MaxSfxGain = 0.78f;
-        private const float MaxMonsterGain = 0.68f;
-        private const float MonsterSfxRatio = 0.85f;
+        private const float MaxBgmGain = 0.36f;
+        private const float MaxAmbienceGain = 0.30f;
+        private const float MaxVoiceGain = 0.96f;
+        private const float MaxSfxGain = 0.76f;
+        private const float MaxMonsterGain = 0.64f;
+        private const float MonsterSfxRatio = 0.82f;
 
         private const float BgmCrossfadeDuration = 1.5f;
         private const float AmbCrossfadeDuration = 2.0f;
@@ -43,26 +43,43 @@ namespace KhiVanChiTu.Remake
         private RemakeAmbienceZone _activeAmbienceZone = RemakeAmbienceZone.None;
         private bool _hasTempAmbience;
 
-        // Bus 3: Gendered Voice + Auto-Ducking + ~1-Minute Idle Cultivation Voice Scheduler
-        public const float IdleVoiceIntervalMinSec = 55f;
-        public const float IdleVoiceIntervalMaxSec = 68f;
+        // Bus 3: Gendered Voice + Natural Auto-Ducking + Fisher-Yates 6-Line Idle Shuffle Bag
+        public const float IdleVoiceIntervalMinSec = 36f;
+        public const float IdleVoiceIntervalMaxSec = 48f;
+        private const int IdleVoiceCount = 6;
         private AudioSource _voiceSource;
         private int _activeVoicePriority = 99;
         private RemakeVoiceDuckMode _activeDuckMode = RemakeVoiceDuckMode.Standard;
         private float _bgmDuckFactor = 1f;
         private float _ambDuckFactor = 1f;
+        private float _sfxDuckFactor = 1f;
         private float _lastSkillVoiceTime = -100f;
         private float _lastSelectVoiceTime = -100f;
+        private float _lastEnterWorldVoiceTime = -100f;
         private float _lastBossVoiceTime = -100f;
+        private float _lastBossDefeatedVoiceTime = -100f;
+        private float _lastPvpVoiceTime = -100f;
+        private float _lastRidingVoiceTime = -100f;
+        private float _lastSystemVoiceTime = -100f;
         private float _lastRespawnVoiceTime = -100f;
-        private float _idleVoiceCountdown = 28f;
+        private float _idleVoiceCountdown = 20f;
         private int _lastIdleVoiceIndex = -1;
+        private readonly int[] _idleShuffleBag = { 0, 1, 2, 3, 4, 5 };
+        private int _idleShuffleCursor = IdleVoiceCount;
+        private readonly bool[] _skillVoiceFlip = new bool[4];
         private bool _wasInGameForIdleVoice;
 
-        // Bus 4: SFX Pool (6 sources)
+        // Bus 4: Anti-Fatigue Combat & UI SFX Pool (6 sources)
         private readonly AudioSource[] _sfxPool = new AudioSource[6];
         private int _sfxCursor;
-        private float _lastSwordSfxTime = -10f;
+        private float _lastMeleeSfxTime = -10f;
+        private float _lastFlyingSfxTime = -10f;
+        private float _lastCritSfxTime = -10f;
+        private float _lastClashSfxTime = -10f;
+        private float _lastBossShieldHitTime = -10f;
+        private readonly float[] _recentFlyingHitTimes = new float[8];
+        private int _recentFlyingHitCursor;
+        private bool _quietCombatSfx;
 
         // Bus 5: Monster Pool (4 sources)
         private readonly AudioSource[] _monsterPool = new AudioSource[4];
@@ -92,6 +109,8 @@ namespace KhiVanChiTu.Remake
         public RemakeAmbienceZone ActiveAmbienceZone => _activeAmbienceZone;
         public float CurrentBgmDuckFactor => _bgmDuckFactor;
         public float CurrentAmbienceDuckFactor => _ambDuckFactor;
+        public float CurrentSfxDuckFactor => _sfxDuckFactor;
+        public bool IsQuietCombatSfx => _quietCombatSfx;
         public int ActiveVoicePriority => _voiceSource != null && _voiceSource.isPlaying ? _activeVoicePriority : 99;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -174,19 +193,22 @@ namespace KhiVanChiTu.Remake
                 ResumePendingLoop(activeAmb, _ambMuted);
             }
 
-            // Voice status & Auto-Ducking envelope
+            // Voice status & Natural Auto-Ducking envelope (BGM + Ambience + Combat SFX)
             bool voicePlaying = _voiceSource != null && _voiceSource.isPlaying;
             if (!voicePlaying)
                 _activeVoicePriority = 99;
 
             ComputeVoiceDuckTargets(voicePlaying, _activeDuckMode, out float desiredBgmDuck, out float desiredAmbDuck);
-            float attackSpeed = _activeDuckMode == RemakeVoiceDuckMode.FullCinematic ? (1f / 0.25f) : (1f / 0.18f);
-            float releaseSpeed = _activeDuckMode == RemakeVoiceDuckMode.FullCinematic ? (1f / 1.20f) : (1f / 0.90f);
+            float desiredSfxDuck = !voicePlaying ? 1f : (_activeDuckMode == RemakeVoiceDuckMode.FullCinematic ? 0.35f : 0.55f);
+            float attackSpeed = _activeDuckMode == RemakeVoiceDuckMode.FullCinematic ? (1f / 0.20f) : (1f / 0.16f);
+            float releaseSpeed = _activeDuckMode == RemakeVoiceDuckMode.FullCinematic ? (1f / 0.85f) : (1f / 0.65f);
 
             float bgmStep = (desiredBgmDuck < _bgmDuckFactor ? attackSpeed : releaseSpeed) * dt;
             float ambStep = (desiredAmbDuck < _ambDuckFactor ? attackSpeed : releaseSpeed) * dt;
+            float sfxStep = (desiredSfxDuck < _sfxDuckFactor ? (1f / 0.12f) : (1f / 0.55f)) * dt;
             _bgmDuckFactor = Mathf.MoveTowards(_bgmDuckFactor, desiredBgmDuck, bgmStep);
             _ambDuckFactor = Mathf.MoveTowards(_ambDuckFactor, desiredAmbDuck, ambStep);
+            _sfxDuckFactor = Mathf.MoveTowards(_sfxDuckFactor, desiredSfxDuck, sfxStep);
 
             // Bus 1 BGM A/B Crossfade
             if (_bgmBlend < 1f)
@@ -229,7 +251,7 @@ namespace KhiVanChiTu.Remake
             if (!_wasInGameForIdleVoice)
             {
                 _wasInGameForIdleVoice = true;
-                _idleVoiceCountdown = Random.Range(24f, 34f); // First ambient line ~30s after entering arena
+                _idleVoiceCountdown = Random.Range(18f, 26f); // First ambient line ~20s after entering arena
                 return;
             }
 
@@ -243,25 +265,66 @@ namespace KhiVanChiTu.Remake
             if (_idleVoiceCountdown <= 0f)
             {
                 _idleVoiceCountdown = Random.Range(IdleVoiceIntervalMinSec, IdleVoiceIntervalMaxSec);
-                RemakeVoiceLineId nextLine = PickNextIdleVoiceLine(_lastIdleVoiceIndex, Random.Range(0, 4), out int nextIdx);
-                _lastIdleVoiceIndex = nextIdx;
+                RemakeVoiceLineId nextLine = PopNextIdleVoiceLine();
                 TryPlayVoice(nextLine, save.gender, true);
             }
         }
 
-        public static RemakeVoiceLineId PickNextIdleVoiceLine(int lastIndex, int randomRoll, out int chosenIndex)
+        private RemakeVoiceLineId PopNextIdleVoiceLine()
         {
-            int idx = Mathf.Abs(randomRoll) % 4;
-            if (idx == lastIndex)
-                idx = (idx + 1) % 4;
-            chosenIndex = idx;
-            return idx switch
+            if (_idleShuffleCursor >= IdleVoiceCount)
+            {
+                ShuffleIdleBag(_idleShuffleBag, _lastIdleVoiceIndex, null);
+                _idleShuffleCursor = 0;
+            }
+            int idx = _idleShuffleBag[_idleShuffleCursor++];
+            _lastIdleVoiceIndex = idx;
+            return IndexToIdleVoiceLine(idx);
+        }
+
+        public static void ShuffleIdleBag(int[] bag, int previousLastIndex, System.Random rng)
+        {
+            if (bag == null || bag.Length == 0) return;
+            for (int i = 0; i < bag.Length; i++)
+                bag[i] = i;
+
+            for (int i = bag.Length - 1; i > 0; i--)
+            {
+                int j = rng != null ? rng.Next(0, i + 1) : Random.Range(0, i + 1);
+                int tmp = bag[i];
+                bag[i] = bag[j];
+                bag[j] = tmp;
+            }
+
+            if (bag.Length > 1 && bag[0] == previousLastIndex)
+            {
+                int swapIdx = rng != null ? rng.Next(1, bag.Length) : Random.Range(1, bag.Length);
+                int tmp = bag[0];
+                bag[0] = bag[swapIdx];
+                bag[swapIdx] = tmp;
+            }
+        }
+
+        public static RemakeVoiceLineId IndexToIdleVoiceLine(int idx)
+        {
+            return (Mathf.Abs(idx) % IdleVoiceCount) switch
             {
                 0 => RemakeVoiceLineId.IdleLine1,
                 1 => RemakeVoiceLineId.IdleLine2,
                 2 => RemakeVoiceLineId.IdleLine3,
-                _ => RemakeVoiceLineId.IdleLine4
+                3 => RemakeVoiceLineId.IdleLine4,
+                4 => RemakeVoiceLineId.IdleLine5,
+                _ => RemakeVoiceLineId.IdleLine6
             };
+        }
+
+        public static RemakeVoiceLineId PickNextIdleVoiceLine(int lastIndex, int randomRoll, out int chosenIndex)
+        {
+            int idx = Mathf.Abs(randomRoll) % IdleVoiceCount;
+            if (idx == lastIndex)
+                idx = (idx + 1) % IdleVoiceCount;
+            chosenIndex = idx;
+            return IndexToIdleVoiceLine(idx);
         }
 
         private static bool HasUserGestureThisFrame()
@@ -328,7 +391,10 @@ namespace KhiVanChiTu.Remake
                 RemakeVoiceLineId.RealmKimDan => RemakeVoiceDuckMode.FullCinematic,
                 RemakeVoiceLineId.RealmNguyenAnh => RemakeVoiceDuckMode.FullCinematic,
                 RemakeVoiceLineId.RealmHoaThan => RemakeVoiceDuckMode.FullCinematic,
+                RemakeVoiceLineId.RealmLuyenHu => RemakeVoiceDuckMode.FullCinematic,
+                RemakeVoiceLineId.RealmHopThe => RemakeVoiceDuckMode.FullCinematic,
                 RemakeVoiceLineId.RealmDaiThua => RemakeVoiceDuckMode.FullCinematic,
+                RemakeVoiceLineId.TribulationStart => RemakeVoiceDuckMode.FullCinematic,
                 _ => RemakeVoiceDuckMode.Standard
             };
         }
@@ -338,19 +404,27 @@ namespace KhiVanChiTu.Remake
             return line switch
             {
                 RemakeVoiceLineId.SelectPreview => 1,
+                RemakeVoiceLineId.EnterWorld => 1,
                 RemakeVoiceLineId.RealmTrucCo => 1,
                 RemakeVoiceLineId.RealmKimDan => 1,
                 RemakeVoiceLineId.RealmNguyenAnh => 1,
                 RemakeVoiceLineId.RealmHoaThan => 1,
+                RemakeVoiceLineId.RealmLuyenHu => 1,
+                RemakeVoiceLineId.RealmHopThe => 1,
                 RemakeVoiceLineId.RealmDaiThua => 1,
                 RemakeVoiceLineId.BreakthroughFail => 1,
                 RemakeVoiceLineId.TribulationStart => 2,
                 RemakeVoiceLineId.BossEncounter => 2,
+                RemakeVoiceLineId.BossDefeated => 2,
+                RemakeVoiceLineId.PvpDuelStart => 2,
+                RemakeVoiceLineId.PvpDuelWin => 2,
                 RemakeVoiceLineId.PlayerRespawn => 2,
                 RemakeVoiceLineId.IdleLine1 => 4,
                 RemakeVoiceLineId.IdleLine2 => 4,
                 RemakeVoiceLineId.IdleLine3 => 4,
                 RemakeVoiceLineId.IdleLine4 => 4,
+                RemakeVoiceLineId.IdleLine5 => 4,
+                RemakeVoiceLineId.IdleLine6 => 4,
                 _ => 3
             };
         }
@@ -365,14 +439,14 @@ namespace KhiVanChiTu.Remake
             }
             if (mode == RemakeVoiceDuckMode.FullCinematic)
             {
-                // Google Flow voice clip has baked Xianxia music bed -> drop in-game BGM to 8% to avoid double-music clash
-                bgmDuck = 0.08f;
-                ambDuck = 0.25f;
+                // Studio-clean dry voices -> gentle natural dip without hollow silence
+                bgmDuck = 0.32f;
+                ambDuck = 0.40f;
             }
             else
             {
-                bgmDuck = 0.40f;
-                ambDuck = 0.55f;
+                bgmDuck = 0.55f;
+                ambDuck = 0.65f;
             }
         }
 
@@ -384,10 +458,50 @@ namespace KhiVanChiTu.Remake
                 2 => RemakeVoiceLineId.RealmKimDan,
                 3 => RemakeVoiceLineId.RealmNguyenAnh,
                 4 => RemakeVoiceLineId.RealmHoaThan,
+                5 => RemakeVoiceLineId.RealmLuyenHu,
+                6 => RemakeVoiceLineId.RealmHopThe,
                 7 => RemakeVoiceLineId.RealmDaiThua,
                 8 => RemakeVoiceLineId.RealmDaiThua,
                 _ => null
             };
+        }
+
+        public static RemakeVoiceLineId ResolveSkillVoiceLine(int slot, bool useVariant2)
+        {
+            return (slot, useVariant2) switch
+            {
+                (0, false) => RemakeVoiceLineId.SkillLoiPhat,
+                (0, true) => RemakeVoiceLineId.SkillLoiPhat2,
+                (1, false) => RemakeVoiceLineId.SkillAmDuong,
+                (1, true) => RemakeVoiceLineId.SkillAmDuong2,
+                (2, false) => RemakeVoiceLineId.SkillVanKiem,
+                (2, true) => RemakeVoiceLineId.SkillVanKiem2,
+                (_, false) => RemakeVoiceLineId.SkillAnChuong,
+                (_, true) => RemakeVoiceLineId.SkillAnChuong2
+            };
+        }
+
+        public static float ComputeFlyingSwordDensityGain(int recentHitsInWindow, bool quietMode)
+        {
+            float baseGain = recentHitsInWindow <= 2 ? 1.0f
+                : recentHitsInWindow <= 5 ? 0.78f
+                : 0.55f;
+            return quietMode ? baseGain * 0.40f : baseGain;
+        }
+
+        private static bool IsSkillVoiceLine(RemakeVoiceLineId line)
+        {
+            return line == RemakeVoiceLineId.SkillLoiPhat || line == RemakeVoiceLineId.SkillLoiPhat2
+                || line == RemakeVoiceLineId.SkillAmDuong || line == RemakeVoiceLineId.SkillAmDuong2
+                || line == RemakeVoiceLineId.SkillVanKiem || line == RemakeVoiceLineId.SkillVanKiem2
+                || line == RemakeVoiceLineId.SkillAnChuong || line == RemakeVoiceLineId.SkillAnChuong2;
+        }
+
+        private static bool IsSystemCelebrationVoiceLine(RemakeVoiceLineId line)
+        {
+            return line == RemakeVoiceLineId.AlchemySuccess
+                || line == RemakeVoiceLineId.SwordMergeSuccess
+                || line == RemakeVoiceLineId.LootRare;
         }
 
         // =========================================================
@@ -414,6 +528,7 @@ namespace KhiVanChiTu.Remake
             _ambMuted = !gfx.soundEnabled || amb <= 0.001f;
             _voiceMuted = !gfx.soundEnabled || voice <= 0.001f;
             _sfxMuted = !gfx.soundEnabled || sfx <= 0.001f;
+            _quietCombatSfx = gfx.quietCombatSfx;
 
             _appliedBgmInit = false;
             _appliedAmbInit = false;
@@ -554,11 +669,14 @@ namespace KhiVanChiTu.Remake
             if (!bypassCooldown)
             {
                 if (line == RemakeVoiceLineId.SelectPreview && now - _lastSelectVoiceTime < 1.2f) return false;
-                if ((line == RemakeVoiceLineId.SkillLoiPhat || line == RemakeVoiceLineId.SkillAmDuong ||
-                     line == RemakeVoiceLineId.SkillVanKiem || line == RemakeVoiceLineId.SkillAnChuong) &&
-                    now - _lastSkillVoiceTime < 16.0f) return false;
-                if (line == RemakeVoiceLineId.BossEncounter && now - _lastBossVoiceTime < 45.0f) return false;
-                if (line == RemakeVoiceLineId.PlayerRespawn && now - _lastRespawnVoiceTime < 20.0f) return false;
+                if (line == RemakeVoiceLineId.EnterWorld && now - _lastEnterWorldVoiceTime < 20.0f) return false;
+                if (IsSkillVoiceLine(line) && now - _lastSkillVoiceTime < 10.5f) return false;
+                if (line == RemakeVoiceLineId.BossEncounter && now - _lastBossVoiceTime < 35.0f) return false;
+                if (line == RemakeVoiceLineId.BossDefeated && now - _lastBossDefeatedVoiceTime < 25.0f) return false;
+                if ((line == RemakeVoiceLineId.PvpDuelStart || line == RemakeVoiceLineId.PvpDuelWin) && now - _lastPvpVoiceTime < 8.0f) return false;
+                if (line == RemakeVoiceLineId.SwordRidingStart && now - _lastRidingVoiceTime < 22.0f) return false;
+                if (line == RemakeVoiceLineId.PlayerRespawn && now - _lastRespawnVoiceTime < 18.0f) return false;
+                if (IsSystemCelebrationVoiceLine(line) && now - _lastSystemVoiceTime < 24.0f) return false;
             }
 
             if (_voiceSource.isPlaying && priority > _activeVoicePriority)
@@ -576,11 +694,16 @@ namespace KhiVanChiTu.Remake
             _voiceSource.Play();
 
             if (line == RemakeVoiceLineId.SelectPreview) _lastSelectVoiceTime = now;
+            else if (line == RemakeVoiceLineId.EnterWorld) _lastEnterWorldVoiceTime = now;
             else if (line == RemakeVoiceLineId.BossEncounter) _lastBossVoiceTime = now;
+            else if (line == RemakeVoiceLineId.BossDefeated) _lastBossDefeatedVoiceTime = now;
+            else if (line == RemakeVoiceLineId.PvpDuelStart || line == RemakeVoiceLineId.PvpDuelWin) _lastPvpVoiceTime = now;
+            else if (line == RemakeVoiceLineId.SwordRidingStart) _lastRidingVoiceTime = now;
             else if (line == RemakeVoiceLineId.PlayerRespawn) _lastRespawnVoiceTime = now;
-            else if (priority == 3) _lastSkillVoiceTime = now;
+            else if (IsSystemCelebrationVoiceLine(line)) _lastSystemVoiceTime = now;
+            else if (IsSkillVoiceLine(line)) _lastSkillVoiceTime = now;
 
-            // Reset ~1-minute idle voice timer whenever any voice speaks so lines stay comfortably spaced
+            // Keep idle chatter organically interleaved after combat or celebration lines
             if (priority <= 3)
                 _idleVoiceCountdown = Random.Range(IdleVoiceIntervalMinSec, IdleVoiceIntervalMaxSec);
 
@@ -589,35 +712,44 @@ namespace KhiVanChiTu.Remake
 
         public bool TryPlaySkillVoice(int slot, RemakeCharacterGender gender)
         {
-            RemakeVoiceLineId line = slot switch
+            int idx = Mathf.Clamp(slot, 0, 3);
+            bool useVariant2 = _skillVoiceFlip[idx];
+            RemakeVoiceLineId line = ResolveSkillVoiceLine(idx, useVariant2);
+            if (TryPlayVoice(line, gender, false))
             {
-                0 => RemakeVoiceLineId.SkillLoiPhat,
-                1 => RemakeVoiceLineId.SkillAmDuong,
-                2 => RemakeVoiceLineId.SkillVanKiem,
-                _ => RemakeVoiceLineId.SkillAnChuong
-            };
-            return TryPlayVoice(line, gender, false);
+                _skillVoiceFlip[idx] = !useVariant2;
+                return true;
+            }
+            return false;
         }
 
         // =========================================================
-        // BUS 4: COMBAT & UI SFX POOL (6 SOURCES)
+        // BUS 4: ANTI-FATIGUE COMBAT & UI SFX POOL (6 SOURCES)
         // =========================================================
         public void PlayClick() => PlaySfxOneShot(
             AudioDropLoader.LoadSfx("sfx_ui_click") ?? (audioBank != null ? audioBank.clickSfx : null),
-            0.50f,
-            UnityEngine.Random.Range(0.96f, 1.04f));
+            0.48f,
+            UnityEngine.Random.Range(0.97f, 1.03f),
+            duckByVoice: false);
 
         public void PlayError() => PlaySfxOneShot(
             AudioDropLoader.LoadSfx("sfx_ui_error") ?? (audioBank != null ? audioBank.clickSfx : null),
-            0.55f,
-            0.66f);
+            0.52f,
+            0.96f,
+            duckByVoice: false);
+
+        public void PlayPvpInvite() => PlaySfxOneShot(
+            AudioDropLoader.LoadSfx("sfx_pvp_invite") ?? (audioBank != null ? audioBank.clickSfx : null),
+            0.66f,
+            1.0f,
+            duckByVoice: false);
 
         public void PlayMerge() => PlayMergeResult(true);
 
         public void PlayMergeResult(bool success)
         {
             if (success)
-                PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_sword_merge_ok") ?? (audioBank != null ? audioBank.swordMergeSfx : null), 0.72f, 1.0f);
+                PlaySfxOneShot(audioBank != null ? audioBank.swordMergeSfx : AudioDropLoader.LoadSfx("sfx_sword_merge_ok"), 0.72f, 1.0f);
             else
                 PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_sword_merge_fail") ?? (audioBank != null ? audioBank.clickSfx : null), 0.55f, 0.74f);
         }
@@ -626,6 +758,12 @@ namespace KhiVanChiTu.Remake
 
         public void PlaySkill(int slot)
         {
+            // Keep original pre-remake recorded thunder/lightning sound (Assets/Sounds/LoiPhat.mp3) for Loi Phat!
+            if (slot == 0 && audioBank != null && audioBank.loiPhatSfx != null)
+            {
+                PlaySfxOneShot(audioBank.loiPhatSfx, 0.76f, 1.0f);
+                return;
+            }
             string key = slot switch
             {
                 0 => "sfx_skill_loiphat",
@@ -636,14 +774,20 @@ namespace KhiVanChiTu.Remake
             AudioClip custom = AudioDropLoader.LoadSfx(key);
             if (custom != null)
             {
-                PlaySfxOneShot(custom, 0.78f, 1.0f);
+                PlaySfxOneShot(custom, 0.76f, 1.0f);
                 return;
             }
             float fallbackPitch = slot switch { 0 => 1.0f, 1 => 0.86f, 2 => 1.18f, _ => 0.78f };
             AudioClip fb = slot == 2
                 ? (audioBank != null ? audioBank.swordMergeSfx : null)
                 : (audioBank != null ? audioBank.loiPhatSfx : null);
-            PlaySfxOneShot(fb, 0.72f, fallbackPitch);
+            PlaySfxOneShot(fb, 0.70f, fallbackPitch);
+        }
+
+        public void PlaySwordRiding()
+        {
+            AudioClip clip = audioBank != null ? audioBank.swordHitSfx : AudioDropLoader.LoadSfx("sfx_sword_riding");
+            if (clip != null) PlaySfxOneShot(clip, 0.44f, 1.18f);
         }
 
         public void PlayAlchemyStart()
@@ -655,23 +799,24 @@ namespace KhiVanChiTu.Remake
         public void PlayAlchemyOutcome(bool success)
         {
             if (success)
-                PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_alchemy_ok") ?? (audioBank != null ? audioBank.swordMergeSfx : null), 0.72f, 1.06f);
+                PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_alchemy_ok") ?? (audioBank != null ? audioBank.swordMergeSfx : null), 0.72f, 1.0f);
             else
-                PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_alchemy_fail") ?? (audioBank != null ? audioBank.loiPhatSfx : null), 0.58f, 0.68f);
+                PlaySfxOneShot(AudioDropLoader.LoadSfx("sfx_alchemy_fail") ?? (audioBank != null ? audioBank.loiPhatSfx : null), 0.58f, 0.96f);
         }
 
         public void PlayTribulationStrike(int strikeIndex, int totalStrikes)
         {
             float intensity = Mathf.Lerp(0.88f, 1.12f, Mathf.Clamp01((float)strikeIndex / Mathf.Max(1, totalStrikes)));
-            AudioClip clip = AudioDropLoader.LoadSfx("sfx_tribulation_strike") ?? (audioBank != null ? audioBank.loiPhatSfx : null);
-            PlaySfxOneShot(clip, 0.72f, intensity);
+            // Use original pre-remake thunder/lightning recording (Assets/Sounds/LoiPhat.mp3)
+            AudioClip clip = (audioBank != null ? audioBank.loiPhatSfx : null) ?? AudioDropLoader.LoadSfx("sfx_tribulation_strike");
+            PlaySfxOneShot(clip, 0.78f, intensity);
         }
 
         public void PlayLootRare()
         {
             AudioClip custom = AudioDropLoader.LoadSfx("sfx_loot_rare");
             if (custom != null)
-                PlaySfxOneShot(custom, 0.68f, 1.0f);
+                PlaySfxOneShot(custom, 0.66f, 1.0f);
             else
                 PlaySfxOneShot(audioBank != null ? audioBank.swordMergeSfx : null, 0.36f, 1.24f);
         }
@@ -680,41 +825,100 @@ namespace KhiVanChiTu.Remake
         {
             AudioClip clip = AudioDropLoader.LoadSfx(isMajor ? "sfx_breakthrough_major" : "sfx_breakthrough")
                 ?? (audioBank != null ? audioBank.breakthroughSfx : null);
-            PlaySfxOneShot(clip, isMajor ? 0.88f : 0.78f, isMajor ? 1.0f : 1.06f);
+            PlaySfxOneShot(clip, isMajor ? 0.84f : 0.74f, 1.0f);
         }
 
-        public void PlaySwordHit()
+        public void PlayMeleeSlash(int comboStep = -1)
         {
-            if (_sfxMuted || Time.unscaledTime - _lastSwordSfxTime < 0.11f) return;
-            _lastSwordSfxTime = Time.unscaledTime;
-            AudioClip clip = AudioDropLoader.LoadSfx("sfx_sword_hit") ?? (audioBank != null ? audioBank.swordHitSfx : null);
+            float now = Time.unscaledTime;
+            float cooldown = _quietCombatSfx ? 0.36f : 0.22f;
+            if (_sfxMuted || now - _lastMeleeSfxTime < cooldown) return;
+            _lastMeleeSfxTime = now;
+
+            AudioClip clip = audioBank != null ? audioBank.swordHitSfx : AudioDropLoader.LoadSfx("sfx_sword_hit");
             if (clip == null) return;
-            PlaySfxOneShot(clip, 0.28f, Random.Range(0.92f, 1.08f));
+            float vol = _quietCombatSfx ? 0.14f : 0.28f;
+            float pitch = comboStep == 2
+                ? Random.Range(0.86f, 0.94f)
+                : Random.Range(0.94f, 1.06f);
+            PlaySfxOneShot(clip, vol, pitch);
         }
+
+        public void PlayFlyingSwordHit(bool isCrit = false)
+        {
+            float now = Time.unscaledTime;
+            if (_sfxMuted) return;
+
+            if (isCrit)
+            {
+                PlayCritPing();
+                return;
+            }
+
+            float cooldown = _quietCombatSfx ? 0.45f : 0.28f;
+            if (now - _lastFlyingSfxTime < cooldown) return;
+            _lastFlyingSfxTime = now;
+
+            // Count rolling hit density over last 1.5s to soften audio during dense monster hordes
+            _recentFlyingHitTimes[_recentFlyingHitCursor] = now;
+            _recentFlyingHitCursor = (_recentFlyingHitCursor + 1) % _recentFlyingHitTimes.Length;
+            int hitsInWindow = 0;
+            for (int i = 0; i < _recentFlyingHitTimes.Length; i++)
+            {
+                if (_recentFlyingHitTimes[i] > 0f && now - _recentFlyingHitTimes[i] <= 1.5f)
+                    hitsInWindow++;
+            }
+
+            AudioClip clip = audioBank != null ? audioBank.swordHitSfx : AudioDropLoader.LoadSfx("sfx_sword_hit");
+            if (clip == null) return;
+
+            float densityGain = ComputeFlyingSwordDensityGain(hitsInWindow, _quietCombatSfx);
+            PlaySfxOneShot(clip, 0.24f * densityGain, Random.Range(0.95f, 1.09f));
+        }
+
+        public void PlaySwordHit() => PlayMeleeSlash(-1);
 
         public void PlayCritPing()
         {
-            if (_sfxMuted || Time.unscaledTime - _lastSwordSfxTime < 0.08f) return;
-            _lastSwordSfxTime = Time.unscaledTime;
-            AudioClip clip = AudioDropLoader.LoadSfx("sfx_sword_hit") ?? (audioBank != null ? audioBank.swordHitSfx : null);
-            if (clip != null) PlaySfxOneShot(clip, 0.34f, Random.Range(1.24f, 1.34f));
+            float now = Time.unscaledTime;
+            float cooldown = _quietCombatSfx ? 0.45f : 0.26f;
+            if (_sfxMuted || now - _lastCritSfxTime < cooldown) return;
+            _lastCritSfxTime = now;
+
+            AudioClip clip = audioBank != null ? audioBank.swordHitSfx : AudioDropLoader.LoadSfx("sfx_sword_hit");
+            if (clip == null) return;
+            float vol = _quietCombatSfx ? 0.16f : 0.32f;
+            PlaySfxOneShot(clip, vol, Random.Range(1.22f, 1.32f));
+        }
+
+        public void PlaySwordClash()
+        {
+            float now = Time.unscaledTime;
+            float cooldown = _quietCombatSfx ? 0.32f : 0.18f;
+            if (_sfxMuted || now - _lastClashSfxTime < cooldown) return;
+            _lastClashSfxTime = now;
+
+            AudioClip clip = audioBank != null ? audioBank.swordHitSfx : AudioDropLoader.LoadSfx("sfx_sword_hit");
+            if (clip == null) return;
+            float vol = _quietCombatSfx ? 0.18f : 0.34f;
+            PlaySfxOneShot(clip, vol, Random.Range(1.12f, 1.24f));
         }
 
         public void PlaySwordForgeCharge()
         {
             if (_sfxMuted) return;
-            AudioClip clip = AudioDropLoader.LoadSfx("sfx_sword_forge_charge") ?? (audioBank != null ? audioBank.swordMergeSfx : null);
+            AudioClip clip = audioBank != null ? audioBank.swordMergeSfx : AudioDropLoader.LoadSfx("sfx_sword_forge_charge");
             if (clip != null) PlaySfxOneShot(clip, 0.32f, 0.88f);
         }
 
         public void PlayBossShieldExpire()
         {
             if (_sfxMuted) return;
-            AudioClip clip = audioBank != null ? audioBank.clickSfx : null;
-            if (clip != null) PlaySfxOneShot(clip, 0.42f, 0.62f);
+            AudioClip clip = AudioDropLoader.LoadSfx("sfx_boss_shield_expire") ?? (audioBank != null ? audioBank.clickSfx : null);
+            if (clip != null) PlaySfxOneShot(clip, 0.52f, 1.0f);
         }
 
-        private void PlaySfxOneShot(AudioClip clip, float relativeVolume, float pitch)
+        private void PlaySfxOneShot(AudioClip clip, float relativeVolume, float pitch, bool duckByVoice = true)
         {
             if (_sfxMuted || clip == null) return;
             AudioSource src = null;
@@ -741,7 +945,8 @@ namespace KhiVanChiTu.Remake
                 src.pitch = Mathf.Clamp(pitch, 0.5f, 1.8f);
             if (Mathf.Abs(src.volume - _targetSfxVol) > 0.001f)
                 src.volume = _targetSfxVol;
-            src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume));
+            float duck = duckByVoice ? _sfxDuckFactor : 1f;
+            src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume * duck));
         }
 
         // =========================================================
@@ -751,66 +956,84 @@ namespace KhiVanChiTu.Remake
         {
             if (_sfxMuted) return;
             bool isBoss = family == RemakeMonsterAudioFamily.Boss;
-            if (!isBoss && Time.unscaledTime - _lastMobSpawnTime < 0.85f) return;
+            if (!isBoss && Time.unscaledTime - _lastMobSpawnTime < 1.10f) return;
             if (!isBoss && CountActiveMonsterSources() >= 2) return;
 
             AudioClip clip = AudioDropLoader.LoadMonsterCue(family, isBoss ? "roar" : "spawn");
             if (clip == null) return;
             if (!isBoss) _lastMobSpawnTime = Time.unscaledTime;
-            PlayMonsterClip(clip, isBoss ? 0.95f : 0.45f, isBoss ? 1.0f : Random.Range(0.94f, 1.06f));
+            float quietMul = _quietCombatSfx ? (isBoss ? 0.72f : 0.42f) : 1f;
+            PlayMonsterClip(clip, (isBoss ? 0.88f : 0.40f) * quietMul, isBoss ? 1.0f : Random.Range(0.95f, 1.05f));
         }
 
         public void PlayMonsterAttack(RemakeMonsterAudioFamily family)
         {
             if (_sfxMuted) return;
             bool isBoss = family == RemakeMonsterAudioFamily.Boss;
-            if (!isBoss && Time.unscaledTime - _lastMobAttackTime < 0.45f) return;
+            if (!isBoss && Time.unscaledTime - _lastMobAttackTime < 0.58f) return;
             if (!isBoss && CountActiveMonsterSources() >= 2) return;
 
             AudioClip clip = AudioDropLoader.LoadMonsterCue(family, "attack");
             if (clip == null) return;
             if (!isBoss) _lastMobAttackTime = Time.unscaledTime;
-            PlayMonsterClip(clip, isBoss ? 0.82f : 0.50f, Random.Range(0.93f, 1.07f));
+            float quietMul = _quietCombatSfx ? (isBoss ? 0.72f : 0.42f) : 1f;
+            PlayMonsterClip(clip, (isBoss ? 0.76f : 0.44f) * quietMul, Random.Range(0.94f, 1.06f));
         }
 
         public void PlayMonsterHurt(RemakeMonsterAudioFamily family)
         {
             if (_sfxMuted) return;
             bool isBoss = family == RemakeMonsterAudioFamily.Boss;
-            if (Time.unscaledTime - _lastMobHurtTime < (isBoss ? 0.18f : 0.22f)) return;
+            if (Time.unscaledTime - _lastMobHurtTime < (isBoss ? 0.24f : 0.32f)) return;
             if (!isBoss && CountActiveMonsterSources() >= 2) return;
             _lastMobHurtTime = Time.unscaledTime;
 
             AudioClip clip = AudioDropLoader.LoadMonsterCue(family, "hurt");
             if (clip != null)
             {
-                PlayMonsterClip(clip, isBoss ? 0.68f : 0.46f, Random.Range(0.92f, 1.09f));
-                return;
+                float quietMul = _quietCombatSfx ? (isBoss ? 0.72f : 0.42f) : 1f;
+                PlayMonsterClip(clip, (isBoss ? 0.62f : 0.40f) * quietMul, Random.Range(0.93f, 1.07f));
             }
-            if (family == RemakeMonsterAudioFamily.Armored && audioBank != null && audioBank.swordHitSfx != null)
-                PlayMonsterClip(audioBank.swordHitSfx, 0.22f, Random.Range(1.22f, 1.36f));
         }
 
         public void PlayMonsterDeath(RemakeMonsterAudioFamily family)
         {
             if (_sfxMuted) return;
             bool isBoss = family == RemakeMonsterAudioFamily.Boss;
-            if (!isBoss && Time.unscaledTime - _lastMobDeathTime < 0.35f) return;
+            if (!isBoss && Time.unscaledTime - _lastMobDeathTime < 0.45f) return;
             if (!isBoss && CountActiveMonsterSources() >= 2) return;
             _lastMobDeathTime = Time.unscaledTime;
 
             AudioClip clip = AudioDropLoader.LoadMonsterCue(family, "death");
             if (clip != null)
-                PlayMonsterClip(clip, isBoss ? 0.95f : 0.56f, Random.Range(0.93f, 1.05f));
+            {
+                float quietMul = _quietCombatSfx ? (isBoss ? 0.75f : 0.45f) : 1f;
+                PlayMonsterClip(clip, (isBoss ? 0.88f : 0.48f) * quietMul, Random.Range(0.94f, 1.05f));
+            }
         }
 
         public void PlayBossShieldActivate()
         {
             if (_sfxMuted) return;
-            AudioClip clip = AudioDropLoader.LoadSfx("sfx_boss_shield_on")
+            AudioClip clip = AudioDropLoader.LoadSfx("sfx_boss_shield_activate")
+                ?? AudioDropLoader.LoadSfx("sfx_boss_shield_on")
                 ?? AudioDropLoader.LoadMonsterCue(RemakeMonsterAudioFamily.Boss, "shield")
                 ?? (audioBank != null ? audioBank.loiPhatSfx : null);
-            if (clip != null) PlayMonsterClip(clip, 0.78f, 0.78f);
+            if (clip != null) PlayMonsterClip(clip, 0.78f, 1.0f);
+        }
+
+        public void PlayBossShieldHit()
+        {
+            float now = Time.unscaledTime;
+            if (_sfxMuted || now - _lastBossShieldHitTime < 0.22f) return;
+            _lastBossShieldHitTime = now;
+            AudioClip clip = AudioDropLoader.LoadSfx("sfx_boss_shield_hit")
+                ?? AudioDropLoader.LoadSfxVariant("sfx_sword_clash", 1);
+            if (clip != null)
+            {
+                float quietMul = _quietCombatSfx ? 0.55f : 1f;
+                PlayMonsterClip(clip, 0.56f * quietMul, Random.Range(0.96f, 1.05f));
+            }
         }
 
         public void PlayBossShieldBreak()
@@ -818,7 +1041,7 @@ namespace KhiVanChiTu.Remake
             if (_sfxMuted) return;
             AudioClip clip = AudioDropLoader.LoadSfx("sfx_boss_shield_break")
                 ?? (audioBank != null ? audioBank.breakthroughSfx : null);
-            if (clip != null) PlayMonsterClip(clip, 0.90f, 1.08f);
+            if (clip != null) PlayMonsterClip(clip, 0.84f, 1.0f);
         }
 
         private int CountActiveMonsterSources()
@@ -854,7 +1077,7 @@ namespace KhiVanChiTu.Remake
                 src.pitch = Mathf.Clamp(pitch, 0.6f, 1.6f);
             if (Mathf.Abs(src.volume - _targetMonsterVol) > 0.001f)
                 src.volume = _targetMonsterVol;
-            src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume));
+            src.PlayOneShot(clip, Mathf.Clamp01(relativeVolume * _sfxDuckFactor));
         }
     }
 }

@@ -67,6 +67,26 @@ export function containsBadWord(text) {
   return false;
 }
 
+export function sanitizeAccountDisplayName(raw) {
+  const clean = stripInvisible(raw)
+    .replace(/[<>]/g, '')
+    .replace(/[\r\n\0\x01-\x1F\x7F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24);
+  if (!clean) return { ok: false, message: 'Tên hiển thị không hợp lệ.' };
+  const compact = foldVietnameseAscii(clean).replace(/[^a-z0-9]/g, '');
+  for (const res of RESERVED_NAMES) {
+    if (compact === res || compact.startsWith(res)) {
+      return { ok: false, message: 'Tên hiển thị thuộc danh xưng hệ thống.' };
+    }
+  }
+  if (containsBadWord(clean)) {
+    return { ok: false, message: 'Tên hiển thị chứa từ ngữ không phù hợp.' };
+  }
+  return { ok: true, value: clean };
+}
+
 export function authError(code, field, message, extra = {}) {
   return { ok: false, code, field, message, retryAfterSec: 0, ...extra };
 }
@@ -223,31 +243,104 @@ export function resolveSafeGameFile(gameDir, rawUrlPathname) {
 }
 
 // =========================================================
-// PROGRESSIVE BRUTE-FORCE & PER-IP RATE LIMITER
+// PROGRESSIVE BRUTE-FORCE & O(1) HARD-CAPPED PER-IP RATE LIMITER
 // =========================================================
 export class AuthRateLimiter {
   constructor() {
     this.ipBuckets = new Map();
     this.failState = new Map();
     this.forgotState = new Map();
+    this.revokedUserExp = new Map();
+    this.revokedTokenIds = new Map();
+    this.allowedFreshTids = new Map();
+    this._lastPruneAt = 0;
   }
 
-  _prune(map, maxSize = 4000) {
-    if (map.size <= maxSize) return;
+  _decodeJwtPayload(token) {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    try {
+      return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  _capFifo(map, maxEntries = 10000) {
+    while (map.size >= maxEntries) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
+
+  allowFreshSessionToken(token) {
+    const p = this._decodeJwtPayload(token);
+    if (!p?.tid) return;
+    this._capFifo(this.allowedFreshTids, 10000);
+    this.allowedFreshTids.set(String(p.tid), Date.now() + 15_000);
+  }
+
+  revokeSingleSessionToken(token) {
+    const p = this._decodeJwtPayload(token);
+    if (!p?.tid) return;
+    this._capFifo(this.revokedTokenIds, 10000);
+    const expMs = Number(p.exp) ? Number(p.exp) * 1000 : Date.now() + 86400_000;
+    this.revokedTokenIds.set(String(p.tid), expMs);
+  }
+
+  revokeUserSessions(userId, allowFreshToken = null, tokenExpirySec = 86400) {
+    if (!userId) return;
+    this._capFifo(this.revokedUserExp, 10000);
+    const cutoff = Math.floor(Date.now() / 1000) + tokenExpirySec;
+    const prev = this.revokedUserExp.get(userId) || 0;
+    this.revokedUserExp.set(userId, Math.max(prev, cutoff));
+    if (allowFreshToken) this.allowFreshSessionToken(allowFreshToken);
+  }
+
+  isTokenRevoked(token) {
+    const p = this._decodeJwtPayload(token);
+    if (!p) return false;
     const now = Date.now();
-    for (const [k, v] of map) {
-      if ((v.resetAt && v.resetAt < now) ||
-          (v.lastAt && (!v.lockedUntil || v.lockedUntil < now) && v.lastAt + 3600_000 < now)) {
-        map.delete(k);
+    if (p.tid) {
+      const tid = String(p.tid);
+      const revExp = this.revokedTokenIds.get(tid);
+      if (revExp && revExp > now) return true;
+      const freshUntil = this.allowedFreshTids.get(tid);
+      if (freshUntil && freshUntil > now) return false;
+    }
+    if (p.uid && p.exp) {
+      const cutoff = this.revokedUserExp.get(String(p.uid));
+      if (cutoff && Number(p.exp) <= cutoff) return true;
+    }
+    return false;
+  }
+
+  _prune(map, maxSize = 4000, hardCap = 8000) {
+    const now = Date.now();
+    if (map.size > maxSize && (now - this._lastPruneAt) >= 5000) {
+      this._lastPruneAt = now;
+      for (const [k, v] of map) {
+        if ((v.resetAt && v.resetAt < now) ||
+            (v.lastAt && (!v.lockedUntil || v.lockedUntil < now) && v.lastAt + 3600_000 < now)) {
+          map.delete(k);
+        }
       }
+    }
+    // O(1) FIFO eviction under distributed DDoS so Map size & CPU stay strictly bounded!
+    while (map.size >= hardCap) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
     }
   }
 
   allowRequest(bucketKey, limit, windowMs) {
-    this._prune(this.ipBuckets);
     const now = Date.now();
     let rec = this.ipBuckets.get(bucketKey);
     if (!rec || rec.resetAt <= now) {
+      if (!rec) this._prune(this.ipBuckets);
       rec = { count: 0, resetAt: now + windowMs };
       this.ipBuckets.set(bucketKey, rec);
     }
@@ -260,7 +353,14 @@ export class AuthRateLimiter {
 
   checkLoginLock(ip, identifier) {
     const now = Date.now();
-    const keys = [`ip:${ip}`, identifier ? `id:${identifier.toLowerCase()}` : null].filter(Boolean);
+    const idLo = identifier ? identifier.toLowerCase() : '';
+    // Lock by IP and (IP + identifier) pair so an attacker on IP A cannot grief-lock a victim on IP B;
+    // keep a high-threshold distributed safety valve (id-dist) against multi-IP credential stuffing.
+    const keys = [
+      `ip:${ip}`,
+      idLo ? `pair:${ip}:${idLo}` : null,
+      idLo ? `id-dist:${idLo}` : null
+    ].filter(Boolean);
     let maxLockMs = 0;
     for (const k of keys) {
       const rec = this.failState.get(k);
@@ -277,11 +377,12 @@ export class AuthRateLimiter {
   recordLoginFailure(ip, identifier) {
     this._prune(this.failState);
     const now = Date.now();
-    const keys = [`ip:${ip}`, identifier ? `id:${identifier.toLowerCase()}` : null].filter(Boolean);
+    const idLo = identifier ? identifier.toLowerCase() : '';
+    const primaryKeys = [`ip:${ip}`, idLo ? `pair:${ip}:${idLo}` : null].filter(Boolean);
     let minRemaining = 5;
     let lockedSec = 0;
 
-    for (const k of keys) {
+    for (const k of primaryKeys) {
       let rec = this.failState.get(k);
       if (!rec || (now - rec.lastAt) > 15 * 60_000) {
         rec = { fails: 0, lockedUntil: 0, lastAt: now };
@@ -305,12 +406,31 @@ export class AuthRateLimiter {
         minRemaining = Math.min(minRemaining, Math.max(1, 5 - rec.fails));
       }
     }
+
+    if (idLo) {
+      const distKey = `id-dist:${idLo}`;
+      let distRec = this.failState.get(distKey);
+      if (!distRec || (now - distRec.lastAt) > 15 * 60_000) {
+        distRec = { fails: 0, lockedUntil: 0, lastAt: now };
+        this.failState.set(distKey, distRec);
+      }
+      distRec.fails += 1;
+      distRec.lastAt = now;
+      if (distRec.fails >= 25) {
+        distRec.lockedUntil = now + 60_000;
+        lockedSec = Math.max(lockedSec, 60);
+        minRemaining = 0;
+      }
+    }
+
     return { lockedSec, remainingAttempts: minRemaining };
   }
 
   clearLoginFailure(ip, identifier) {
-    if (identifier) this.failState.delete(`id:${identifier.toLowerCase()}`);
+    const idLo = identifier ? identifier.toLowerCase() : '';
+    if (ip && idLo) this.failState.delete(`pair:${ip}:${idLo}`);
     if (ip) this.failState.delete(`ip:${ip}`);
+    if (idLo) this.failState.delete(`id-dist:${idLo}`);
   }
 
   checkForgotCooldown(ip, identifier) {
@@ -467,24 +587,34 @@ function recordPendingGmReset(localData, entry) {
 // =========================================================
 // HTTP BODY READER WITH STRICT SIZE CAP
 // =========================================================
-export function readJsonBody(req, maxBytes = 16384) {
+export function readJsonBody(req, maxBytes = 16384, timeoutMs = 15000) {
   return new Promise((accept, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
+    const finishErr = err => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      try { req.destroy(); } catch {}
+      finishErr(Object.assign(new Error('REQUEST_TIMEOUT'), { statusCode: 408 }));
+    }, timeoutMs);
     req.on('data', chunk => {
       if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        settled = true;
         req.pause();
-        return reject(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
+        return finishErr(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       try {
         const raw = Buffer.concat(chunks).toString('utf8').trim();
         if (!raw) return accept({});
@@ -497,11 +627,8 @@ export function readJsonBody(req, maxBytes = 16384) {
         reject(Object.assign(new Error('INVALID_JSON'), { statusCode: 400 }));
       }
     });
-    req.on('error', err => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    });
+    req.on('error', finishErr);
+    req.on('aborted', () => finishErr(Object.assign(new Error('REQUEST_ABORTED'), { statusCode: 400 })));
   });
 }
 
@@ -548,13 +675,18 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
 
   async function getAuthedUser(req) {
     const token = extractBearer(req);
-    if (!token) return null;
+    if (!token || limiter.isTokenRevoked(token)) return null;
     const acc = await nakamaRequest('/v2/account', 'GET', { Authorization: `Bearer ${token}` });
     if (!acc.ok || !acc.json?.user?.id) return null;
     return { token, user: acc.json.user };
   }
 
-  async function verifyCurrentPassword(userId, password, guestUnsupportedMsg) {
+  async function verifyCurrentPassword(userId, password, guestUnsupportedMsg, clientIp = '127.0.0.1') {
+    const lockKey = `pw:${userId}`;
+    const lock = limiter.checkLoginLock(clientIp, lockKey);
+    if (lock.locked) {
+      return { ok: false, status: 429, err: authError('AUTH_RATE_LIMITED', 'password', `Nhập sai mật khẩu hiện tại quá nhiều lần. Vui lòng thử lại sau ${lock.retryAfterSec} giây.`, { retryAfterSec: lock.retryAfterSec }) };
+    }
     const info = await callInternalRpc('rpc_internal_get_account_status', { userId });
     if (!info.ok || !info.email) {
       return { ok: false, status: 400, err: authError('AUTH_GUEST_UNSUPPORTED', 'general', guestUnsupportedMsg) };
@@ -566,8 +698,13 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       { email: info.email, password }
     );
     if (!checkOld.ok) {
-      return { ok: false, status: 401, err: authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.') };
+      const fail = limiter.recordLoginFailure(clientIp, lockKey);
+      if (fail.lockedSec > 0) {
+        return { ok: false, status: 429, err: authError('AUTH_RATE_LIMITED', 'password', `Nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${fail.lockedSec} giây.`, { retryAfterSec: fail.lockedSec, remainingAttempts: 0 }) };
+      }
+      return { ok: false, status: 401, err: authError('AUTH_WRONG_PASSWORD', 'password', 'Mật khẩu hiện tại không chính xác.', { remainingAttempts: fail.remainingAttempts }) };
     }
+    limiter.clearLoginFailure(clientIp, lockKey);
     return { ok: true, info };
   }
 
@@ -588,6 +725,9 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
     } catch (e) {
       if (e.statusCode === 413) {
         return sendJson(res, 413, authError('PAYLOAD_TOO_LARGE', 'general', 'Dữ liệu gửi lên quá lớn.'));
+      }
+      if (e.statusCode === 408) {
+        return sendJson(res, 408, authError('REQUEST_TIMEOUT', 'general', 'Kết nối gửi dữ liệu quá chậm, vui lòng thử lại.'));
       }
       return sendJson(res, 400, authError('INVALID_JSON', 'general', 'Dữ liệu gửi lên không hợp lệ.'));
     }
@@ -755,6 +895,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
 
         limiter.clearLoginFailure(clientIp, rawId);
         limiter.clearLoginFailure(clientIp, canonicalUser);
+        limiter.allowFreshSessionToken(authRes.json.token);
 
         return sendJson(res, 200, {
           ok: true,
@@ -902,6 +1043,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
         limiter.clearLoginFailure(clientIp, resetLockKey);
         limiter.clearLoginFailure(clientIp, rawId);
         limiter.clearLoginFailure(clientIp, resolved.username);
+        limiter.revokeUserSessions(resolved.userId);
         return sendJson(res, 200, {
           ok: true,
           username: resolved.username,
@@ -994,7 +1136,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       if (!oldPw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại.'));
 
       try {
-        const verified = await verifyCurrentPassword(authed.user.id, oldPw, 'Tài khoản Khách cần liên kết tài khoản trước khi đổi mật khẩu.');
+        const verified = await verifyCurrentPassword(authed.user.id, oldPw, 'Tài khoản Khách cần liên kết tài khoản trước khi đổi mật khẩu.', clientIp);
         if (!verified.ok) return sendJson(res, verified.status, verified.err);
         const { info } = verified;
 
@@ -1020,6 +1162,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
           { Authorization: basicAuth },
           { email: info.email, password: pVal.value }
         );
+        limiter.revokeUserSessions(authed.user.id, fresh.json?.token || null);
         return sendJson(res, 200, {
           ok: true,
           token: fresh.json?.token || '',
@@ -1044,7 +1187,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       if (!pw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại để xác minh.'));
 
       try {
-        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi gắn Email.');
+        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi gắn Email.', clientIp);
         if (!verified.ok) return sendJson(res, verified.status, verified.err);
 
         const upd = await callInternalRpc('rpc_internal_update_email', {
@@ -1077,7 +1220,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       if (!pw) return sendJson(res, 400, authError('AUTH_PASSWORD_EMPTY', 'password', 'Vui lòng nhập mật khẩu hiện tại để tạo Mã Khôi Phục mới.'));
 
       try {
-        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi tạo Mã Khôi Phục.');
+        const verified = await verifyCurrentPassword(authed.user.id, pw, 'Hãy liên kết tài khoản trước khi tạo Mã Khôi Phục.', clientIp);
         if (!verified.ok) return sendJson(res, verified.status, verified.err);
         const recoveryCode = generateRecoveryCode();
         const salt = randomBytes(16).toString('hex');
@@ -1104,6 +1247,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       const token = extractBearer(req);
       const refreshToken = String(body.refresh_token || '');
       if (token) {
+        limiter.revokeSingleSessionToken(token);
         await nakamaRequest('/v2/session/logout', 'POST', { Authorization: `Bearer ${token}` }, {
           token,
           refresh_token: refreshToken
@@ -1117,6 +1261,7 @@ export function createAuthGateway({ backend, keys, localData, limiter, sendJson:
       if (!authed) return sendJson(res, 401, authError('AUTH_SESSION_EXPIRED', 'general', 'Phiên đăng nhập đã hết hạn.'));
       try {
         await callInternalRpc('rpc_internal_logout_all', { userId: authed.user.id });
+        limiter.revokeUserSessions(authed.user.id);
         return sendJson(res, 200, { ok: true, message: 'Đã thu hồi toàn bộ phiên đăng nhập trên tất cả thiết bị!' });
       } catch {
         return sendJson(res, 503, authError('AUTH_SERVER_UNREACHABLE', 'general', 'Không thể đăng xuất các thiết bị lúc này.'));

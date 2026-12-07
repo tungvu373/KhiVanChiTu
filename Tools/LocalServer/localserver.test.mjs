@@ -427,7 +427,7 @@ test('Isolated LocalServer + Nakama v3 end-to-end (Auth, Email/OTP, Legacy Upgra
   assert.equal(strangerDm.body.ok, false);
   assert.equal(strangerDm.body.error, 'not_friends');
 
-  // 8. Authoritative Leaderboard RPC works & clamps astronomical scores
+  // 8. Authoritative Leaderboard RPC works & clamps astronomical scores to saved slot ceiling
   const lbSub = await rpc(tokA, 'rpc_submit_leaderboards', {
     daoName: 'Thanh Van',
     realmIndex: 0,
@@ -438,7 +438,137 @@ test('Isolated LocalServer + Nakama v3 end-to-end (Auth, Email/OTP, Legacy Upgra
     alchemyLevel: 2
   });
   assert.equal(lbSub.body.ok, true);
-  assert.equal(lbSub.body.power, 500000, 'Realm 0 power must be clamped to physical ceiling');
+  assert.equal(lbSub.body.power, 25000, 'Realm 0 power must be clamped to physical ceiling');
+
+  // 8b. Server-authoritative Giftcode one-time claim RPC
+  const gc1 = await rpc(tokA, 'rpc_redeem_giftcode', { code: 'KHIVANCHITU' });
+  assert.equal(gc1.body.ok, true, 'First giftcode claim must succeed');
+  const gc2 = await rpc(tokA, 'rpc_redeem_giftcode', { code: 'KHIVANCHITU' });
+  assert.equal(gc2.body.ok, false, 'Duplicate giftcode claim must fail');
+  assert.equal(gc2.body.error, 'already_redeemed');
+
+  // 8c. PUT /v2/account blocks username changes & sanitizes display_name
+  const putUser = await fetch(`${BASE_URL}/v2/account`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${tokA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', display_name: '<b>HackAdmin</b>' })
+  });
+  assert.equal(putUser.status, 403, 'PUT /v2/account must reject username change');
+  const putBadName = await fetch(`${BASE_URL}/v2/account`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${tokA}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ display_name: 'GM_Admin' })
+  });
+  assert.equal(putBadName.status, 400, 'PUT /v2/account must reject reserved display_name');
+
+  // 8d. rpc_register_account_meta blocks reserved/profane usernames
+  const badMeta = await rpc(tokA, 'rpc_register_account_meta', { username: 'gm_owner' });
+  assert.equal(badMeta.body.ok, false, 'rpc_register_account_meta must reject reserved names');
+
+  // 9. Symmetric Friends DM (A adds B -> B accepts -> BOTH B->A & A->B succeed), Online/Offline Presence,
+  //    Duel Invite Toggle, Strict 20s Pending Lock + 5s Post-Decline Cooldown Gap
+  const accA = await fetch(`${BASE_URL}/v2/account`, { headers: { Authorization: `Bearer ${tokA}` } }).then(r => r.json());
+  const uidA = accA.user.id;
+  const uidB = guestAccAfter.user.id;
+  const tokB = guestAfter.token;
+
+  // Create a 3rd player C for concurrent duel lock / offline presence testing
+  const authC = await fetch(`${BASE_URL}/v2/account/authenticate/device?create=true&username=duel_tester_c`, {
+    method: 'POST',
+    headers: { Authorization: basicAuth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: 'dev-duel-tester-c-001' })
+  }).then(r => r.json());
+  const tokC = authC.token;
+  const accC = await fetch(`${BASE_URL}/v2/account`, { headers: { Authorization: `Bearer ${tokC}` } }).then(r => r.json());
+  const uidC = accC.user.id;
+
+  // 9a. A adds B by username, B accepts A by userId -> BOTH B->A and A->B DM MUST succeed!
+  const addRes = await fetch(`${BASE_URL}/v2/friend?usernames=${encodeURIComponent(guestAccAfter.user.username)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${tokA}` }
+  });
+  assert.equal(addRes.status, 200, 'A add friend B must succeed');
+  const accRes = await fetch(`${BASE_URL}/v2/friend?ids=${encodeURIComponent(uidA)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${tokB}` }
+  });
+  assert.equal(accRes.status, 200, 'B accept friend A must succeed');
+
+  const dmBA = await rpc(tokB, 'rpc_post_dm', { targetUserId: uidA, message: 'Chao dao huu A' });
+  assert.equal(dmBA.body.ok, true, `B -> A DM after accept must succeed: ${JSON.stringify(dmBA.body)}`);
+  await new Promise(r => setTimeout(r, 1600));
+  const dmAB = await rpc(tokA, 'rpc_post_dm', { targetUserId: uidB, message: 'Chao dao huu B' });
+  assert.equal(dmAB.body.ok, true, `A -> B DM after B accepts must ALSO succeed (symmetric mutual friend): ${JSON.stringify(dmAB.body)}`);
+
+  // 9b. Online / Offline presence: ping A & B (online), leave C unpinged (offline)
+  const pingA = await rpc(tokA, 'rpc_ping_presence', { force: true });
+  assert.equal(pingA.body.ok, true);
+  assert.equal(pingA.body.online, true);
+  const pingB = await rpc(tokB, 'rpc_ping_presence', { force: true });
+  assert.equal(pingB.body.ok, true);
+
+  const batchPres = await rpc(tokA, 'rpc_get_public_profiles_batch', { userIds: [uidB, uidC] });
+  assert.equal(batchPres.body.ok, true);
+  const profB = batchPres.body.profiles.find(p => p.userId === uidB);
+  const profC = batchPres.body.profiles.find(p => p.userId === uidC);
+  assert.ok(profB && profB.online === true, 'Recently pinged friend B must report online: true');
+  assert.ok(profC && profC.online === false, 'Unpinged user C must report online: false');
+
+  // Inviting offline user C must be rejected cleanly with target_offline
+  const duelOffline = await rpc(tokA, 'rpc_send_duel_invite', { targetUserId: uidC, challengerName: 'A', targetName: 'C' });
+  assert.equal(duelOffline.body.ok, false);
+  assert.equal(duelOffline.body.error, 'target_offline');
+
+  // 9c. Duel Invite Toggle: B turns OFF invites -> A gets target_duel_disabled; B turns ON -> succeeds
+  const prefOff = await rpc(tokB, 'rpc_set_duel_preference', { allowDuelInvites: false });
+  assert.equal(prefOff.body.ok, true);
+  assert.equal(prefOff.body.allowDuelInvites, false);
+
+  const duelDisabled = await rpc(tokA, 'rpc_send_duel_invite', { targetUserId: uidB, challengerName: 'A', targetName: 'B' });
+  assert.equal(duelDisabled.body.ok, false);
+  assert.equal(duelDisabled.body.error, 'target_duel_disabled');
+
+  const prefOn = await rpc(tokB, 'rpc_set_duel_preference', { allowDuelInvites: true });
+  assert.equal(prefOn.body.ok, true);
+  assert.equal(prefOn.body.allowDuelInvites, true);
+
+  // 9d. Strict 20s pending lock + 5s post-decline cooldown gap
+  await rpc(tokC, 'rpc_ping_presence', { force: true });
+  // C sends duel invite to B -> succeeds!
+  const invC = await rpc(tokC, 'rpc_send_duel_invite', { targetUserId: uidB, challengerName: 'C', targetName: 'B' });
+  assert.equal(invC.body.ok, true, 'First invite to online enabled target B must succeed');
+  assert.ok(invC.body.inviteId);
+
+  // Mutual friend A tries to invite B while C's 20s invite is still pending -> MUST fail with target_busy!
+  const invAWhileBusy = await rpc(tokA, 'rpc_send_duel_invite', { targetUserId: uidB, challengerName: 'A', targetName: 'B' });
+  assert.equal(invAWhileBusy.body.ok, false, 'Even a mutual friend must be blocked while target already has a pending 20s duel invite');
+  assert.equal(invAWhileBusy.body.error, 'target_busy');
+  assert.ok(String(invAWhileBusy.body.message || '').includes('đối phương đang có lời mời tỷ thí từ người khác'));
+
+  // B declines C's invite -> triggers 5s breathing gap before next invite can arrive!
+  const decB = await rpc(tokB, 'rpc_respond_duel_invite', { inviteId: invC.body.inviteId, accept: false });
+  assert.equal(decB.body.ok, true);
+  assert.equal(decB.body.status, 'declined');
+
+  const invADuringGap = await rpc(tokA, 'rpc_send_duel_invite', { targetUserId: uidB, challengerName: 'A', targetName: 'B' });
+  assert.equal(invADuringGap.body.ok, false, 'Invites within 5s after decline must be blocked by target_cooldown_gap');
+  assert.equal(invADuringGap.body.error, 'target_cooldown_gap');
+});
+
+test('AuthRateLimiter stays O(1) bounded under 20k unique spoofed IPs and isolates cross-IP login locks', () => {
+  const lim = new AuthRateLimiter();
+  const t0 = Date.now();
+  for (let i = 0; i < 20000; i++) {
+    lim.allowRequest(`flood:${i}`, 10, 60_000);
+  }
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 500, `20k unique-IP rate hits took ${elapsed}ms (expected O(1) < 500ms)`);
+  assert.ok(lim.ipBuckets.size <= 8000, `ipBuckets.size=${lim.ipBuckets.size} must stay capped <= 8000`);
+
+  // Cross-IP lockout griefing immunity: 5 failed tries from attacker IP must NOT lock victim on different IP
+  for (let i = 0; i < 6; i++) lim.recordLoginFailure('198.51.100.1', 'victim_player');
+  const attackerLock = lim.checkLoginLock('198.51.100.1', 'victim_player');
+  const victimLock = lim.checkLoginLock('203.0.113.55', 'victim_player');
+  assert.equal(attackerLock.locked, true, 'Attacker IP must be locked');
+  assert.equal(victimLock.locked, false, 'Legitimate player on different IP must NOT be locked by 5 tries');
 });
 
 test('AuthRateLimiter._prune evicts stale non-locked failState entries (no memory leak)', () => {

@@ -396,6 +396,8 @@ namespace KhiVanChiTu.Remake
         private int _lastTribStrikes = -1;
         private int _lastRespawnDeci = -1;
         private int _lastBrewDeci = -1;
+        private bool _wasBrewingInAlchemyDrawer;
+        private int _lastFriendsStructureHash;
         private VisualElement _cachedAlchemyBrewFill;
         private RemakeRevealOverlay _revealOverlay;
         private Button _pendingRewardBtn;
@@ -1887,6 +1889,14 @@ namespace KhiVanChiTu.Remake
             }
             if (_activeDrawer == DrawerKind.Friends && _modalBody != null)
             {
+                int curHash = ComputeFriendsStructureHash();
+                bool inlineOpen = PlatformWebBridge.Instance != null && PlatformWebBridge.Instance.IsInlineWebInputOpen;
+                if (curHash != _lastFriendsStructureHash && !inlineOpen)
+                {
+                    _lastFriendsStructureHash = curHash;
+                    RefreshActiveDrawerIfOpen();
+                    return;
+                }
                 RemakeDrawerViews.RefreshFriendsDmFeedOnly(_modalBody);
                 return;
             }
@@ -2433,6 +2443,16 @@ namespace KhiVanChiTu.Remake
 
         private void ToggleCombatCamera()
         {
+            if (!MeadowEnvironmentController.IsRearCombatView && MeadowEnvironmentController.IsCameraRearViewLockedByMeditation())
+            {
+                RemakeAudioService.Instance?.PlayError();
+                RefreshCameraButtons();
+                BootOverlayController.Instance?.ShowNotification(
+                    RemakeNotifyCategory.Warning,
+                    "Đang đột phá / bế quan — tạm khóa xoay góc nhìn xuống nhân vật!",
+                    RemakeNotifyZone.GrandTop);
+                return;
+            }
             var environment = MeadowEnvironmentController.Instance;
             if (environment == null || !environment.TryToggleCombatCamera()) return;
             RemakeAudioService.Instance?.PlayClick();
@@ -2518,12 +2538,20 @@ namespace KhiVanChiTu.Remake
             _cameraDragPointerId = -1;
         }
 
+        private bool _lastCameraLockedByMeditation;
+        private bool _lastCameraRearState;
+
         private void RefreshCameraButtons()
         {
-            bool rear = MeadowEnvironmentController.IsRearCombatView;
-            string tooltip = rear ? "Góc nhìn từ trên cao" : "Góc nhìn sau lưng";
-            ApplyCameraButtonState(_btnCameraView, rear, tooltip);
-            ApplyCameraButtonState(_btnMiniCameraView, rear, tooltip);
+            bool locked = MeadowEnvironmentController.IsCameraRearViewLockedByMeditation();
+            bool rear = MeadowEnvironmentController.IsRearCombatView && !locked;
+            _lastCameraLockedByMeditation = locked;
+            _lastCameraRearState = rear;
+            string tooltip = locked
+                ? "Đang đột phá / bế quan — tạm khóa góc nhìn xuống nhân vật"
+                : (rear ? "Góc nhìn từ trên cao" : "Góc nhìn sau lưng");
+            ApplyCameraButtonState(_btnCameraView, rear, locked, tooltip);
+            ApplyCameraButtonState(_btnMiniCameraView, rear, locked, tooltip);
 
             bool allowDrag = rear && _activeDrawer == DrawerKind.None;
             if (!allowDrag && _isDraggingCamera)
@@ -2533,10 +2561,11 @@ namespace KhiVanChiTu.Remake
                 _cameraDragSurface.pickingMode = allowSurface ? PickingMode.Position : PickingMode.Ignore;
         }
 
-        private static void ApplyCameraButtonState(Button button, bool rear, string tooltip)
+        private static void ApplyCameraButtonState(Button button, bool rear, bool locked, string tooltip)
         {
             if (button == null) return;
             button.EnableInClassList("active", rear);
+            button.style.opacity = locked ? 0.45f : 1f;
             button.tooltip = tooltip;
         }
 
@@ -2589,7 +2618,16 @@ namespace KhiVanChiTu.Remake
                 EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             }
             if (kind == DrawerKind.Friends)
+            {
+                if (RemakeOnlineService.Instance != null)
+                    RemakeOnlineService.Instance.IsFriendsDrawerOpen = true;
+                _lastFriendsStructureHash = ComputeFriendsStructureHash();
                 RemakeOnlineService.Instance?.RefreshFriendsAndDmSummary();
+            }
+            else if (RemakeOnlineService.Instance != null)
+            {
+                RemakeOnlineService.Instance.IsFriendsDrawerOpen = false;
+            }
             // Auto-complete progressive feature unlock tutorial when player visits the newly unlocked feature!
             CompleteFeatureTutorialForDrawer(kind);
             bool isDesktop = uiDocument != null && uiDocument.rootVisualElement != null && uiDocument.rootVisualElement.ClassListContains("desktop-wide");
@@ -2629,6 +2667,8 @@ namespace KhiVanChiTu.Remake
             RemakeDrawerViews.CancelScheduledRebuild();
             SaveService.FlushPendingSaveIfNeeded(force: true);
             _activeDrawer = DrawerKind.None;
+            if (RemakeOnlineService.Instance != null)
+                RemakeOnlineService.Instance.IsFriendsDrawerOpen = false;
             EquipmentCharacterPreviewStage.SetActiveIfExists(false);
             HideDrawerInlineToast();
             _modalSheet?.EnableInClassList("drawer-sheet-wide", false);
@@ -3159,7 +3199,13 @@ namespace KhiVanChiTu.Remake
                 string pKey = actIdx == 1 ? "Monsters/act2_boss_overlord" : actIdx == 2 ? "Monsters/act3_boss_archon" : "Monsters/act1_boss_guardian";
                 CodexArtLoader.ApplyIconOrPlaceholder(_bossPortraitSlot, pKey, "[Boss]");
             }
-            if (_bossNameLabel != null) _bossNameLabel.text = bossName;
+            if (_bossNameLabel != null)
+            {
+                var engNow = GameplayEngine.Instance;
+                int phase = engNow != null ? engNow.ActiveBossPhase : 1;
+                string phaseSuffix = phase >= 3 ? " · [Pha III · Cuồng Bạo]" : (phase == 2 ? " · [Pha II]" : "");
+                _bossNameLabel.text = bossName + phaseSuffix;
+            }
             float pct = Mathf.Clamp01((float)(hp / System.Math.Max(1, maxHp))) * 100f;
             if (_bossHpFill != null) _bossHpFill.style.width = Length.Percent(pct);
             if (_bossHpText != null) _bossHpText.text = $"{CultivationTable.FormatNumber(hp)} / {CultivationTable.FormatNumber(maxHp)}";
@@ -3268,7 +3314,7 @@ namespace KhiVanChiTu.Remake
                         _lastBossShieldPct = pctInt;
                         _lastBossShieldDeci = deci;
                         if (_bossShieldLabel != null)
-                            _bossShieldLabel.text = $"Hộ Thể {pctInt}% · {deci * 0.1f:0.0}s (Phá bằng Lôi Phạt!)";
+                            _bossShieldLabel.text = $"Hộ Thể {pctInt}% · Chặn 88% ST · {deci * 0.1f:0.0}s (Phá bằng Kỹ Năng!)";
                         if (_bossShieldFill != null)
                             _bossShieldFill.style.width = Length.Percent(shieldPct);
                     }
@@ -3424,25 +3470,51 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // Live Alchemy 3.5s Countdown Slide Bar (cached element refs, zero Q() per frame)
-            if (_activeDrawer == DrawerKind.Alchemy && engine.IsBrewingPill)
+            // Live Alchemy 3.5s Countdown Slide Bar (auto-rebinds after ScheduleRebuild detaches previous elements!)
+            if (_activeDrawer == DrawerKind.Alchemy)
             {
-                int deci = Mathf.RoundToInt(Mathf.Max(0f, engine.BrewTimeRemaining) * 10f);
-                if (deci != _lastBrewDeci)
+                if (engine.IsBrewingPill)
                 {
-                    _lastBrewDeci = deci;
-                    if (_cachedAlchemyBrewFill == null && _modalBody != null)
-                        _cachedAlchemyBrewFill = _modalBody.Q("alchemy-brew-fill");
-                    if (_cachedAlchemyBrewLabel == null && _modalBody != null)
-                        _cachedAlchemyBrewLabel = _modalBody.Q<Label>("alchemy-brew-label");
-                    float p = engine.BrewProgress01;
-                    if (_cachedAlchemyBrewFill != null) _cachedAlchemyBrewFill.style.width = Length.Percent(p * 100f);
-                    if (_cachedAlchemyBrewLabel != null)
+                    _wasBrewingInAlchemyDrawer = true;
+                    bool fillRebound = false;
+                    if ((_cachedAlchemyBrewFill == null || _cachedAlchemyBrewFill.panel == null) && _modalBody != null)
                     {
-                        string pillName = CultivationTable.GetPillNameForRealmBreakthrough(engine.BrewingTargetRealm);
-                        _cachedAlchemyBrewLabel.text = $"Đang luyện {pillName}... còn {deci * 0.1f:0.0}s ({Mathf.RoundToInt(p * 100)}%)";
+                        _cachedAlchemyBrewFill = _modalBody.Q("alchemy-brew-fill");
+                        fillRebound = _cachedAlchemyBrewFill != null;
+                    }
+                    bool labelRebound = false;
+                    if ((_cachedAlchemyBrewLabel == null || _cachedAlchemyBrewLabel.panel == null) && _modalBody != null)
+                    {
+                        _cachedAlchemyBrewLabel = _modalBody.Q<Label>("alchemy-brew-label");
+                        labelRebound = _cachedAlchemyBrewLabel != null;
+                    }
+                    float p = engine.BrewProgress01;
+                    if (_cachedAlchemyBrewFill != null)
+                        _cachedAlchemyBrewFill.style.width = Length.Percent(p * 100f);
+
+                    int deci = Mathf.RoundToInt(Mathf.Max(0f, engine.BrewTimeRemaining) * 10f);
+                    if (deci != _lastBrewDeci || labelRebound || fillRebound)
+                    {
+                        _lastBrewDeci = deci;
+                        if (_cachedAlchemyBrewLabel != null)
+                        {
+                            string pillName = CultivationTable.GetPillNameForRealmBreakthrough(engine.BrewingTargetRealm);
+                            _cachedAlchemyBrewLabel.text = $"Đang luyện {pillName}... còn {deci * 0.1f:0.0}s ({Mathf.RoundToInt(p * 100)}%)";
+                        }
                     }
                 }
+                else if (_wasBrewingInAlchemyDrawer)
+                {
+                    _wasBrewingInAlchemyDrawer = false;
+                    _cachedAlchemyBrewFill = null;
+                    _cachedAlchemyBrewLabel = null;
+                    _lastBrewDeci = -1;
+                    _drawerDirty = true;
+                }
+            }
+            else
+            {
+                _wasBrewingInAlchemyDrawer = false;
             }
         }
 
@@ -4201,6 +4273,11 @@ namespace KhiVanChiTu.Remake
 
         private void UpdateInjurySeclusionBanner()
         {
+            bool camLocked = MeadowEnvironmentController.IsCameraRearViewLockedByMeditation();
+            bool camRear = MeadowEnvironmentController.IsRearCombatView && !camLocked;
+            if (camLocked != _lastCameraLockedByMeditation || camRear != _lastCameraRearState)
+                RefreshCameraButtons();
+
             if (_injurySeclusionBanner == null || _injurySeclusionLabel == null) return;
             var eng = GameplayEngine.Instance;
             bool active = eng != null && eng.IsInInjurySeclusion && !_isMiniMode && eng.ActiveArenaMode != RemakeArenaMode.PvpDuel;
@@ -4247,12 +4324,28 @@ namespace KhiVanChiTu.Remake
                 if (svc != null && !string.IsNullOrEmpty(entry.userId) && svc.CachedProfiles.TryGetValue(entry.userId, out var prof) && prof != null)
                 {
                     string r = !string.IsNullOrEmpty(prof.realmText) ? prof.realmText : CultivationTable.GetRealmShortName(prof.realmIndex, Mathf.Max(1, prof.subStage));
-                    _chatPopMeta.text = $"{r} · LC {CultivationTable.FormatNumber(prof.combatPower)}";
+                    string st = prof.online ? "● Trực tuyến" : "○ Ngoại tuyến";
+                    _chatPopMeta.text = $"{st} · {r} · LC {CultivationTable.FormatNumber(prof.combatPower)}";
                 }
                 else
                 {
-                    _chatPopMeta.text = "Đạo hữu trên Kênh Thế Giới · Nhấn Xem Thông Tin để tra cứu";
+                    _chatPopMeta.text = "Đang kiểm tra trạng thái Đạo hữu...";
                 }
+            }
+            if (svc != null && svc.IsConnected && !string.IsNullOrEmpty(entry.userId))
+            {
+                string targetUid = entry.userId;
+                svc.FetchPublicProfile(targetUid, card =>
+                {
+                    if (_selectedChatTarget == null || _selectedChatTarget.userId != targetUid || _chatPopMeta == null) return;
+                    if (card != null)
+                    {
+                        string r = !string.IsNullOrEmpty(card.realmText) ? card.realmText : CultivationTable.GetRealmShortName(card.realmIndex, Mathf.Max(1, card.subStage));
+                        string st = card.online ? "● Trực tuyến" : "○ Ngoại tuyến";
+                        string duelTag = card.allowDuelInvites ? "" : " · Tắt Tỷ Thí";
+                        _chatPopMeta.text = $"{st} · {r} · LC {CultivationTable.FormatNumber(card.combatPower)}{duelTag}";
+                    }
+                });
             }
             if (_chatPopDetailBox != null) _chatPopDetailBox.style.display = DisplayStyle.None;
             if (_btnChatPopAddFriend != null)
@@ -4274,6 +4367,30 @@ namespace KhiVanChiTu.Remake
         {
             _selectedChatTarget = null;
             if (_chatPopBackdrop != null) _chatPopBackdrop.style.display = DisplayStyle.None;
+        }
+
+        private static int ComputeFriendsStructureHash()
+        {
+            var svc = RemakeOnlineService.Instance;
+            if (svc == null) return 0;
+            unchecked
+            {
+                int h = 17;
+                h = h * 31 + (svc.AllowDuelInvites ? 1 : 0);
+                h = h * 31 + (svc.ActiveDmFriendId != null ? svc.ActiveDmFriendId.GetHashCode() : 0);
+                h = h * 31 + svc.Friends.Count;
+                for (int i = 0; i < svc.Friends.Count; i++)
+                {
+                    var f = svc.Friends[i];
+                    if (f == null) continue;
+                    h = h * 31 + (f.userId != null ? f.userId.GetHashCode() : 0);
+                    h = h * 31 + f.state;
+                    h = h * 31 + (f.online ? 1 : 0);
+                    h = h * 31 + (f.allowDuelInvites ? 1 : 0);
+                    h = h * 31 + (f.hasUnreadDm ? 1 : 0);
+                }
+                return h;
+            }
         }
 
         public void ShowRealtimeDuelInviteForQa(RemakeOnlineService.RealtimeDuelInvite invite)

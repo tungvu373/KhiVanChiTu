@@ -14,13 +14,19 @@ namespace KhiVanChiTu.Remake
         public event Action OnGraphicsChanged;
 
         private const string PrefLightUiThemeKey = "KVCT_UI_THEME_LIGHT";
-        private static readonly float[] RenderScaleValues = { 0.70f, 0.85f, 1.00f };
+        private static readonly float[] RenderScaleValues = { 0.75f, 0.88f, 1.00f };
         private float _lastPresetApplyTime = -10f;
         private bool _userOverrodeSoftwareUltraLow;
+        private bool _thermalStepDownAppliedThisSession;
 
         public bool IsSoftwareGpuUltraLow { get; private set; }
+        public float LastAppliedRenderScale { get; private set; } = 1f;
+        public RemakeShadowMode LastAppliedShadowMode { get; private set; } = RemakeShadowMode.Off;
+        public bool LastAppliedPostProcessing { get; private set; }
+        public bool LastAppliedSupportsHdr { get; private set; }
+        public int LastAppliedMipmapLimit { get; private set; }
 
-        // Snapshot URP defaults so Editor assets are restored cleanly on Play Mode stop
+        // Snapshot URP & Quality defaults so Editor assets are restored cleanly on Play Mode stop
         private UniversalRenderPipelineAsset _capturedUrp;
         private float _origRenderScale = 1f;
         private int _origShadowRes = 1024;
@@ -28,6 +34,9 @@ namespace KhiVanChiTu.Remake
         private float _origShadowDist = 40f;
         private int _origMsaa = 1;
         private bool _origSupportsHdr = true;
+        private int _origMipmapLimit = 0;
+        private AnisotropicFiltering _origAniso = AnisotropicFiltering.Enable;
+        private int _origPixelLights = 2;
         private bool _hasCapturedUrp;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -37,6 +46,8 @@ namespace KhiVanChiTu.Remake
             SoftwareRendererOverrideForTest = null;
             GpuNoticeDismissedThisSession = false;
         }
+
+        public static void ClearInstanceForTest() => Instance = null;
 
         public static void DismissGpuNoticeForSession()
         {
@@ -61,17 +72,68 @@ namespace KhiVanChiTu.Remake
         private void ApplyMobileWebSmartDefaultIfNeeded()
         {
             var save = SaveService.Current;
-            if (save == null || save.hasCreatedCharacter || !PlatformWebBridge.IsTouchPlatform()) return;
-            // First-time iPhone Safari / Android visitor: shadow-free mobile balanced preset (zero shadow pass & bloom RT)
+            if (save == null || save.hasCreatedCharacter || save.saveRevision > 0) return;
             var g = save.graphics;
-            if (g.preset == RemakeGraphicsPreset.Medium && g.shadowMode == RemakeShadowMode.Low)
+            if (g == null) return;
+
+            bool isTouch = PlatformWebBridge.IsTouchPlatform();
+            var recommended = RemakeSaveData.CreateDefaultGraphicsForCurrentHardware(isTouch);
+            g.preset = recommended.preset;
+            g.renderScaleIndex = recommended.renderScaleIndex;
+            g.shadowMode = recommended.shadowMode;
+            g.vfxDensity = recommended.vfxDensity;
+            g.targetFps = recommended.targetFps;
+        }
+
+        public void OnLocalStorageHydrated()
+        {
+            ApplyMobileWebSmartDefaultIfNeeded();
+            ApplyFromSave();
+        }
+
+        public bool StepDownForMobileThermalSafety()
+        {
+            if (_thermalStepDownAppliedThisSession) return false;
+            var g = Settings;
+            if (g == null) return false;
+
+            bool changed = false;
+            if (g.shadowMode != RemakeShadowMode.Off)
+            {
+                g.shadowMode = RemakeShadowMode.Off;
+                changed = true;
+            }
+            else if (g.preset == RemakeGraphicsPreset.High)
+            {
+                g.preset = RemakeGraphicsPreset.Medium;
+                g.renderScaleIndex = 1;
+                changed = true;
+            }
+            else if (g.preset == RemakeGraphicsPreset.Medium)
             {
                 g.preset = RemakeGraphicsPreset.Low;
-                g.renderScaleIndex = 0; // 70% renderScale on iPhone Safari cuts URP VRAM & prevents WebKit Jetsam
-                g.shadowMode = RemakeShadowMode.Off;
+                g.renderScaleIndex = 0;
                 g.vfxDensity = RemakeVfxDensity.Minimal;
-                g.targetFps = 60;
+                changed = true;
             }
+
+            if (!changed) return false;
+            _thermalStepDownAppliedThisSession = true;
+            PersistGraphicsChangeImmediateIfWebGl();
+            ApplyFromSave();
+            BootOverlayController.Instance?.ShowNotification(
+                RemakeNotifyCategory.Warning,
+                "Phát hiện máy đang nóng/tụt FPS — đã tự giảm nhẹ 1 nấc đồ họa để mượt hơn.",
+                RemakeNotifyZone.GrandTop);
+            return true;
+        }
+
+        private static void PersistGraphicsChangeImmediateIfWebGl()
+        {
+            if (PlatformWebBridge.IsWebGlRuntime || PlatformWebBridge.IsWebMirrorAvailable)
+                SaveService.Save();
+            else
+                SaveService.RequestDeferredSave();
         }
 
         private void OnDestroy()
@@ -129,7 +191,7 @@ namespace KhiVanChiTu.Remake
             g.shadowMode = targetShadow;
             g.vfxDensity = targetVfx;
             g.targetFps = targetFps;
-            SaveService.RequestDeferredSave();
+            PersistGraphicsChangeImmediateIfWebGl();
             ApplyFromSave();
         }
 
@@ -140,7 +202,7 @@ namespace KhiVanChiTu.Remake
             if (Settings.renderScaleIndex == clamped && _userOverrodeSoftwareUltraLow == nextOverride) return;
             _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.renderScaleIndex = clamped;
-            SaveService.RequestDeferredSave();
+            PersistGraphicsChangeImmediateIfWebGl();
             ApplyFromSave();
         }
 
@@ -150,7 +212,7 @@ namespace KhiVanChiTu.Remake
             if (Settings.shadowMode == mode && _userOverrodeSoftwareUltraLow == nextOverride) return;
             _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.shadowMode = mode;
-            SaveService.RequestDeferredSave();
+            PersistGraphicsChangeImmediateIfWebGl();
             ApplyFromSave();
         }
 
@@ -160,7 +222,7 @@ namespace KhiVanChiTu.Remake
             if (Settings.vfxDensity == density && _userOverrodeSoftwareUltraLow == nextOverride) return;
             _userOverrodeSoftwareUltraLow = nextOverride;
             Settings.vfxDensity = density;
-            SaveService.RequestDeferredSave();
+            PersistGraphicsChangeImmediateIfWebGl();
             ApplyFromSave();
         }
 
@@ -298,6 +360,15 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public void SetQuietCombatSfx(bool quiet)
+        {
+            if (Settings.quietCombatSfx == quiet) return;
+            Settings.quietCombatSfx = quiet;
+            RemakeAudioService.Instance?.RefreshVolumes();
+            SaveService.Save();
+            OnGraphicsChanged?.Invoke();
+        }
+
         public static bool IsSoftwareWebGlRenderer()
         {
             if (SoftwareRendererOverrideForTest.HasValue)
@@ -333,11 +404,47 @@ namespace KhiVanChiTu.Remake
             Application.targetFrameRate = effectiveAfkDim ? 15 : (g.targetFps <= 35 ? 30 : 60);
 #endif
 
-            RemakeShadowMode effectiveShadow = IsSoftwareGpuUltraLow ? RemakeShadowMode.Off : g.shadowMode;
+            bool isWebGl = PlatformWebBridge.IsWebGlRuntime;
+            bool isMobileWebGl = PlatformWebBridge.IsMobileTouchWebGl();
+            int deviceTier = PlatformWebBridge.GetDeviceTier();
+            int desktopGpuClass = PlatformWebBridge.GetDesktopGpuClass();
+            bool isEntryDesktopIgpu = isWebGl && !isMobileWebGl && desktopGpuClass == 2;
+            bool isAnyDesktopIgpu = isWebGl && !isMobileWebGl && desktopGpuClass >= 1;
+
+            float effectiveRenderScale = CurrentRenderScale;
+            if (!IsSoftwareGpuUltraLow && isMobileWebGl && deviceTier <= 0)
+                effectiveRenderScale = Mathf.Min(effectiveRenderScale, 0.88f);
+
+            // Tier-safe Shadow Cap:
+            // - Mobile Tier 0 (Low-End Android 2-4GB): always Off (blob shadow) to avoid OOM/WASM32 crash.
+            // - Mobile Tier 1-3 (iPhone 12 Pro Max / Android Mid-Flagship) & Entry Desktop iGPU: cap High -> 512 1-Cascade!
+            RemakeShadowMode effectiveShadow;
+            if (IsSoftwareGpuUltraLow || (isMobileWebGl && deviceTier <= 0))
+                effectiveShadow = RemakeShadowMode.Off;
+            else if ((isMobileWebGl || isEntryDesktopIgpu) && g.shadowMode == RemakeShadowMode.High)
+                effectiveShadow = RemakeShadowMode.Low;
+            else
+                effectiveShadow = g.shadowMode;
+
+            // Tier-safe Texture Mipmap, Anisotropic Filtering & Pixel Light caps
+            int targetMipmapLimit = (isMobileWebGl && deviceTier <= 0) ? 1 : 0;
+            if (QualitySettings.globalTextureMipmapLimit != targetMipmapLimit)
+                QualitySettings.globalTextureMipmapLimit = targetMipmapLimit;
+            QualitySettings.anisotropicFiltering = (isMobileWebGl && deviceTier <= 1)
+                ? AnisotropicFiltering.Disable
+                : AnisotropicFiltering.Enable;
+            QualitySettings.pixelLightCount = (isMobileWebGl && deviceTier <= 0)
+                ? 0
+                : ((isMobileWebGl && deviceTier == 1) || isEntryDesktopIgpu ? 1 : 2);
+
+            bool targetSupportsHdr = isWebGl
+                ? (!IsSoftwareGpuUltraLow && !isMobileWebGl && !isAnyDesktopIgpu && g.preset == RemakeGraphicsPreset.High)
+                : (!IsSoftwareGpuUltraLow && (!PlatformWebBridge.IsTouchPlatform() || g.preset == RemakeGraphicsPreset.High));
+
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp != null)
             {
-                urp.renderScale = CurrentRenderScale;
+                urp.renderScale = effectiveRenderScale;
                 switch (effectiveShadow)
                 {
                     case RemakeShadowMode.Off:
@@ -347,7 +454,7 @@ namespace KhiVanChiTu.Remake
                     case RemakeShadowMode.Low:
                         urp.mainLightShadowmapResolution = 512;
                         urp.shadowCascadeCount = 1;
-                        urp.shadowDistance = 24f;
+                        urp.shadowDistance = isMobileWebGl && g.shadowMode == RemakeShadowMode.High ? 30f : 24f;
                         break;
                     case RemakeShadowMode.High:
                         urp.mainLightShadowmapResolution = 1024;
@@ -355,27 +462,37 @@ namespace KhiVanChiTu.Remake
                         urp.shadowDistance = 40f;
                         break;
                 }
-#if UNITY_WEBGL && !UNITY_EDITOR
-                // Avoid expensive WebGL 2 multisample renderbuffer resolve blits on ANGLE D3D11 desktop browsers
-                // and disable 64-bit RGBA16F HDR color targets on mobile/non-High WebGL to cut iOS Safari GPU VRAM in half!
-                urp.msaaSampleCount = 1;
-                urp.supportsHDR = !IsSoftwareGpuUltraLow && !PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.High;
-#else
-                urp.msaaSampleCount = (!IsSoftwareGpuUltraLow && g.preset == RemakeGraphicsPreset.High && !PlatformWebBridge.IsTouchPlatform()) ? 2 : 1;
-                if (IsSoftwareGpuUltraLow) urp.supportsHDR = false;
-#endif
+                if (isWebGl)
+                {
+                    // Avoid expensive WebGL2 MSAA resolve blits & disable 64-bit RGBA16F HDR on ALL Mobile & Desktop iGPUs!
+                    urp.msaaSampleCount = 1;
+                    urp.supportsHDR = targetSupportsHdr;
+                }
+                else
+                {
+                    urp.msaaSampleCount = (!IsSoftwareGpuUltraLow && g.preset == RemakeGraphicsPreset.High && !PlatformWebBridge.IsTouchPlatform()) ? 2 : 1;
+                    if (IsSoftwareGpuUltraLow) urp.supportsHDR = false;
+                }
             }
 
-            // Enable lightweight URP Bloom on High & Medium (when not in Software GPU Ultra-Low, AFK dim, or ReduceFlash)
-#if UNITY_WEBGL && !UNITY_EDITOR
-            bool enablePostFx = !IsSoftwareGpuUltraLow &&
-                                (g.preset == RemakeGraphicsPreset.High || (!PlatformWebBridge.IsTouchPlatform() && g.preset == RemakeGraphicsPreset.Medium))
-                                && !effectiveAfkDim && !g.reduceFlash;
-#else
-            bool enablePostFx = !IsSoftwareGpuUltraLow &&
-                                (g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium)
-                                && !effectiveAfkDim && !g.reduceFlash;
-#endif
+            // Mobile WebGL ALWAYS keeps URP Post-Processing OFF (eliminates 12 MIP RTs of Bloom -> zero iOS Jetsam reloads!).
+            // Entry Office Laptop iGPU keeps Post-Processing OFF on Medium to save Shared RAM bandwidth.
+            bool enablePostFx;
+            if (IsSoftwareGpuUltraLow || effectiveAfkDim || g.reduceFlash)
+                enablePostFx = false;
+            else if (isMobileWebGl)
+                enablePostFx = false;
+            else if (isEntryDesktopIgpu)
+                enablePostFx = g.preset == RemakeGraphicsPreset.High;
+            else
+                enablePostFx = g.preset == RemakeGraphicsPreset.High || g.preset == RemakeGraphicsPreset.Medium;
+
+            LastAppliedRenderScale = effectiveRenderScale;
+            LastAppliedShadowMode = effectiveShadow;
+            LastAppliedPostProcessing = enablePostFx;
+            LastAppliedSupportsHdr = targetSupportsHdr;
+            LastAppliedMipmapLimit = targetMipmapLimit;
+
             var cams = FindObjectsByType<UniversalAdditionalCameraData>(FindObjectsInactive.Exclude);
             for (int i = 0; i < cams.Length; i++)
             {
@@ -391,7 +508,12 @@ namespace KhiVanChiTu.Remake
                 Light l = lights[i];
                 if (l != null && l.type == LightType.Directional)
                 {
-                    l.shadows = effectiveShadow == RemakeShadowMode.Off ? LightShadows.None : LightShadows.Soft;
+                    if (effectiveShadow == RemakeShadowMode.Off)
+                        l.shadows = LightShadows.None;
+                    else if (isMobileWebGl)
+                        l.shadows = LightShadows.Hard; // Zero _SHADOWS_SOFT shader variant stall on iOS/Android WebGL2
+                    else
+                        l.shadows = LightShadows.Soft;
                 }
             }
 
@@ -401,6 +523,9 @@ namespace KhiVanChiTu.Remake
 
         private void CaptureUrpSnapshot()
         {
+            _origMipmapLimit = QualitySettings.globalTextureMipmapLimit;
+            _origAniso = QualitySettings.anisotropicFiltering;
+            _origPixelLights = QualitySettings.pixelLightCount;
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (urp == null) return;
             _capturedUrp = urp;
@@ -416,6 +541,9 @@ namespace KhiVanChiTu.Remake
         private void RestoreUrpSnapshot()
         {
 #if UNITY_EDITOR
+            QualitySettings.globalTextureMipmapLimit = _origMipmapLimit;
+            QualitySettings.anisotropicFiltering = _origAniso;
+            QualitySettings.pixelLightCount = _origPixelLights;
             if (!_hasCapturedUrp || _capturedUrp == null) return;
             _capturedUrp.renderScale = _origRenderScale;
             _capturedUrp.mainLightShadowmapResolution = _origShadowRes;

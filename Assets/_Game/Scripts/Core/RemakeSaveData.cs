@@ -26,6 +26,7 @@ namespace KhiVanChiTu.Remake
         [Range(0f, 1f)] public float sfxVolume = 0.85f;
         public bool audioVolumeInitialized = true;
         public bool extendedAudioInitialized = true;
+        public bool quietCombatSfx = false; // Idle-friendly softer combat sword & normal monster SFX
     }
 
     [Serializable]
@@ -214,6 +215,7 @@ namespace KhiVanChiTu.Remake
         public int hairColorId = 0; // 0..7 Xianxia hair dye palette
         public int faceStyleId = 0; // 0..5 facial expression / Dao mark style
         public long injurySeclusionEndUtcSeconds = 0; // Non-zero UTC epoch seconds while recovering 5m after losing real-time duel
+        public bool allowDuelInvites = true; // Toggle to accept or block incoming real-time PvP duel invites
 
         // V4/V5 Hardcore Horde, 10-Page Inventory (200 slots max) & Truyen Thua Legacy Event
         public int inventoryUnlockedSlots = 8; // Page 1 starts 8/20; unlocks up to 10 pages = 200 slots max
@@ -260,20 +262,58 @@ namespace KhiVanChiTu.Remake
             };
 
             save.equippedSwordLevels.Add(1); // Tang 1 Kiem Lv.1 khoi dau
-            save.graphics = new RemakeGraphicsSettingsData
+            save.graphics = CreateDefaultGraphicsForCurrentHardware(isTouchPlatform);
+
+            return save;
+        }
+
+        public static RemakeGraphicsSettingsData CreateDefaultGraphicsForCurrentHardware(bool isTouchPlatform)
+        {
+            if (isTouchPlatform)
             {
-                preset = isTouchPlatform ? RemakeGraphicsPreset.Low : RemakeGraphicsPreset.Medium,
-                renderScaleIndex = isTouchPlatform ? 0 : 1,
-                shadowMode = isTouchPlatform ? RemakeShadowMode.Off : RemakeShadowMode.Low,
-                vfxDensity = isTouchPlatform ? RemakeVfxDensity.Minimal : RemakeVfxDensity.Full,
-                targetFps = isTouchPlatform ? 30 : 60,
+                int tier = PlatformWebBridge.GetDeviceTier();
+                if (tier <= 0)
+                {
+                    return new RemakeGraphicsSettingsData
+                    {
+                        preset = RemakeGraphicsPreset.Low,
+                        renderScaleIndex = 0,
+                        shadowMode = RemakeShadowMode.Off,
+                        vfxDensity = RemakeVfxDensity.Minimal,
+                        targetFps = 30,
+                        showFpsCounter = true,
+                        afkDimMode = false,
+                        soundEnabled = true,
+                        musicEnabled = true
+                    };
+                }
+                return new RemakeGraphicsSettingsData
+                {
+                    preset = RemakeGraphicsPreset.Medium,
+                    renderScaleIndex = 1,
+                    shadowMode = tier >= 3 ? RemakeShadowMode.Low : RemakeShadowMode.Off,
+                    vfxDensity = tier >= 2 ? RemakeVfxDensity.Full : RemakeVfxDensity.Minimal,
+                    targetFps = 60,
+                    showFpsCounter = true,
+                    afkDimMode = false,
+                    soundEnabled = true,
+                    musicEnabled = true
+                };
+            }
+
+            bool isEntryDesktopIgpu = PlatformWebBridge.IsWebGlRuntime && PlatformWebBridge.GetDesktopGpuClass() == 2;
+            return new RemakeGraphicsSettingsData
+            {
+                preset = RemakeGraphicsPreset.Medium,
+                renderScaleIndex = 1,
+                shadowMode = isEntryDesktopIgpu ? RemakeShadowMode.Off : RemakeShadowMode.Low,
+                vfxDensity = RemakeVfxDensity.Full,
+                targetFps = 60,
                 showFpsCounter = true,
                 afkDimMode = false,
                 soundEnabled = true,
                 musicEnabled = true
             };
-
-            return save;
         }
 
         public static RemakeSaveData CreateFullTestSave(bool isTouchPlatform, RemakeGraphicsSettingsData preserveGraphics = null)

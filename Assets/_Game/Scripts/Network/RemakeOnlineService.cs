@@ -16,6 +16,46 @@ namespace KhiVanChiTu.Remake
         private const string PrefRefreshToken = "KVCT_AUTH_REFRESH_TOKEN";
         private const string PrefLegacyCustomId = "KVCT_AUTH_CUSTOM_ID";   // Retired — auto-deleted on migrate/logout
         private const string PrefGuestDeviceId = "KVCT_LAN_GUEST_DEVICE_ID";
+        private const string MirrorSessionModeKey = "kvct_pref_auth_mode";
+        private const string MirrorAccountUserKey = "kvct_pref_auth_user";
+        private const string MirrorGuestDeviceKey = "kvct_pref_guest_device_id";
+        private bool _urgentCloudPushPending;
+
+        private static string GetPersistedPref(string prefKey, string mirrorKey)
+        {
+            string val = PlayerPrefs.GetString(prefKey, "");
+            if (!string.IsNullOrEmpty(val))
+            {
+                if (PlatformWebBridge.IsWebMirrorAvailable && string.IsNullOrEmpty(PlatformWebBridge.TryGetWebMirror(mirrorKey)))
+                    PlatformWebBridge.TrySetWebMirror(mirrorKey, val);
+                return val;
+            }
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+            {
+                string mirrored = PlatformWebBridge.TryGetWebMirror(mirrorKey);
+                if (!string.IsNullOrEmpty(mirrored))
+                {
+                    PlayerPrefs.SetString(prefKey, mirrored);
+                    PlayerPrefs.Save();
+                    return mirrored;
+                }
+            }
+            return "";
+        }
+
+        private static void SetPersistedPref(string prefKey, string mirrorKey, string value)
+        {
+            PlayerPrefs.SetString(prefKey, value ?? "");
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+                PlatformWebBridge.TrySetWebMirror(mirrorKey, value ?? "");
+        }
+
+        private static void DeletePersistedPref(string prefKey, string mirrorKey)
+        {
+            PlayerPrefs.DeleteKey(prefKey);
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+                PlatformWebBridge.TryRemoveWebMirror(mirrorKey);
+        }
 
         [Serializable]
         public sealed class RemakeAuthResult
@@ -186,6 +226,10 @@ namespace KhiVanChiTu.Remake
             public int yinYangLv;
             public int swordRainLv;
             public int palmLv;
+            // Live HTTP Heartbeat Presence & Social Duel Invite Preference
+            public bool online;
+            public long lastSeenMs;
+            public bool allowDuelInvites = true;
         }
 
         [Serializable]
@@ -196,6 +240,7 @@ namespace KhiVanChiTu.Remake
             public string displayName;
             public int state; // 0=friend, 1=sent, 2=received
             public bool online;
+            public bool allowDuelInvites = true;
             public int gender;
             public int avatarId;
             public int avatarFrame;
@@ -244,6 +289,7 @@ namespace KhiVanChiTu.Remake
         public string MyUsername { get; private set; } = "";
         public long CurrentCloudSeq { get; private set; }
         public long ServerTimeOffsetMs { get; private set; }
+        public bool HasSyncedServerClock => _serverTimeAnchorMs > 0;
         public string LatestChatTicker { get; private set; } = "Chat Thế Giới (Chạm để mở)";
         public float ChatCooldownRemaining => Mathf.Max(0f, _nextAllowedChatTime - Time.unscaledTime);
         public DateTime? LastCloudSyncUtc { get; private set; }
@@ -257,6 +303,8 @@ namespace KhiVanChiTu.Remake
         public string ActiveDmFriendId { get; private set; } = "";
         public int UnreadWorldChatCount { get; private set; }
         public bool IsWorldChatExpanded { get; set; }
+        public bool IsFriendsDrawerOpen { get; set; }
+        public bool AllowDuelInvites => SaveService.Current != null ? SaveService.Current.allowDuelInvites : true;
         public bool HasAnyUnreadDm
         {
             get
@@ -278,7 +326,11 @@ namespace KhiVanChiTu.Remake
         private string _cachedBasicAuthHeader = "";
         private float _reconnectBackoffSec = 12f;
         private int _chatPollCycleCount;
+        private int _consecutiveNetworkFailures;
+        private long _lastFailedHttpCode;
         private bool _isLoggingOut;
+        private bool _isPollingFriends;
+        private float _friendsPollTimer;
 
         private void CachePublicProfile(PublicProfileCard card)
         {
@@ -504,12 +556,31 @@ namespace KhiVanChiTu.Remake
             OnOnlineStateUpdated?.Invoke();
         }
 
+        public void OnLocalStorageHydrated()
+        {
+            if (string.IsNullOrEmpty(SessionMode) && !IsConnected && !IsConnecting)
+            {
+                RestoreSavedSessionPrefs();
+                OnOnlineStateUpdated?.Invoke();
+            }
+        }
+
         private IEnumerator RunInitialStartupSyncRoutine()
         {
             const float MaxWaitSec = 6.0f;
             float deadline = Time.unscaledTime + MaxWaitSec;
             IsInitialStartupSyncPending = true;
             InitialStartupTimedOutOrOffline = false;
+
+            // Wait up to 2.5s for WebGL IndexedDB boot hydration BEFORE reading persisted session prefs!
+            float hydrateWait = 0f;
+            while (!PlatformWebBridge.IsIndexedDbHydrated && hydrateWait < 2.5f)
+            {
+                hydrateWait += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (string.IsNullOrEmpty(SessionMode))
+                RestoreSavedSessionPrefs();
 
             if (HasSelectedSessionMode && !SessionExpiredNeedsLogin)
             {
@@ -598,8 +669,8 @@ namespace KhiVanChiTu.Remake
                 PlayerPrefs.Save();
             }
 
-            SessionMode = PlayerPrefs.GetString(PrefSessionMode, "");
-            AccountUsername = PlayerPrefs.GetString(PrefAccountUser, "");
+            SessionMode = GetPersistedPref(PrefSessionMode, MirrorSessionModeKey);
+            AccountUsername = GetPersistedPref(PrefAccountUser, MirrorAccountUserKey);
             _refreshToken = PlayerPrefs.GetString(PrefRefreshToken, "");
             if (SessionMode == "account" && !string.IsNullOrEmpty(AccountUsername))
             {
@@ -682,6 +753,21 @@ namespace KhiVanChiTu.Remake
                 _scoreSyncTimer = 0f;
                 StartCoroutine(PushLeaderboardsRoutine());
             }
+
+            // Periodic Friends + Online/Offline Presence refresh (10s while Friends drawer is open, 35s in background)
+            float friendsInterval = (IsFriendsDrawerOpen ? 10f : 35f) * focusScale;
+            _friendsPollTimer += Time.unscaledDeltaTime;
+            if (_friendsPollTimer >= friendsInterval && !_isPollingFriends)
+            {
+                _friendsPollTimer = 0f;
+                StartCoroutine(FetchFriendsRoutine());
+            }
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus && IsConnected)
+                PingPresenceNow(force: true);
         }
 
         // =========================================================
@@ -697,6 +783,8 @@ namespace KhiVanChiTu.Remake
             SessionExpiredNeedsLogin = false;
             PendingCloudConflict = null;
             _hasCompletedInitialCloudPull = false;
+            _consecutiveNetworkFailures = 0;
+            _lastFailedHttpCode = 0;
             _bearerToken = "";
             _refreshToken = "";
             SessionMode = "guest";
@@ -705,8 +793,8 @@ namespace KhiVanChiTu.Remake
             AccountHasRealEmail = false;
             AccountHasRecoveryCode = false;
             LastIssuedRecoveryCode = "";
-            PlayerPrefs.SetString(PrefSessionMode, "guest");
-            PlayerPrefs.DeleteKey(PrefAccountUser);
+            SetPersistedPref(PrefSessionMode, MirrorSessionModeKey, "guest");
+            DeletePersistedPref(PrefAccountUser, MirrorAccountUserKey);
             PlayerPrefs.DeleteKey(PrefRefreshToken);
             PlayerPrefs.DeleteKey(PrefLegacyCustomId);
             PlayerPrefs.Save();
@@ -745,16 +833,20 @@ namespace KhiVanChiTu.Remake
             SessionExpiredNeedsLogin = false;
             PendingCloudConflict = null;
             _hasCompletedInitialCloudPull = false;
+            _consecutiveNetworkFailures = 0;
+            _lastFailedHttpCode = 0;
             _bearerToken = "";
             _refreshToken = "";
             StatusText = "Đang xác thực tài khoản...";
             OnOnlineStateUpdated?.Invoke();
 
+#if UNITY_EDITOR
             if (SaveService.IsDebugUnlimitedCredentials(ident, rawPassword))
             {
                 StartAuthRoutine(DebugUnlimitedLoginRoutine(epoch, onDone));
                 return;
             }
+#endif
 
             StartAuthRoutine(AuthGatewayLoginRoutine(epoch, ident, rawPassword, onDone));
         }
@@ -1017,6 +1109,8 @@ namespace KhiVanChiTu.Remake
             SessionExpiredNeedsLogin = false;
             PendingCloudConflict = null;
             _hasCompletedInitialCloudPull = false;
+            _consecutiveNetworkFailures = 0;
+            _lastFailedHttpCode = 0;
             _cloudDirty = false;
             _cloudPushTimer = 0f;
             _bearerToken = "";
@@ -1053,8 +1147,8 @@ namespace KhiVanChiTu.Remake
             _lastLaunchedMatchInviteId = "";
             OnRealtimeDuelInviteReceived?.Invoke(null);
             OnOutgoingDuelInviteUpdated?.Invoke("", "", 0f);
-            PlayerPrefs.DeleteKey(PrefSessionMode);
-            PlayerPrefs.DeleteKey(PrefAccountUser);
+            DeletePersistedPref(PrefSessionMode, MirrorSessionModeKey);
+            DeletePersistedPref(PrefAccountUser, MirrorAccountUserKey);
             PlayerPrefs.DeleteKey(PrefRefreshToken);
             PlayerPrefs.DeleteKey(PrefLegacyCustomId);
             PlayerPrefs.Save();
@@ -1071,6 +1165,7 @@ namespace KhiVanChiTu.Remake
             _isPollingChat = false;
             _isSyncingScores = false;
             _isPollingDuel = false;
+            _isPollingFriends = false;
             _isLoggingOut = false;
             _chatPollCycleCount = 0;
             IsInitialStartupSyncPending = false;
@@ -1110,12 +1205,15 @@ namespace KhiVanChiTu.Remake
             _cloudDirty = true;
             if (IsConnected && _hasCompletedInitialCloudPull && PendingCloudConflict == null)
             {
+                _urgentCloudPushPending = false;
                 StartCoroutine(PushCloudSlotsRoutine(null));
                 StartCoroutine(SyncDisplayNameAndLeaderboardsRoutine());
             }
-            else if (HasSelectedSessionMode && !SessionExpiredNeedsLogin)
+            else
             {
-                ConnectIfNeeded();
+                _urgentCloudPushPending = true;
+                if (HasSelectedSessionMode && !SessionExpiredNeedsLogin)
+                    ConnectIfNeeded();
             }
         }
 
@@ -1138,16 +1236,22 @@ namespace KhiVanChiTu.Remake
 
         public void ForceCloudSyncNow(Action<bool, string> onDone = null)
         {
+            _cloudDirty = true;
             if (!IsConnected)
             {
-                onDone?.Invoke(false, "Chưa kết nối máy chủ để đồng bộ Đám Mây.");
+                _urgentCloudPushPending = true;
+                if (HasSelectedSessionMode && !SessionExpiredNeedsLogin && !IsConnecting)
+                    ConnectIfNeeded();
+                onDone?.Invoke(false, "Chưa kết nối máy chủ — đã xếp hàng tự đồng bộ ngay khi kết nối lại.");
                 return;
             }
             if (!_hasCompletedInitialCloudPull)
             {
-                onDone?.Invoke(false, "Đang tải dữ liệu Đám Mây ban đầu, vui lòng thử lại sau giây lát.");
+                _urgentCloudPushPending = true;
+                onDone?.Invoke(false, "Đang tải dữ liệu Đám Mây ban đầu — sẽ tự đẩy ngay khi hoàn tất.");
                 return;
             }
+            _urgentCloudPushPending = false;
             StartCoroutine(PushCloudSlotsRoutine(onDone));
         }
 
@@ -1352,8 +1456,33 @@ namespace KhiVanChiTu.Remake
 
         public void RefreshFriendsAndDmSummary()
         {
-            if (!IsConnected) return;
+            if (!IsConnected || _isPollingFriends) return;
+            _friendsPollTimer = 0f;
             StartCoroutine(FetchFriendsRoutine());
+        }
+
+        public void PingPresenceNow(bool force = false)
+        {
+            if (!IsConnected) return;
+            StartCoroutine(PingPresenceRoutine(force));
+        }
+
+        public void SetAllowDuelInvites(bool allow)
+        {
+            var save = SaveService.Current;
+            if (save != null)
+            {
+                save.allowDuelInvites = allow;
+                SaveService.Save();
+            }
+            if (IsConnected)
+                StartCoroutine(SetDuelPreferenceRoutine(allow));
+            BootOverlayController.Instance?.ShowNotification(
+                RemakeNotifyCategory.Social,
+                allow ? "Đã BẬT nhận lời mời Tỷ Thí từ người khác." : "Đã TẮT nhận lời mời Tỷ Thí từ người khác.",
+                RemakeNotifyZone.Auto,
+                false);
+            OnOnlineStateUpdated?.Invoke();
         }
 
         public void SendWorldChat(string message)
@@ -1479,13 +1608,15 @@ namespace KhiVanChiTu.Remake
             return string.IsNullOrWhiteSpace(n) ? "Đạo Hữu" : RemakeTextSanitizer.StripRichTextTags(n);
         }
 
+        public string GetOrCreateDeviceIdForTest() => GetOrCreateDeviceId();
+
         private string GetOrCreateDeviceId()
         {
-            string id = PlayerPrefs.GetString(PrefGuestDeviceId, "");
+            string id = GetPersistedPref(PrefGuestDeviceId, MirrorGuestDeviceKey);
             if (string.IsNullOrEmpty(id))
             {
                 id = "kvguest-" + Guid.NewGuid().ToString("N");
-                PlayerPrefs.SetString(PrefGuestDeviceId, id);
+                SetPersistedPref(PrefGuestDeviceId, MirrorGuestDeviceKey, id);
                 PlayerPrefs.Save();
             }
             return id;
@@ -1494,7 +1625,7 @@ namespace KhiVanChiTu.Remake
         private void RotateGuestDeviceId()
         {
             string fresh = "kvguest-" + Guid.NewGuid().ToString("N");
-            PlayerPrefs.SetString(PrefGuestDeviceId, fresh);
+            SetPersistedPref(PrefGuestDeviceId, MirrorGuestDeviceKey, fresh);
             PlayerPrefs.Save();
         }
 
@@ -1609,6 +1740,7 @@ namespace KhiVanChiTu.Remake
             onDone?.Invoke(res);
         }
 
+#if UNITY_EDITOR
         private IEnumerator DebugUnlimitedLoginRoutine(int epoch, Action<RemakeAuthResult> onDone)
         {
             yield return FetchServerKeyIfNeededRoutine();
@@ -1664,8 +1796,8 @@ namespace KhiVanChiTu.Remake
             SaveService.SeedOrSelectDebugUnlimitedAccount(forceReset: false);
             GameplayEngine.Instance?.ReloadFromActiveProfile();
 
-            PlayerPrefs.SetString(PrefSessionMode, "account");
-            PlayerPrefs.SetString(PrefAccountUser, AccountUsername);
+            SetPersistedPref(PrefSessionMode, MirrorSessionModeKey, "account");
+            SetPersistedPref(PrefAccountUser, MirrorAccountUserKey, AccountUsername);
             PlayerPrefs.DeleteKey(PrefLegacyCustomId);
             PlayerPrefs.Save();
 
@@ -1678,6 +1810,7 @@ namespace KhiVanChiTu.Remake
                 message = $"Đăng nhập {SaveService.DebugUnlimitedUsername} (Cục bộ · Tài nguyên & PvP không giới hạn)!"
             });
         }
+#endif
 
         private IEnumerator AuthGatewayRegisterRoutine(int epoch, string username, string email, string password, string confirmPassword, Action<RemakeAuthResult> onDone)
         {
@@ -1733,8 +1866,8 @@ namespace KhiVanChiTu.Remake
             SaveService.SetProfileOverride(SaveService.BuildAccountProfileId(AccountUsername));
             CurrentCloudSeq = SaveService.LoadSlotsManifest().lastCloudSeq;
 
-            PlayerPrefs.SetString(PrefSessionMode, "account");
-            PlayerPrefs.SetString(PrefAccountUser, AccountUsername);
+            SetPersistedPref(PrefSessionMode, MirrorSessionModeKey, "account");
+            SetPersistedPref(PrefAccountUser, MirrorAccountUserKey, AccountUsername);
             if (!string.IsNullOrEmpty(_refreshToken))
                 PlayerPrefs.SetString(PrefRefreshToken, _refreshToken);
             PlayerPrefs.DeleteKey(PrefLegacyCustomId);
@@ -1862,12 +1995,14 @@ namespace KhiVanChiTu.Remake
 
             IsConnecting = false;
             IsConnected = true;
+            _consecutiveNetworkFailures = 0;
+            _lastFailedHttpCode = 0;
             StatusText = IsAccountSession
                 ? $"Đã đăng nhập: {AccountUsername}"
                 : $"Khách ({MyUsername})";
 
             yield return PullAndMergeCloudSlotsRoutine(epoch);
-            if (epoch != _sessionEpoch) yield break;
+            if (epoch != _sessionEpoch || !IsConnected) yield break;
 
             // Flush any queued offline DaoName claim on reconnect
             if (_pendingDaoClaimSlot >= 0 && !string.IsNullOrEmpty(_pendingDaoClaimName))
@@ -1980,7 +2115,12 @@ namespace KhiVanChiTu.Remake
             if (epoch != _sessionEpoch) yield break;
             if (!pullReached || cloud == null || !cloud.ok)
             {
-                // Do NOT set _hasCompletedInitialCloudPull or push local slots when network pull failed!
+                // Do NOT leave IsConnected=true while _hasCompletedInitialCloudPull=false (would permanently deadlock cloud sync!).
+                // Drop to reconnecting state so Update() retries initial cloud hydration automatically.
+                IsConnected = false;
+                _reconnectBackoffSec = 5f;
+                StatusText = "Đồng bộ Đám Mây gián đoạn — đang tự thử lại...";
+                OnOnlineStateUpdated?.Invoke();
                 yield break;
             }
 
@@ -1993,10 +2133,17 @@ namespace KhiVanChiTu.Remake
                 ApplyCloudSlotsLocally(slots, cloud.cloudSeq, cloud.activeSlot, forceOverwriteLocal: false);
                 LastCloudSyncUtc = DateTime.UtcNow;
                 _hasCompletedInitialCloudPull = true;
+                // If player created/updated a character locally while connecting on 5G, push immediately (0s delay!)
+                if ((_urgentCloudPushPending || _cloudDirty) && hasLocalAny && PendingCloudConflict == null)
+                {
+                    _urgentCloudPushPending = false;
+                    yield return PushCloudSlotsRoutine(null);
+                }
             }
             else
             {
                 _hasCompletedInitialCloudPull = true;
+                _urgentCloudPushPending = false;
                 if (hasLocalAny)
                     yield return PushCloudSlotsRoutine(null);
             }
@@ -2199,6 +2346,14 @@ namespace KhiVanChiTu.Remake
                 yield break;
             }
 
+            if (resp == null && (_lastFailedHttpCode == 413 || _lastFailedHttpCode == 400))
+            {
+                _cloudDirty = false;
+                BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, "Dữ liệu lưu vượt giới hạn truyền tải — hãy phân rã bớt trang bị dư trong Kho Đồ!", RemakeNotifyZone.GrandTop, true);
+                onDone?.Invoke(false, "Dữ liệu lưu vượt giới hạn máy chủ — hãy phân rã bớt trang bị dư!");
+                yield break;
+            }
+
             if (resp != null && resp.code == "CLOUD_EMPTY_OVERWRITE_BLOCKED")
             {
                 // Anti-Wipe triggered: restore Cloud snapshot instead of wiping!
@@ -2335,6 +2490,8 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator SyncAllRoutine()
         {
+            yield return PingPresenceRoutine(true);
+            yield return SetDuelPreferenceRoutine(AllowDuelInvites);
             if (SaveService.Current.hasCreatedCharacter && !SaveService.IsTestAllProfileActive && !SaveService.IsDebugUnlimitedProfileActive)
                 yield return PushLeaderboardsRoutine();
             yield return FetchLeaderboardRoutine("luc_chien");
@@ -2344,6 +2501,23 @@ namespace KhiVanChiTu.Remake
             yield return FetchLeaderboardRoutine("dan_tong");
             yield return FetchFriendsRoutine();
             yield return PollWorldChatAndHoPhapRoutine();
+        }
+
+        private IEnumerator PingPresenceRoutine(bool force)
+        {
+            string inner = force ? "{\"force\":true}" : "{}";
+            yield return PostRpcRoutine("rpc_ping_presence", inner, json =>
+            {
+                var res = SafeFromJson<PresencePingResponse>(json);
+                if (res != null && res.serverNowMs > 0)
+                    SyncServerClock(res.serverNowMs);
+            });
+        }
+
+        private IEnumerator SetDuelPreferenceRoutine(bool allow)
+        {
+            string inner = allow ? "{\"allowDuelInvites\":true}" : "{\"allowDuelInvites\":false}";
+            yield return PostRpcRoutine("rpc_set_duel_preference", inner, null);
         }
 
         private IEnumerator PushLeaderboardsRoutine()
@@ -2439,47 +2613,57 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator FetchFriendsRoutine()
         {
-            yield return SendAuthedWebRequestRoutine("/v2/friend?limit=50", "GET", null, 5, req =>
+            if (_isPollingFriends) yield break;
+            _isPollingFriends = true;
+            try
             {
-                var parsed = SafeFromJson<FriendsResponse>(req.downloadHandler.text);
-                Friends.Clear();
-                if (parsed?.friends != null)
+                yield return SendAuthedWebRequestRoutine("/v2/friend?limit=50", "GET", null, 5, req =>
                 {
-                    foreach (var f in parsed.friends)
+                    var parsed = SafeFromJson<FriendsResponse>(req.downloadHandler.text);
+                    Friends.Clear();
+                    if (parsed?.friends != null)
                     {
-                        if (f?.user == null) continue;
-                        var fe = new FriendEntry
+                        foreach (var f in parsed.friends)
                         {
-                            userId = f.user.id,
-                            username = RemakeTextSanitizer.StripRichTextTags(f.user.username),
-                            displayName = RemakeTextSanitizer.StripRichTextTags(!string.IsNullOrEmpty(f.user.display_name) ? f.user.display_name : f.user.username),
-                            state = f.state,
-                            online = f.user.online
-                        };
-                        if (CachedProfiles.TryGetValue(fe.userId, out var cp) && cp != null)
-                        {
-                            ApplyProfileToFriend(fe, cp);
+                            if (f?.user == null) continue;
+                            var fe = new FriendEntry
+                            {
+                                userId = f.user.id,
+                                username = RemakeTextSanitizer.StripRichTextTags(f.user.username),
+                                displayName = RemakeTextSanitizer.StripRichTextTags(!string.IsNullOrEmpty(f.user.display_name) ? f.user.display_name : f.user.username),
+                                state = f.state,
+                                online = f.user.online,
+                                allowDuelInvites = true
+                            };
+                            if (CachedProfiles.TryGetValue(fe.userId, out var cp) && cp != null)
+                            {
+                                ApplyProfileToFriend(fe, cp);
+                            }
+                            Friends.Add(fe);
                         }
-                        Friends.Add(fe);
                     }
-                }
-                OnOnlineStateUpdated?.Invoke();
-            });
+                    OnOnlineStateUpdated?.Invoke();
+                });
 
-            if (Friends.Count > 0)
-            {
-                var ids = new List<string>(Friends.Count);
-                var mutualIds = new List<string>(Friends.Count);
-                for (int i = 0; i < Friends.Count; i++)
+                if (Friends.Count > 0)
                 {
-                    if (!string.IsNullOrEmpty(Friends[i].userId))
+                    var ids = new List<string>(Friends.Count);
+                    var mutualIds = new List<string>(Friends.Count);
+                    for (int i = 0; i < Friends.Count; i++)
                     {
-                        ids.Add(Friends[i].userId);
-                        if (Friends[i].state == 0) mutualIds.Add(Friends[i].userId);
+                        if (!string.IsNullOrEmpty(Friends[i].userId))
+                        {
+                            ids.Add(Friends[i].userId);
+                            if (Friends[i].state == 0) mutualIds.Add(Friends[i].userId);
+                        }
                     }
+                    if (ids.Count > 0) yield return FetchPublicProfilesBatchRoutine(ids, null);
+                    if (mutualIds.Count > 0) yield return FetchDmUnreadSummaryRoutine(mutualIds);
                 }
-                if (ids.Count > 0) yield return FetchPublicProfilesBatchRoutine(ids, null);
-                if (mutualIds.Count > 0) yield return FetchDmUnreadSummaryRoutine(mutualIds);
+            }
+            finally
+            {
+                _isPollingFriends = false;
             }
         }
 
@@ -2487,18 +2671,23 @@ namespace KhiVanChiTu.Remake
         {
             if (fe == null || cp == null) return;
             if (!string.IsNullOrEmpty(cp.daoName)) fe.displayName = cp.daoName;
-            fe.gender = cp.gender;
-            fe.avatarId = cp.avatarId;
-            fe.avatarFrame = cp.avatarFrame;
-            fe.hairStyleId = cp.hairStyleId;
-            fe.hairColorId = cp.hairColorId;
-            fe.faceStyleId = cp.faceStyleId;
-            fe.gearAuraTier = cp.gearAuraTier;
-            fe.gearSetId = cp.gearSetId;
-            fe.realmIndex = cp.realmIndex;
-            fe.subStage = Math.Max(1, cp.subStage);
-            fe.combatPower = cp.combatPower;
-            fe.stageCode = cp.stageCode;
+            fe.online = cp.online;
+            fe.allowDuelInvites = cp.allowDuelInvites;
+            if (cp.combatPower > 0 || !string.IsNullOrEmpty(cp.daoName))
+            {
+                fe.gender = cp.gender;
+                fe.avatarId = cp.avatarId;
+                fe.avatarFrame = cp.avatarFrame;
+                fe.hairStyleId = cp.hairStyleId;
+                fe.hairColorId = cp.hairColorId;
+                fe.faceStyleId = cp.faceStyleId;
+                fe.gearAuraTier = cp.gearAuraTier;
+                fe.gearSetId = cp.gearSetId;
+                fe.realmIndex = cp.realmIndex;
+                fe.subStage = Math.Max(1, cp.subStage);
+                fe.combatPower = cp.combatPower;
+                fe.stageCode = cp.stageCode;
+            }
         }
 
         private IEnumerator FetchPublicProfilesBatchRoutine(IEnumerable<string> userIds, Action onDone)
@@ -2737,9 +2926,33 @@ namespace KhiVanChiTu.Remake
                     }
 
                     if (req.result == UnityWebRequest.Result.Success)
+                    {
+                        _consecutiveNetworkFailures = 0;
+                        _lastFailedHttpCode = 0;
                         onSuccess?.Invoke(req);
+                    }
                     else
+                    {
+                        _lastFailedHttpCode = req.responseCode;
+                        bool isTransientOutage =
+                            req.result == UnityWebRequest.Result.ConnectionError ||
+                            req.responseCode == 0 ||
+                            req.responseCode == 502 ||
+                            req.responseCode == 503 ||
+                            req.responseCode == 504;
+                        if (isTransientOutage)
+                        {
+                            _consecutiveNetworkFailures++;
+                            if (_consecutiveNetworkFailures >= 3 && IsConnected)
+                            {
+                                IsConnected = false;
+                                _reconnectBackoffSec = 8f;
+                                StatusText = "Mất kết nối máy chủ — đang tự thử kết nối lại...";
+                                OnOnlineStateUpdated?.Invoke();
+                            }
+                        }
                         onFail?.Invoke();
+                    }
                 }
                 finally
                 {
@@ -2903,6 +3116,8 @@ namespace KhiVanChiTu.Remake
                 if (dmResp != null && !dmResp.ok && !string.IsNullOrEmpty(dmResp.message))
                 {
                     BootOverlayController.Instance?.ShowNotification(RemakeNotifyCategory.Warning, dmResp.message, RemakeNotifyZone.Auto, true);
+                    if (string.Equals(dmResp.error, "not_friends", StringComparison.OrdinalIgnoreCase))
+                        RefreshFriendsAndDmSummary();
                     return;
                 }
                 if (dmResp?.items != null)
@@ -2990,7 +3205,8 @@ namespace KhiVanChiTu.Remake
         [Serializable] private sealed class RpcEnvelope { public string payload; }
         [Serializable] private sealed class ChatListWrapper { public bool unchanged; public ChatEntry[] items; }
         [Serializable] private sealed class ChatPostResponse { public bool ok; public string error; public string message; }
-        [Serializable] private sealed class DmListWrapper { public bool ok = true; public string message; public DmEntry[] items; }
+        [Serializable] private sealed class DmListWrapper { public bool ok = true; public string error; public string message; public DmEntry[] items; }
+        [Serializable] private sealed class PresencePingResponse { public bool ok; public long serverNowMs; public bool online; public bool allowDuelInvites = true; }
         [Serializable] private sealed class HoPhapResponse { public bool ok; public int count; public string error; public string message; }
         [Serializable] private sealed class ClaimNameResponse { public bool ok; public string daoName; public string error; }
         [Serializable]
@@ -3049,6 +3265,7 @@ namespace KhiVanChiTu.Remake
         {
             public bool ok;
             public long serverNowMs;
+            public bool allowDuelInvites = true;
             public RealtimeDuelInvite incoming;
             public RealtimeDuelInvite outgoing;
         }
@@ -3224,7 +3441,7 @@ namespace KhiVanChiTu.Remake
                     if (res.incoming != null && !string.IsNullOrEmpty(res.incoming.inviteId) && res.incoming.status == "pending")
                     {
                         var curEng = GameplayEngine.Instance;
-                        bool busyNow = curEng != null && (curEng.IsInInjurySeclusion || curEng.ActiveArenaMode != RemakeArenaMode.Campaign || curEng.IsInTribulation || curEng.IsRespawning);
+                        bool busyNow = !AllowDuelInvites || (curEng != null && (curEng.IsInInjurySeclusion || curEng.ActiveArenaMode != RemakeArenaMode.Campaign || curEng.IsInTribulation || curEng.IsRespawning));
                         if (busyNow)
                         {
                             // Auto-decline cleanly if player is in Seclusion, Tower, Secret Realm, Tribulation, or Respawning
@@ -3236,7 +3453,7 @@ namespace KhiVanChiTu.Remake
                             if (_lastNotifiedIncomingInviteId != res.incoming.inviteId)
                             {
                                 _lastNotifiedIncomingInviteId = res.incoming.inviteId;
-                                RemakeAudioService.Instance?.PlayCritPing();
+                                RemakeAudioService.Instance?.PlayPvpInvite();
                             }
                             OnRealtimeDuelInviteReceived?.Invoke(res.incoming);
                         }
@@ -3293,6 +3510,43 @@ namespace KhiVanChiTu.Remake
             {
                 _isPollingDuel = false;
             }
+        }
+
+        [Serializable]
+        private sealed class GiftCodeRedeemResponse
+        {
+            public bool ok;
+            public string code;
+            public string error;
+            public string message;
+        }
+
+        public void ClaimGiftCodeOnServer(string normCode, Action<bool, string, string> onDone)
+        {
+            if (string.IsNullOrWhiteSpace(normCode))
+            {
+                onDone?.Invoke(false, "invalid_code", "Mã Giftcode không hợp lệ.");
+                return;
+            }
+            if (!IsConnected || string.IsNullOrEmpty(_bearerToken))
+            {
+                onDone?.Invoke(false, "offline", "Chưa kết nối máy chủ.");
+                return;
+            }
+            StartCoroutine(ClaimGiftCodeOnServerRoutine(normCode, onDone));
+        }
+
+        private IEnumerator ClaimGiftCodeOnServerRoutine(string normCode, Action<bool, string, string> onDone)
+        {
+            string inner = $"{{\"code\":\"{EscapeJson(normCode)}\"}}";
+            yield return PostRpcRoutine("rpc_redeem_giftcode", inner, json =>
+            {
+                var res = SafeFromJson<GiftCodeRedeemResponse>(json);
+                if (res != null && res.ok)
+                    onDone?.Invoke(true, res.code ?? normCode, "");
+                else
+                    onDone?.Invoke(false, res?.error ?? "redeem_failed", res?.message ?? "Không thể xác nhận mã Giftcode trên máy chủ.");
+            }, () => onDone?.Invoke(false, "network_error", "Mất kết nối máy chủ khi xác nhận Giftcode."));
         }
     }
 }

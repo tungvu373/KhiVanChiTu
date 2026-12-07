@@ -13,6 +13,7 @@ namespace KhiVanChiTu.Remake
         public readonly bool isMinimalVfx;
         public readonly bool reduceFlash;
         public readonly bool isAfkDim;
+        public readonly bool isLowEndMobile;
         public readonly float vfxEmitScale;
         public readonly bool enableCommercialSecondaryVfx;
         public readonly bool enableSwordHiltParticleTrails;
@@ -21,17 +22,22 @@ namespace KhiVanChiTu.Remake
         public readonly int wanJianMaxPortals;
         public readonly int wanJianMaxWaves;
         public readonly bool wanJianEnableTrails;
+        public readonly float damagePopupMinIntervalSec;
+        public readonly float hitCoalesceScale;
 
         public RenderQualityBudget(
             bool isSoftwareUltraLow,
             bool isMinimalVfx,
             bool reduceFlash,
-            bool isAfkDim)
+            bool isAfkDim,
+            bool isLowEndMobile = false,
+            bool isMidMobile = false)
         {
             this.isSoftwareUltraLow = isSoftwareUltraLow;
             this.isMinimalVfx = isMinimalVfx;
             this.reduceFlash = reduceFlash;
             this.isAfkDim = isAfkDim;
+            this.isLowEndMobile = isLowEndMobile;
 
             if (isAfkDim)
             {
@@ -43,6 +49,8 @@ namespace KhiVanChiTu.Remake
                 wanJianMaxPortals = 6;
                 wanJianMaxWaves = 1;
                 wanJianEnableTrails = false;
+                damagePopupMinIntervalSec = 0.25f;
+                hitCoalesceScale = 1.6f;
             }
             else if (isSoftwareUltraLow)
             {
@@ -54,6 +62,21 @@ namespace KhiVanChiTu.Remake
                 wanJianMaxPortals = 6;
                 wanJianMaxWaves = 1;
                 wanJianEnableTrails = false;
+                damagePopupMinIntervalSec = 0.25f;
+                hitCoalesceScale = 1.6f;
+            }
+            else if (isLowEndMobile)
+            {
+                vfxEmitScale = 0.45f;
+                enableCommercialSecondaryVfx = false;
+                enableSwordHiltParticleTrails = false;
+                enableSoulOrbTrails = false;
+                enableLightningForks = false;
+                wanJianMaxPortals = 8;
+                wanJianMaxWaves = 1;
+                wanJianEnableTrails = false;
+                damagePopupMinIntervalSec = 0.22f;
+                hitCoalesceScale = 1.5f;
             }
             else if (isMinimalVfx)
             {
@@ -65,6 +88,8 @@ namespace KhiVanChiTu.Remake
                 wanJianMaxPortals = 8;
                 wanJianMaxWaves = 1;
                 wanJianEnableTrails = true;
+                damagePopupMinIntervalSec = isMidMobile ? 0.15f : 0.08f;
+                hitCoalesceScale = isMidMobile ? 1.25f : 1.15f;
             }
             else
             {
@@ -73,9 +98,11 @@ namespace KhiVanChiTu.Remake
                 enableSwordHiltParticleTrails = true;
                 enableSoulOrbTrails = true;
                 enableLightningForks = true;
-                wanJianMaxPortals = 16;
+                wanJianMaxPortals = isMidMobile ? 12 : 16;
                 wanJianMaxWaves = 2;
                 wanJianEnableTrails = true;
+                damagePopupMinIntervalSec = isMidMobile ? 0.14f : 0f;
+                hitCoalesceScale = isMidMobile ? 1.20f : 1.0f;
             }
         }
 
@@ -88,7 +115,11 @@ namespace KhiVanChiTu.Remake
             bool minimal = gfx != null && gfx.vfxDensity == RemakeVfxDensity.Minimal;
             bool redFlash = gfx != null && gfx.reduceFlash;
             bool afk = gfx != null && gfx.afkDimMode;
-            return new RenderQualityBudget(sw, minimal, redFlash, afk);
+            bool mobileWeb = PlatformWebBridge.IsMobileTouchWebGl();
+            int tier = mobileWeb ? PlatformWebBridge.GetDeviceTier() : 3;
+            bool lowEndMobile = mobileWeb && tier <= 0;
+            bool midMobile = mobileWeb && tier == 1;
+            return new RenderQualityBudget(sw, minimal, redFlash, afk, lowEndMobile, midMobile);
         }
     }
 }

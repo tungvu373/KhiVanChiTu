@@ -57,41 +57,45 @@ namespace KhiVanChiTu.Remake
             return false;
         }
 
-        public RemakeGiftCodeRedeemResult TryRedeemGiftCode(string rawCode)
+        public bool ValidateGiftCodeBeforeRedeem(string rawCode, out string normCode, out RemakeGiftCodeRedeemResult failResult)
         {
-            string norm = RemakeGiftCodeCatalog.NormalizeCode(rawCode);
-            if (string.IsNullOrEmpty(norm))
+            normCode = RemakeGiftCodeCatalog.NormalizeCode(rawCode);
+            failResult = default;
+            if (string.IsNullOrEmpty(normCode))
             {
-                return new RemakeGiftCodeRedeemResult(
+                failResult = new RemakeGiftCodeRedeemResult(
                     false,
                     RemakeGiftCodeStatus.EmptyCode,
                     "",
                     "",
                     "Vui lòng nhập mã Giftcode trước khi nhận quà.",
                     "");
+                return false;
             }
 
-            var spec = RemakeGiftCodeCatalog.FindByCode(norm);
+            var spec = RemakeGiftCodeCatalog.FindByCode(normCode);
             if (spec == null)
             {
-                return new RemakeGiftCodeRedeemResult(
+                failResult = new RemakeGiftCodeRedeemResult(
                     false,
                     RemakeGiftCodeStatus.InvalidCode,
-                    norm,
+                    normCode,
                     "",
-                    $"Mã Giftcode '{norm}' không tồn tại hoặc nhập sai.",
+                    $"Mã Giftcode '{normCode}' không tồn tại hoặc nhập sai.",
                     "");
+                return false;
             }
 
             if (!spec.isActive)
             {
-                return new RemakeGiftCodeRedeemResult(
+                failResult = new RemakeGiftCodeRedeemResult(
                     false,
                     RemakeGiftCodeStatus.InactiveOrExpired,
-                    norm,
+                    normCode,
                     spec.title,
-                    $"Mã Giftcode '{norm}' đã tạm đóng.",
+                    $"Mã Giftcode '{normCode}' đã tạm đóng.",
                     "");
+                return false;
             }
 
             if (!string.IsNullOrWhiteSpace(spec.expiresAtUtcIso))
@@ -104,13 +108,14 @@ namespace KhiVanChiTu.Remake
                 {
                     if (expUtc.ToUnixTimeMilliseconds() <= GetAuthoritativeUtcNowMs())
                     {
-                        return new RemakeGiftCodeRedeemResult(
+                        failResult = new RemakeGiftCodeRedeemResult(
                             false,
                             RemakeGiftCodeStatus.InactiveOrExpired,
-                            norm,
+                            normCode,
                             spec.title,
-                            $"Mã Giftcode '{norm}' đã hết hạn sử dụng.",
+                            $"Mã Giftcode '{normCode}' đã hết hạn sử dụng.",
                             "");
+                        return false;
                     }
                 }
             }
@@ -119,27 +124,40 @@ namespace KhiVanChiTu.Remake
             if (save.realmIndex < spec.minRealmIndex)
             {
                 string reqRealm = CultivationTable.GetRealmDisplayName(spec.minRealmIndex, 1);
-                return new RemakeGiftCodeRedeemResult(
+                failResult = new RemakeGiftCodeRedeemResult(
                     false,
                     RemakeGiftCodeStatus.RealmTooLow,
-                    norm,
+                    normCode,
                     spec.title,
-                    $"Cần đạt cảnh giới {reqRealm} để nhận mã '{norm}'.",
+                    $"Cần đạt cảnh giới {reqRealm} để nhận mã '{normCode}'.",
                     "");
+                return false;
             }
 
-            if (save.redeemedGiftCodes == null)
-                save.redeemedGiftCodes = new List<string>();
-            if (HasRedeemedGiftCode(norm))
+            if (HasRedeemedGiftCode(normCode))
             {
-                return new RemakeGiftCodeRedeemResult(
+                failResult = new RemakeGiftCodeRedeemResult(
                     false,
                     RemakeGiftCodeStatus.AlreadyRedeemed,
-                    norm,
+                    normCode,
                     spec.title,
-                    $"Bạn đã nhận mã '{norm}' trước đó rồi!",
+                    $"Bạn đã nhận mã '{normCode}' trước đó rồi!",
                     "");
+                return false;
             }
+
+            return true;
+        }
+
+        public RemakeGiftCodeRedeemResult TryRedeemGiftCode(string rawCode)
+        {
+            if (!ValidateGiftCodeBeforeRedeem(rawCode, out string norm, out var failResult))
+                return failResult;
+
+            var spec = RemakeGiftCodeCatalog.FindByCode(norm);
+            var save = SaveService.Current;
+            if (save.redeemedGiftCodes == null)
+                save.redeemedGiftCodes = new List<string>();
 
             // Grant all configured rewards atomically
             var rewardParts = new List<string>(8);

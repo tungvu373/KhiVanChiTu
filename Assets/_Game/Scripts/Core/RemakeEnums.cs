@@ -224,7 +224,23 @@ namespace KhiVanChiTu.Remake
         IdleLine1 = 14,
         IdleLine2 = 15,
         IdleLine3 = 16,
-        IdleLine4 = 17
+        IdleLine4 = 17,
+        EnterWorld = 18,
+        RealmLuyenHu = 19,
+        RealmHopThe = 20,
+        SkillLoiPhat2 = 21,
+        SkillAmDuong2 = 22,
+        SkillVanKiem2 = 23,
+        SkillAnChuong2 = 24,
+        SwordRidingStart = 25,
+        BossDefeated = 26,
+        PvpDuelStart = 27,
+        PvpDuelWin = 28,
+        AlchemySuccess = 29,
+        SwordMergeSuccess = 30,
+        LootRare = 31,
+        IdleLine5 = 32,
+        IdleLine6 = 33
     }
 
     public enum RemakeVoiceDuckMode

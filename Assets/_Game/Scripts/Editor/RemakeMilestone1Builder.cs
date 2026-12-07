@@ -149,17 +149,24 @@ namespace KhiVanChiTu.Remake.Editor
                     var cur = imp.GetOverrideSampleSettings("WebGL");
                     bool hasOverride = imp.ContainsSampleSettingsOverride("WebGL");
                     if (!hasOverride || cur.loadType != AudioClipLoadType.CompressedInMemory ||
-                        cur.compressionFormat != AudioCompressionFormat.Vorbis ||
+                        cur.compressionFormat != AudioCompressionFormat.AAC ||
                         Mathf.Abs(cur.quality - quality) > 0.02f ||
                         cur.sampleRateSetting != AudioSampleRateSetting.OverrideSampleRate ||
-                        cur.sampleRateOverride != sampleRate)
+                        cur.sampleRateOverride != sampleRate ||
+                        cur.preloadAudioData)
                     {
                         cur.loadType = AudioClipLoadType.CompressedInMemory;
-                        cur.compressionFormat = AudioCompressionFormat.Vorbis;
+                        cur.compressionFormat = AudioCompressionFormat.AAC;
                         cur.quality = quality;
                         cur.sampleRateSetting = AudioSampleRateSetting.OverrideSampleRate;
                         cur.sampleRateOverride = sampleRate;
-                        imp.SetOverrideSampleSettings("WebGL", cur);
+                        cur.preloadAudioData = false;
+                        if (!imp.SetOverrideSampleSettings("WebGL", cur))
+                        {
+                            cur.compressionFormat = AudioCompressionFormat.Vorbis;
+                            imp.defaultSampleSettings = cur;
+                            imp.loadInBackground = true;
+                        }
                         changed = true;
                     }
                     if (changed)
@@ -173,12 +180,15 @@ namespace KhiVanChiTu.Remake.Editor
             AssetDatabase.StartAssetEditing();
             try
             {
-                OptimizeTexFolder("Assets/UI/GameIcons", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/UI/GameIcons", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/UI/Menu/Art", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/Import/Asset", 256, TextureImporterFormat.ASTC_6x6);
+                OptimizeTexFolder("Assets/_Game/Resources/VFX", 256, TextureImporterFormat.ASTC_6x6);
                 OptimizeTexFolder("Assets/_Game/Resources/GuiParts", 256, TextureImporterFormat.ASTC_6x6);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Backgrounds", 512, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Map", 512, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Stages", 256, TextureImporterFormat.ASTC_8x8);
-                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Avatars", 128, TextureImporterFormat.ASTC_8x8);
+                OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Avatars", 256, TextureImporterFormat.ASTC_6x6);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/Frames", 128, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/ChatEmotes", 128, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/_Game/Resources/CodexDrop/HUD", 256, TextureImporterFormat.ASTC_6x6);
@@ -198,8 +208,11 @@ namespace KhiVanChiTu.Remake.Editor
                 OptimizeTexFolder("Assets/SimpleNaturePack", 256, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/Free Low Poly Desert Pack", 256, TextureImporterFormat.ASTC_8x8);
                 OptimizeTexFolder("Assets/BrokenVector", 256, TextureImporterFormat.ASTC_8x8);
-                OptimizeAudioFolder("Assets/Sounds", 0.30f, 22050, false);
-                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop", 0.30f, 22050, true);
+                OptimizeAudioFolder("Assets/Sounds", 0.42f, 22050, false);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop/Voice", 0.62f, 22050, true);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop/Ambience", 0.55f, 22050, false);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop/SFX", 0.58f, 22050, true);
+                OptimizeAudioFolder("Assets/_Game/Resources/AudioDrop/Monsters", 0.55f, 22050, true);
             }
             finally
             {
@@ -236,7 +249,7 @@ namespace KhiVanChiTu.Remake.Editor
                 PlayerSettings.WebGL.decompressionFallback = true; // Runs cleanly on any web host / CDN / mobile browser!
                 PlayerSettings.WebGL.dataCaching = true; // IndexedDB cache for 1-2s reload on Chrome & Safari!
                 PlayerSettings.WebGL.initialMemorySize = 32;
-                PlayerSettings.WebGL.maximumMemorySize = 512; // Prevents iPhone Safari OOM with URP + Chibi PBR + VFX
+                PlayerSettings.WebGL.maximumMemorySize = 1024; // Prevents OOM on Desktop Chrome & modern mobile Safari while keeping 32MB initial heap
                 PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
                 PlayerSettings.runInBackground = true;
 
@@ -307,7 +320,7 @@ namespace KhiVanChiTu.Remake.Editor
                 PlayerSettings.WebGL.decompressionFallback = true;
                 PlayerSettings.WebGL.dataCaching = true;
                 PlayerSettings.WebGL.initialMemorySize = 32;
-                PlayerSettings.WebGL.maximumMemorySize = 512;
+                PlayerSettings.WebGL.maximumMemorySize = 1024;
                 PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
                 PlayerSettings.runInBackground = true;
 

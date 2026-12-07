@@ -114,23 +114,39 @@ namespace KhiVanChiTu.Remake
             return line switch
             {
                 RemakeVoiceLineId.SelectPreview => "select_preview",
+                RemakeVoiceLineId.EnterWorld => "enter_world",
                 RemakeVoiceLineId.RealmTrucCo => "realm_trucco",
                 RemakeVoiceLineId.RealmKimDan => "realm_kimdan",
                 RemakeVoiceLineId.RealmNguyenAnh => "realm_nguyenanh",
                 RemakeVoiceLineId.RealmHoaThan => "realm_hoathan",
+                RemakeVoiceLineId.RealmLuyenHu => "realm_luyenhu",
+                RemakeVoiceLineId.RealmHopThe => "realm_hopthe",
                 RemakeVoiceLineId.RealmDaiThua => "realm_daithua",
                 RemakeVoiceLineId.SkillLoiPhat => "skill_loiphat",
+                RemakeVoiceLineId.SkillLoiPhat2 => "skill_loiphat_2",
                 RemakeVoiceLineId.SkillAmDuong => "skill_amduong",
+                RemakeVoiceLineId.SkillAmDuong2 => "skill_amduong_2",
                 RemakeVoiceLineId.SkillVanKiem => "skill_vankiem",
+                RemakeVoiceLineId.SkillVanKiem2 => "skill_vankiem_2",
                 RemakeVoiceLineId.SkillAnChuong => "skill_anchuong",
+                RemakeVoiceLineId.SkillAnChuong2 => "skill_anchuong_2",
+                RemakeVoiceLineId.SwordRidingStart => "sword_riding",
                 RemakeVoiceLineId.TribulationStart => "tribulation_start",
                 RemakeVoiceLineId.BossEncounter => "boss_encounter",
+                RemakeVoiceLineId.BossDefeated => "boss_defeated",
+                RemakeVoiceLineId.PvpDuelStart => "pvp_start",
+                RemakeVoiceLineId.PvpDuelWin => "pvp_win",
                 RemakeVoiceLineId.BreakthroughFail => "breakthrough_fail",
                 RemakeVoiceLineId.PlayerRespawn => "player_hurt_respawn",
+                RemakeVoiceLineId.AlchemySuccess => "alchemy_ok",
+                RemakeVoiceLineId.SwordMergeSuccess => "sword_merge_ok",
+                RemakeVoiceLineId.LootRare => "loot_rare",
                 RemakeVoiceLineId.IdleLine1 => "idle_01",
                 RemakeVoiceLineId.IdleLine2 => "idle_02",
                 RemakeVoiceLineId.IdleLine3 => "idle_03",
                 RemakeVoiceLineId.IdleLine4 => "idle_04",
+                RemakeVoiceLineId.IdleLine5 => "idle_05",
+                RemakeVoiceLineId.IdleLine6 => "idle_06",
                 _ => "select_preview"
             };
         }
@@ -190,6 +206,13 @@ namespace KhiVanChiTu.Remake
             AudioClip loaded = LoadByKey("SFX/" + sfxKeyWithoutPrefix);
             SfxCache[sfxKeyWithoutPrefix] = loaded;
             return loaded;
+        }
+
+        public static AudioClip LoadSfxVariant(string prefixWithoutNumber, int variant1Based)
+        {
+            if (string.IsNullOrEmpty(prefixWithoutNumber)) return null;
+            int idx = Mathf.Clamp(variant1Based, 1, 9);
+            return LoadSfx($"{prefixWithoutNumber}_0{idx}");
         }
 
         public static AudioClip LoadBgmOverride(string bgmKeyWithoutPrefix)

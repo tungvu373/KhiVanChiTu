@@ -461,19 +461,20 @@ namespace KhiVanChiTu.Remake.Tests
                 prevDps = dps;
             }
 
-            // Boss tankiness: 3.5x buffed over old baseline (>25x normal X-9, >100x X-1) with late-realm armor & endurance scaling
+            // Progressive Boss Curve v3: gentle onboarding at Stage 1-10 (~206x expectedDps, 4.7K HP)
+            // while Stage 120 endgame keeps full hardcore v2 durability (~2,250x expectedDps)!
             var s1_1 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 1);
             var s1_9 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 9);
             var b1_10 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.PhamGioi, 0, 10);
-            Assert.Greater(b1_10.enemyHp, s1_9.enemyHp * 25.0, "Boss 1-10 must be dramatically tankier than normal 1-9");
+            Assert.Greater(b1_10.enemyHp, s1_9.enemyHp * 45.0, "Boss 1-10 must still feel substantially stronger than normal 1-9");
             Assert.Greater(b1_10.enemyHp, s1_1.enemyHp * 100.0, "Boss 1-10 must be 100x+ stronger than stage 1-1");
             double act1BossTtk = b1_10.enemyHp / CultivationTable.EstimateExpectedPlayerDps(b1_10.requiredRealmIndex, b1_10.requiredSubStage + 1);
-            Assert.That(act1BossTtk, Is.InRange(135.0, 185.0), "Boss 1-10 HP must match 3.5x tankier Boss formula");
+            Assert.That(act1BossTtk, Is.InRange(175.0, 245.0), "Boss 1-10 HP must match newcomer-friendly v3 early Boss curve");
 
             var b120 = ActStageDatabaseSO.BuildFallbackSpec(RemakeDifficulty.TienKiep, 2, 10);
             double endgameDps = CultivationTable.EstimateExpectedPlayerDps(b120.requiredRealmIndex, b120.requiredSubStage + 1);
             double boss120Ttk = b120.enemyHp / endgameDps;
-            Assert.That(boss120Ttk, Is.InRange(280.0, 390.0), "Boss 120 HP must stay mathematically synchronized with late-realm Boss curve");
+            Assert.That(boss120Ttk, Is.InRange(1950.0, 2450.0), "Boss 120 HP must stay mathematically synchronized with full hardcore v3 endgame Boss curve");
         }
 
         [Test]
@@ -1256,15 +1257,15 @@ namespace KhiVanChiTu.Remake.Tests
             Assert.That(loaded.graphics.ambienceVolume, Is.EqualTo(0.65f).Within(0.001f));
             Assert.That(loaded.graphics.voiceVolume, Is.EqualTo(0.95f).Within(0.001f));
 
-            // 2. Auto-ducking targets: FullCinematic (Nguyen Anh quote with baked music) drops BGM to 8%
+            // 2. Auto-ducking targets: Studio-clean voices dip BGM/Ambience naturally (no hollow 8% cutoff)
             Assert.That(RemakeAudioService.ResolveDuckMode(RemakeVoiceLineId.RealmNguyenAnh), Is.EqualTo(RemakeVoiceDuckMode.FullCinematic));
             Assert.That(RemakeAudioService.ResolveDuckMode(RemakeVoiceLineId.SkillVanKiem), Is.EqualTo(RemakeVoiceDuckMode.Standard));
             RemakeAudioService.ComputeVoiceDuckTargets(true, RemakeVoiceDuckMode.FullCinematic, out float cinBgm, out float cinAmb);
-            Assert.That(cinBgm, Is.EqualTo(0.08f).Within(0.001f));
-            Assert.That(cinAmb, Is.EqualTo(0.25f).Within(0.001f));
+            Assert.That(cinBgm, Is.EqualTo(0.32f).Within(0.001f));
+            Assert.That(cinAmb, Is.EqualTo(0.40f).Within(0.001f));
             RemakeAudioService.ComputeVoiceDuckTargets(true, RemakeVoiceDuckMode.Standard, out float stdBgm, out float stdAmb);
-            Assert.That(stdBgm, Is.EqualTo(0.40f).Within(0.001f));
-            Assert.That(stdAmb, Is.EqualTo(0.55f).Within(0.001f));
+            Assert.That(stdBgm, Is.EqualTo(0.55f).Within(0.001f));
+            Assert.That(stdAmb, Is.EqualTo(0.65f).Within(0.001f));
             RemakeAudioService.ComputeVoiceDuckTargets(false, RemakeVoiceDuckMode.FullCinematic, out float idleBgm, out float idleAmb);
             Assert.That(idleBgm, Is.EqualTo(1.0f).Within(0.001f));
             Assert.That(idleAmb, Is.EqualTo(1.0f).Within(0.001f));
@@ -1429,6 +1430,93 @@ namespace KhiVanChiTu.Remake.Tests
             var picked = RemakeAudioService.PickNextIdleVoiceLine(last, 2, out int nextIdx);
             Assert.AreNotEqual(last, nextIdx, "Idle voice picker must never repeat the same clip back-to-back");
             Assert.That(picked, Is.EqualTo(RemakeVoiceLineId.IdleLine4));
+        }
+
+        [Test]
+        public void V9_CleanAudioOverhaul_All68VoicesShuffleBagAndAntiFatigueSwordPools()
+        {
+            AudioDropLoader.InvalidateCache();
+
+            // 1. All 34 Female + 34 Male studio voice clips (68 total) load non-null
+            var allVoiceLines = (RemakeVoiceLineId[])Enum.GetValues(typeof(RemakeVoiceLineId));
+            Assert.AreEqual(34, allVoiceLines.Length, "Expected 34 voice line enum values (68 gendered clips total)");
+            foreach (var line in allVoiceLines)
+            {
+                var fClip = AudioDropLoader.LoadVoice(line, RemakeCharacterGender.Female);
+                var mClip = AudioDropLoader.LoadVoice(line, RemakeCharacterGender.Male);
+                Assert.NotNull(fClip, $"Missing Female studio voice clip for {line}");
+                Assert.NotNull(mClip, $"Missing Male studio voice clip for {line}");
+                Assert.Greater(fClip.length, 0.8f, $"Female voice clip {line} unexpectedly short");
+                Assert.Greater(mClip.length, 0.8f, $"Male voice clip {line} unexpectedly short");
+            }
+
+            // 2. All 9 seamless Ambience zones load cleanly
+            foreach (RemakeAmbienceZone z in Enum.GetValues(typeof(RemakeAmbienceZone)))
+            {
+                if (z == RemakeAmbienceZone.None) continue;
+                var amb = AudioDropLoader.LoadAmbience(z);
+                Assert.NotNull(amb, $"Missing Ambience clip for {z}");
+                Assert.Greater(amb.length, 4.0f, $"Ambience {z} should be >= 5s seamless loop");
+            }
+
+            // 3. Original recorded Sword & Lightning SFX (RemakeAudioBank) + Boss Shield & System SFX load cleanly
+            var bank = Resources.Load<RemakeAudioBankSO>("RemakeAudioBank");
+            Assert.NotNull(bank, "Missing RemakeAudioBankSO in Resources");
+            Assert.NotNull(bank.swordHitSfx, "Original swordHitSfx (sword.mp3) must remain wired in RemakeAudioBank");
+            Assert.NotNull(bank.swordMergeSfx, "Original swordMergeSfx (mergesword.mp3) must remain wired in RemakeAudioBank");
+            Assert.NotNull(bank.loiPhatSfx, "Original pre-remake lightning loiPhatSfx (LoiPhat.mp3) must remain wired in RemakeAudioBank");
+            Assert.NotNull(AudioDropLoader.LoadSfx("sfx_boss_shield_activate"));
+            Assert.NotNull(AudioDropLoader.LoadSfx("sfx_boss_shield_hit"));
+            Assert.NotNull(AudioDropLoader.LoadSfx("sfx_boss_shield_break"));
+            Assert.NotNull(AudioDropLoader.LoadSfx("sfx_boss_shield_expire"));
+            Assert.NotNull(AudioDropLoader.LoadSfx("sfx_pvp_invite"));
+
+            // 3b. Breakthrough / Seclusion / Meditation locks Rear Combat Camera from rotating down onto character
+            Assert.IsFalse(MeadowEnvironmentController.ShouldLockRearCamera(false, false, false));
+            Assert.IsTrue(MeadowEnvironmentController.ShouldLockRearCamera(true, false, false), "Tribulation breakthrough must lock rear camera");
+            Assert.IsTrue(MeadowEnvironmentController.ShouldLockRearCamera(false, true, false), "Injury seclusion must lock rear camera");
+            Assert.IsTrue(MeadowEnvironmentController.ShouldLockRearCamera(false, false, true), "Meditation seclusion must lock rear camera");
+
+            // 4. All 7 Major Realms resolve dedicated voice lines & 4 Skills alternate 2 distinct variants
+            for (int r = 1; r <= 7; r++)
+                Assert.IsTrue(RemakeAudioService.ResolveMajorRealmVoiceLine(r).HasValue, $"Major realm {r} missing voice mapping");
+            for (int slot = 0; slot < 4; slot++)
+                Assert.AreNotEqual(
+                    RemakeAudioService.ResolveSkillVoiceLine(slot, false),
+                    RemakeAudioService.ResolveSkillVoiceLine(slot, true),
+                    $"Skill slot {slot} must alternate between two distinct voice variants");
+
+            // 5. Fisher-Yates 6-line Idle Shuffle Bag plays all 6 unique lines before repeating & never repeats boundary
+            var rng = new System.Random(12345);
+            int[] bag = new int[6];
+            int prevLast = -1;
+            for (int round = 0; round < 5; round++)
+            {
+                RemakeAudioService.ShuffleIdleBag(bag, prevLast, rng);
+                Assert.AreEqual(6, new System.Collections.Generic.HashSet<int>(bag).Count, "Shuffle bag must contain all 6 unique idle lines");
+                if (prevLast >= 0)
+                    Assert.AreNotEqual(prevLast, bag[0], "Shuffle bag must never repeat previous round's last line back-to-back");
+                prevLast = bag[5];
+            }
+
+            // 6. Anti-fatigue horde density attenuation & Quiet AFK Combat SFX persistence
+            float lowDense = RemakeAudioService.ComputeFlyingSwordDensityGain(1, false);
+            float highDense = RemakeAudioService.ComputeFlyingSwordDensityGain(7, false);
+            float quietDense = RemakeAudioService.ComputeFlyingSwordDensityGain(7, true);
+            Assert.Greater(lowDense, highDense, "High flying-sword hit density must attenuate volume");
+            Assert.Less(quietDense, highDense, "Quiet AFK Combat SFX mode must further soften flying-sword gain");
+
+            var go = new GameObject("TestQuietCombatSfx");
+            try
+            {
+                var svc = go.AddComponent<GraphicsSettingsService>();
+                svc.SetQuietCombatSfx(true);
+                Assert.IsTrue(SaveService.Load().graphics.quietCombatSfx, "quietCombatSfx toggle must persist in save");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
@@ -1874,12 +1962,13 @@ namespace KhiVanChiTu.Remake.Tests
             string exported = SaveService.ExportSlotJson(0);
             Assert.IsFalse(string.IsNullOrEmpty(exported));
 
-            // Create a newer cloud snapshot with higher realm & timestamp
+            // Create a newer cloud snapshot with higher realm & timestamp (properly signed as from another device)
             var newer = JsonUtility.FromJson<RemakeSaveData>(exported);
             newer.daoName = "CloudTestNewer";
             newer.realmIndex = 4;
             newer.linhThach = 99999;
             newer.lastSavedUtcTicks = System.DateTime.UtcNow.AddMinutes(5).Ticks;
+            newer.integrityChecksum = SaveService.ComputeIntegrityChecksum(newer);
             string newerJson = JsonUtility.ToJson(newer);
 
             Assert.IsTrue(SaveService.ImportSlotJsonIfNewer(0, newerJson), "Newer cloud snapshot must overwrite older local slot");
@@ -2452,6 +2541,312 @@ namespace KhiVanChiTu.Remake.Tests
             double starterRegenPerSec = starterHp * 0.025; // 6.2 HP/s
             double maxIncomingDps1_1 = RemakeHordeManager.MaxHordeAttacksPerSecond * s1_1.enemyDamage; // 3 * 2 = 6.0 HP/s
             Assert.GreaterOrEqual(starterRegenPerSec, maxIncomingDps1_1, "Starter Luyen Khi T1 base regen must sustain max 3 hits/sec at Stage 1-1");
+        }
+
+        [Test]
+        public void V7_BossDurabilityOverhaul_DefenseWardShieldAbsorptionPhaseGatesBurstCapAndAllModes()
+        {
+            // 1. Progressive Two-tier Boss Defense (Gentle onboarding at Realm 0-1 -> Hardcore 60-80% Armor & 30-42% Ward at Realm 3-8)
+            float r0Armor = CultivationTable.GetBossIntrinsicArmorReduction(0);
+            float r1Armor = CultivationTable.GetBossIntrinsicArmorReduction(1);
+            float r3Armor = CultivationTable.GetBossIntrinsicArmorReduction(3);
+            float r8Armor = CultivationTable.GetBossIntrinsicArmorReduction(8);
+            float r0Ward = CultivationTable.GetBossInnateWardReduction(0);
+            float r3Ward = CultivationTable.GetBossInnateWardReduction(3);
+            float r8Ward = CultivationTable.GetBossInnateWardReduction(8);
+            Assert.That(r0Armor, Is.InRange(0.18f, 0.24f), "Act 1 Boss Armor must stay gentle (~20%) for new players");
+            Assert.That(r1Armor, Is.InRange(0.30f, 0.38f), "Act 2 Boss Armor must ramp moderately (~34%)");
+            Assert.That(r3Armor, Is.InRange(0.58f, 0.62f), "Mid-game Nguyen Anh Boss Armor must reach ~60%");
+            Assert.That(r8Armor, Is.InRange(0.78f, 0.82f), "Endgame Boss Armor must reach ~80%");
+            Assert.That(r0Ward, Is.InRange(0.03f, 0.08f), "Act 1 Boss Dao Uy Ward must stay light (~5%)");
+            Assert.That(r3Ward, Is.InRange(0.28f, 0.32f), "Nguyen Anh Boss Dao Uy Ward must reach ~30%");
+            Assert.That(r8Ward, Is.InRange(0.40f, 0.44f), "Endgame Boss Dao Uy Ward must reach ~42%");
+
+            // Even with 100% Player Armor Penetration, Endgame Boss STILL retains 45% of armor + full Dao Uy Ward!
+            double dmgFullPen = CultivationTable.ComputeBossMitigatedDamage(1000.0, 100000.0, r8Armor, r8Ward, 1.0f, false, false, out _);
+            double dmgZeroPen = CultivationTable.ComputeBossMitigatedDamage(1000.0, 100000.0, r8Armor, r8Ward, 0.0f, false, false, out _);
+            Assert.Greater(dmgFullPen, dmgZeroPen * 2.5, "Armor Penetration must still strongly reward piercing Boss armor");
+            Assert.Less(dmgFullPen, 420.0, "100% Armor Penetration must NEVER reduce Endgame Boss defense below 58% combined DR");
+
+            // Breaking Boss Shield strips Dao Uy Ward AND applies +35% vulnerability!
+            double dmgBroken = CultivationTable.ComputeBossMitigatedDamage(1000.0, 100000.0, r8Armor, r8Ward, 1.0f, false, true, out _);
+            Assert.Greater(dmgBroken, dmgFullPen * 2.0, "Shield-Broken state must strip Ward and boost damage dramatically");
+
+            // 2. Boss Shield actively absorbs 88% of HP damage at Realm 3+ (and gentle 62% at Realm 0) while passing full post-ward damage to Shield HP!
+            double dmgShielded = CultivationTable.ComputeBossMitigatedDamage(1000.0, 100000.0, r3Armor, r3Ward, 0.0f, true, false, out double shieldImpact);
+            double dmgUnshielded = CultivationTable.ComputeBossMitigatedDamage(1000.0, 100000.0, r3Armor, r3Ward, 0.0f, false, false, out _);
+            Assert.That(dmgShielded / dmgUnshielded, Is.InRange(0.10, 0.15), "Active Mid/Late Boss Shield must absorb ~88% HP damage");
+            Assert.That(shieldImpact, Is.EqualTo(dmgUnshielded).Within(2.0), "Full post-ward hit must still erode Boss Shield HP");
+            Assert.That(CultivationTable.GetBossShieldAbsorption(0), Is.InRange(0.58f, 0.66f), "Early Boss Shield absorption must stay beginner-friendly (~62%)");
+
+            // 3a. Early Boss (Realm 0 = Act 1-10): gentler caps + SINGLE Phase Shield at 50% HP (no Phase III Enrage wall!)
+            var engGoEarly = new GameObject("TestEngine_V7EarlyBoss");
+            var bossGoEarly = new GameObject("TestBossActor_V7Early");
+            var defEarly = ScriptableObject.CreateInstance<MonsterDefinitionSO>();
+            try
+            {
+                var engine = engGoEarly.AddComponent<GameplayEngine>();
+                SaveService.Current.hasCreatedCharacter = true;
+                SaveService.Current.realmIndex = 0;
+                engine.BindInstanceForTest();
+
+                defEarly.monsterId = "test_v7_early_boss";
+                defEarly.displayName = "Thanh Lâm Yêu Tướng";
+                defEarly.isBoss = true;
+                defEarly.bossEnablePhaseShields = true;
+
+                var actor = bossGoEarly.AddComponent<RemakeMonsterActor>();
+                actor.Spawn(defEarly, 10000.0, 50.0, Vector3.zero, null, null);
+                actor.ConfigureBossEncounter(0);
+                engine.SetActiveBoss(true, defEarly.displayName, 10000.0, 10000.0, 0, 50.0);
+
+                // Early Boss allows up to 16% Max HP single hit (much punchier than 6% endgame cap!)
+                double earlyHit = actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                Assert.That(earlyHit, Is.InRange(1000.0, 1650.0), "Act 1 Boss single hit cap must allow punchy ~16% bursts");
+
+                // Crossing 50% triggers 1 single Phase II shield, and NEVER triggers Phase III Enrage!
+                for (int sec = 0; sec < 4 && actor.BossPhase < 2; sec++)
+                {
+                    actor.AdvanceBossDpsWindowForTest(1.0f);
+                    for (int h = 0; h < 3 && actor.BossPhase < 2; h++)
+                        actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                }
+                Assert.That(actor.BossPhase, Is.EqualTo(2), "Act 1 Boss triggers single Phase II shield at 50% HP");
+                Assert.That(actor.CurrentHp, Is.EqualTo(5000.0).Within(1.0), "Act 1 single Phase gate clamps at 50% HP");
+                Assert.IsFalse(actor.IsBossEnraged, "Act 1 Boss must NOT enter punishing Phase III Enrage");
+            }
+            finally
+            {
+                GameplayEngine.ClearInstanceForTest();
+                UnityEngine.Object.DestroyImmediate(defEarly);
+                UnityEngine.Object.DestroyImmediate(bossGoEarly);
+                UnityEngine.Object.DestroyImmediate(engGoEarly);
+            }
+
+            // 3b. Mid/Late Boss (Realm 3+ = Nguyen Anh -> Do Kiep): Full hardcore 6% cap + 11.5%/s DPS Damper + 2-Phase Gates (70% / 35% Enrage)
+            var engGo = new GameObject("TestEngine_V7Boss");
+            var bossGo = new GameObject("TestBossActor_V7");
+            var def = ScriptableObject.CreateInstance<MonsterDefinitionSO>();
+            try
+            {
+                var engine = engGo.AddComponent<GameplayEngine>();
+                SaveService.Current.hasCreatedCharacter = true;
+                SaveService.Current.realmIndex = 3;
+                engine.BindInstanceForTest();
+
+                def.monsterId = "test_v7_boss";
+                def.displayName = "Thái Cổ Ma Vương";
+                def.isBoss = true;
+                def.visualScale = 1.55f;
+                def.bossEnablePhaseShields = true;
+                def.bossSingleHitSoftCapPct = CultivationTable.BossSingleHitSoftCapPct;
+                def.bossShieldHpRatio = CultivationTable.BossShieldMaxHpRatio;
+                def.bossPhase2Threshold = 0.70f;
+                def.bossPhase3Threshold = 0.35f;
+
+                var actor = bossGo.AddComponent<RemakeMonsterActor>();
+                actor.Spawn(def, 10000.0, 120.0, Vector3.zero, null, null);
+                actor.ConfigureBossEncounter(3);
+                engine.SetActiveBoss(true, def.displayName, 10000.0, 10000.0, 3, 120.0);
+                Assert.That(GameplayEngine.BossTimeLimit, Is.EqualTo(120.0f));
+
+                // Astronomical one-shot attempt MUST be capped at <= 6% Max HP (600)!
+                double dealt1 = actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                Assert.LessOrEqual(dealt1, 600.0, "Single hit on Mid/Late Boss must never exceed 6% hard burst cap");
+
+                // 20 rapid multi-hits inside the SAME 1s window MUST be damped cleanly (~11.5% Max HP/s ceiling!)
+                double totalInOneSec = dealt1;
+                for (int i = 0; i < 19; i++)
+                    totalInOneSec += actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                Assert.LessOrEqual(totalInOneSec, 1200.0, "20 rapid multi-hits in 1s must be damped to ~11.5% Max HP/s (no instant evaporation!)");
+                Assert.That(actor.BossPhase, Is.EqualTo(1), "20 hits inside 1s must NOT skip Phase 1 immediately");
+
+                // Advance combat time cleanly over 3 seconds to cross 70% threshold -> Phase 2 & 30% Shield!
+                for (int sec = 0; sec < 5 && actor.BossPhase < 2; sec++)
+                {
+                    actor.AdvanceBossDpsWindowForTest(1.0f);
+                    for (int h = 0; h < 3 && actor.BossPhase < 2; h++)
+                        actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                }
+                Assert.That(actor.BossPhase, Is.EqualTo(2), "Crossing 70% HP must enter Boss Phase II");
+                Assert.That(actor.CurrentHp, Is.EqualTo(7000.0).Within(1.0), "Phase II gate must clamp Boss HP at 70%");
+                Assert.IsTrue(engine.BossShieldActive, "Entering Phase II must immediately raise Boss Shield");
+
+                // While Shield active, normal hit is absorbed 88%; Active Skill shatters it!
+                actor.AdvanceBossDpsWindowForTest(1.0f);
+                double hpBeforeShieldHit = actor.CurrentHp;
+                actor.ApplyDamage(5000.0, false, Vector3.forward, fromActiveSkill: false);
+                Assert.Less(hpBeforeShieldHit - actor.CurrentHp, 300.0, "Shielded Mid/Late Boss must absorb 88% of HP damage");
+
+                for (int i = 0; i < 6 && engine.BossShieldActive; i++)
+                    actor.ApplyDamage(25000.0, true, Vector3.forward, fromActiveSkill: true);
+                Assert.IsFalse(engine.BossShieldActive, "Active skills must shatter Phase II Boss Shield");
+                Assert.Greater(engine.BossBrokenRemaining, 0f);
+
+                // Push across 35% threshold over combat seconds -> Phase 3 Enrage & Shield activate!
+                for (int sec = 0; sec < 6 && actor.BossPhase < 3; sec++)
+                {
+                    actor.AdvanceBossDpsWindowForTest(1.0f);
+                    for (int h = 0; h < 3 && actor.BossPhase < 3; h++)
+                        actor.ApplyDamage(999_999_999.0, true, Vector3.forward, false);
+                }
+                Assert.That(actor.BossPhase, Is.EqualTo(3), "Crossing 35% HP must enter Boss Phase III Enrage");
+                Assert.IsTrue(actor.IsBossEnraged);
+                Assert.IsTrue(engine.IsBossEnraged);
+                Assert.That(actor.CurrentHp, Is.EqualTo(3500.0).Within(1.0), "Phase III gate must clamp Boss HP at 35%");
+                Assert.IsTrue(engine.BossShieldActive, "Entering Phase III must immediately raise Boss Shield");
+
+                // Natural Shield Expire heals Boss +8% Max HP
+                double hpBeforeExpire = engine.ActiveBossHp;
+                engine.AdvanceBossShieldCycle(4.1f);
+                Assert.IsFalse(engine.BossShieldActive);
+                Assert.Greater(engine.ActiveBossHp, hpBeforeExpire + 700.0, "Unbroken Boss Shield expiry must restore +8% Max HP");
+            }
+            finally
+            {
+                GameplayEngine.ClearInstanceForTest();
+                UnityEngine.Object.DestroyImmediate(def);
+                UnityEngine.Object.DestroyImmediate(bossGo);
+                UnityEngine.Object.DestroyImmediate(engGo);
+            }
+
+            // 4. Progressive Demon Tower, Secret Realm & Re-baked ActStageDatabase.asset curves (gentle early -> hardcore late!)
+            var towerF5 = CultivationTable.GetDemonTowerFloorSpec(5);
+            double towerF5Dps = CultivationTable.EstimateExpectedPlayerDps(CultivationTable.GetDemonTowerFloorRealm(5), 5);
+            Assert.That(towerF5.hp / Math.Max(1.0, towerF5Dps), Is.InRange(100.0, 220.0), "Demon Tower F5 Boss must stay newcomer-friendly (~135x)");
+            Assert.That(CultivationTable.GetDemonTowerBossDefenseTier(5), Is.EqualTo(0), "Demon Tower F5 must use Realm 0 gentle defense tier");
+
+            var towerF50 = CultivationTable.GetDemonTowerFloorSpec(50);
+            double prog50 = 1.4 + (50 - 1) * (7.4 / 99.0);
+            int r50 = Mathf.Clamp((int)Math.Floor(prog50), 1, 8);
+            int s50 = Mathf.Clamp(1 + (int)Math.Floor((prog50 - r50) * 10.0), 1, 10);
+            double towerF50Dps = CultivationTable.EstimateExpectedPlayerDps(r50, s50);
+            Assert.Greater(towerF50.hp / Math.Max(1.0, towerF50Dps), 800.0, "Demon Tower F50 Boss must scale into hardcore tankiness (>= 800x)");
+            Assert.GreaterOrEqual(CultivationTable.GetDemonTowerBossDefenseTier(50), 4, "Demon Tower F50 must use hardcore defense tier >= 4");
+
+            var srBossT1 = CultivationTable.GetSecretRealmBossSpec(RemakeSecretRealmKind.SwordTomb, 1);
+            var srBossT5 = CultivationTable.GetSecretRealmBossSpec(RemakeSecretRealmKind.SwordTomb, 5);
+            Assert.That(srBossT1.bossRealm, Is.EqualTo(1), "Secret Realm T1 Boss must use gentle Truc Co defense tier");
+            Assert.GreaterOrEqual(srBossT5.bossRealm, 6, "Secret Realm T5 Boss must use endgame hardcore defense tier");
+            Assert.Greater(srBossT5.hp, srBossT1.hp * 20.0, "Secret Realm T5 Boss HP must dramatically outscale T1");
+
+            var bakedDb = UnityEditor.AssetDatabase.LoadAssetAtPath<ActStageDatabaseSO>("Assets/_Game/Resources/ActStageDatabase.asset");
+            Assert.IsNotNull(bakedDb);
+            double boss1_10Hp = bakedDb.GetStage(RemakeDifficulty.PhamGioi, 0, 10).enemyHp;
+            Assert.That(boss1_10Hp, Is.InRange(3500.0, 8000.0), "Baked ActStageDatabase Boss 1-10 must be newcomer-friendly (~4.7K HP)");
+            Assert.GreaterOrEqual(bakedDb.GetStage(RemakeDifficulty.TienKiep, 2, 10).enemyHp, 6_500_000_000.0, "Baked ActStageDatabase Boss 120 must stay hardcore >= 6.5B HP");
+        }
+
+        [Test]
+        public void V8_AlchemyBrewProgressAndCleanPvpNpcAppearanceAndSocialSavePref()
+        {
+            // 1. Legacy UV hair/face/robe dye disabled cleanly -> spotless original sculpt + 3D aura preserved!
+            Assert.IsFalse(RemakeCharacterAppearanceController.EnableExperimentalHairAndFace);
+            Assert.IsFalse(RemakeCharacterAppearanceController.EnableExperimentalRobeDye);
+            var pal = CharacterAppearanceCatalog.ResolveOutfitPalette(
+                RemakeCharacterGender.Female, RemakeRarity.Thien, RemakeEquipSet.DanTong, RemakeRarity.Thien, hasEquippedRobe: true);
+            Assert.That(pal.primaryStrength, Is.EqualTo(0f), "Robe primary UV dye strength must be 0 when legacy dye is disabled");
+            Assert.That(pal.accentStrength, Is.EqualTo(0f), "Robe accent UV dye strength must be 0 when legacy dye is disabled");
+            Assert.That(pal.auraTier, Is.EqualTo(3), "High-tier 3D aura halo/motes must stay active");
+            Assert.Greater(pal.rimAuraPower, 0.5f, "High-tier rim glow must stay active");
+
+            // PvP Arena NPC fallback snapshots must carry clean default hair/face/robeSet = 0
+            var npcSnap = PvpFighterSnapshot.BuildFromProfileOrFallback(null, "Tử Tiêu Chân Nhân", "Nguyên Anh T8", 250000, 3, 1, 5, 8);
+            Assert.That(npcSnap.hairStyleId, Is.EqualTo(0));
+            Assert.That(npcSnap.hairColorId, Is.EqualTo(0));
+            Assert.That(npcSnap.faceStyleId, Is.EqualTo(0));
+            Assert.That(npcSnap.robeSet, Is.EqualTo(0));
+            Assert.That(npcSnap.crownTier, Is.EqualTo(0));
+
+            // 2. Social duel invite preference defaults ON in save data
+            var freshSave = RemakeSaveData.CreateDefault(false);
+            Assert.IsTrue(freshSave.allowDuelInvites, "New saves must default allowDuelInvites = true");
+
+            // 3. Alchemy live countdown ticks smoothly from 0 -> 1 and completes cleanly
+            var engGo = new GameObject("TestEngine_V8Alchemy");
+            try
+            {
+                var engine = engGo.AddComponent<GameplayEngine>();
+                var save = SaveService.Current;
+                save.hasCreatedCharacter = true;
+                save.realmIndex = 0;
+                save.subStage = 8; // Unlocks Alchemy (Luyen Khi T7)
+                save.linhThach = 100000;
+                save.herbsByTier[0] = 50;
+                engine.BindInstanceForTest();
+
+                Assert.IsTrue(engine.TryStartBrewPill(0), "Khai Lo must start brewing when unlocked with enough herbs & LT");
+                Assert.IsTrue(engine.IsBrewingPill);
+                Assert.That(engine.BrewProgress01, Is.EqualTo(0f).Within(0.01f));
+
+                engine.AdvanceBrewTimer(GameplayEngine.BrewDuration * 0.5f);
+                Assert.IsTrue(engine.IsBrewingPill);
+                Assert.That(engine.BrewProgress01, Is.InRange(0.45f, 0.55f), "Alchemy BrewProgress01 must advance smoothly mid-brew");
+
+                engine.AdvanceBrewTimer(GameplayEngine.BrewDuration);
+                Assert.IsFalse(engine.IsBrewingPill, "Alchemy brew must complete cleanly after duration elapses");
+            }
+            finally
+            {
+                GameplayEngine.ClearInstanceForTest();
+                UnityEngine.Object.DestroyImmediate(engGo);
+            }
+        }
+
+        [Test]
+        public void V7b_BossPlayerCombatSpacing_PreventsHuggingAndKeepsDuelingDistance()
+        {
+            var bossGo = new GameObject("TestBossSpacing");
+            var def = ScriptableObject.CreateInstance<MonsterDefinitionSO>();
+            try
+            {
+                def.monsterId = "test_boss_spacing";
+                def.isBoss = true;
+                def.visualScale = 1.55f;
+                def.bossPreferredCombatDistance = 0f;
+
+                var actor = bossGo.AddComponent<RemakeMonsterActor>();
+                actor.Spawn(def, 50000.0, 100.0, Vector3.zero, null, null);
+
+                float minSep = actor.GetBossMinSeparationRadius();
+                float prefDist = actor.GetBossPreferredCombatDistance();
+                Assert.GreaterOrEqual(minSep, 3.25f, "Boss minimum personal-space radius must stay >= 3.25m");
+                Assert.GreaterOrEqual(prefDist, 3.95f, "Boss preferred dueling distance must stay >= 3.95m");
+
+                // 1. Hard personal-space enforcement pushes player cleanly outside minSep if too close
+                Vector3 bossPos = new Vector3(0f, 0f, 2f);
+                Vector3 huggingPos = new Vector3(0f, 0f, 1.4f); // only 0.6m from Boss!
+                Vector3 resolved = RemakePlayerActionController.EnforceBossPersonalSpace(huggingPos, bossPos, minSep);
+                float resolvedDist = Vector3.Distance(resolved, bossPos);
+                Assert.GreaterOrEqual(resolvedDist, minSep - 0.02f, "Player must never clip closer than Boss min separation radius");
+
+                // 2. Smart Auto-AI backs off when too close (2.0m), holds steady at 4.0m, approaches when far (6.8m)
+                Vector3 nearPlayer = new Vector3(0f, 0f, 0f);
+                Vector3 tooCloseDir = RemakePlayerActionController.ComputeSmartAutoMoveDirection(
+                    nearPlayer, true, bossPos, 2.0f, Vector3.back, 1, 1f, false,
+                    targetIsBoss: true, bossMinSep: minSep, bossPreferredDist: prefDist);
+                Assert.Less(Vector3.Dot(tooCloseDir.normalized, (bossPos - nearPlayer).normalized), -0.3f,
+                    "Auto-AI standing too close (2.0m) to Boss must step back cleanly");
+
+                Vector3 idealBossPos = new Vector3(0f, 0f, 4.0f);
+                Vector3 idealDir = RemakePlayerActionController.ComputeSmartAutoMoveDirection(
+                    nearPlayer, true, idealBossPos, 4.0f, Vector3.back, 1, 1f, false,
+                    targetIsBoss: true, bossMinSep: minSep, bossPreferredDist: prefDist);
+                Assert.That(idealDir.magnitude, Is.LessThan(0.01f),
+                    "Auto-AI inside preferred Boss dueling band (~4.0m) must hold steady stance");
+
+                Vector3 farBossPos = new Vector3(0f, 0f, 6.8f);
+                Vector3 approachDir = RemakePlayerActionController.ComputeSmartAutoMoveDirection(
+                    nearPlayer, true, farBossPos, 6.8f, Vector3.back, 1, 1f, false,
+                    targetIsBoss: true, bossMinSep: minSep, bossPreferredDist: prefDist);
+                Assert.Greater(Vector3.Dot(approachDir.normalized, (farBossPos - nearPlayer).normalized), 0.7f,
+                    "Auto-AI far from Boss (6.8m) must approach into dueling range");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(def);
+                UnityEngine.Object.DestroyImmediate(bossGo);
+            }
         }
     }
 }
