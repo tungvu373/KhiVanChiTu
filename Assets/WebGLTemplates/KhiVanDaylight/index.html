@@ -1058,6 +1058,18 @@
         });
       }
 
+      window.KhiVanLocalMirror = {
+        get: function (k) {
+          try { return window.localStorage.getItem(String(k || "")) || ""; } catch (_) { return ""; }
+        },
+        set: function (k, v) {
+          try { window.localStorage.setItem(String(k || ""), String(v || "")); return 1; } catch (_) { return 0; }
+        },
+        remove: function (k) {
+          try { window.localStorage.removeItem(String(k || "")); return 1; } catch (_) { return 0; }
+        }
+      };
+
       window.KhiVanWebBridge = {
         openInlineInput: function (go, onChange, onSubmit, onBlur, initialValue, placeholder, maxLength, nx, ny, nw, nh, isLight) {
           if (!inlineEl) return;
@@ -1214,6 +1226,10 @@
       };
       canvas.addEventListener("webglcontextlost", function (e) {
         e.preventDefault();
+        if (window.__khivanSafeModeClearTimer) {
+          clearTimeout(window.__khivanSafeModeClearTimer);
+          window.__khivanSafeModeClearTimer = null;
+        }
         try { sessionStorage.setItem(SAFE_DPR_KEY, "1"); } catch (_) { }
         if (!window.unityInstance) {
           window.__khivanBootContextLost = true;
@@ -1291,14 +1307,31 @@
 
     var ua = navigator.userAgent || "";
     var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    var isMobileBrowser = isIOS || /Android/i.test(ua);
+    var isAndroid = /Android/i.test(ua);
+    var isMobileBrowser = isIOS || isAndroid;
+    var isInAppWebView = /\b(Zalo|FBAN|FBAV|FB_IAB|Instagram|BytedanceWebview|TikTok|Line|MicroMessenger)\b/i.test(ua);
     var iosSafeMode = false;
     try { iosSafeMode = sessionStorage.getItem("khivan-ios-safe-mode") === "1"; } catch (_) { }
 
-    // Probe Software WebGL renderer (SwiftShader / llvmpipe / Basic Render) BEFORE Unity boots
-    // and immediately release the probe context so iOS Safari never leaks a WebGL slot.
-    function detectSoftwareWebGl() {
-      var info = { isSoftware: false, renderer: "" };
+    // Multi-signal hardware profiler (runs BEFORE Unity boots and immediately releases the probe GL context):
+    // Classifies Mobile (iOS + 4-Tier Android + Zalo/FB In-App WebView) AND Desktop (Software / Entry iGPU / Modern iGPU / Discrete GPU).
+    function detectDeviceHardwareProfile() {
+      var info = {
+        isSoftware: false,
+        renderer: "",
+        hasAstc: false,
+        maxTextureSize: 4096,
+        highFloatSupported: true,
+        deviceMemory: Number(navigator.deviceMemory || 0),
+        hardwareConcurrency: Number(navigator.hardwareConcurrency || 0),
+        androidVersion: 0,
+        isInAppWebView: isInAppWebView,
+        deviceTier: 2,
+        desktopGpuClass: 0 // 0=dGPU, 1=Modern iGPU, 2=Entry iGPU, 3=Software
+      };
+      var mVer = ua.match(/Android\s+(\d+)/i);
+      if (mVer) info.androidVersion = parseInt(mVer[1], 10) || 0;
+
       try {
         var probe = document.createElement("canvas");
         probe.width = 1;
@@ -1310,37 +1343,150 @@
           var renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : String(gl.getParameter(gl.RENDERER) || "");
           info.renderer = renderer;
           info.isSoftware = /SwiftShader|llvmpipe|Software|Basic Render|Mesa OffScreen/i.test(renderer);
+          info.hasAstc = Boolean(gl.getExtension("WEBGL_compressed_texture_astc"));
+          info.maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
+          try {
+            var hf = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+            info.highFloatSupported = !hf || hf.precision > 0;
+          } catch (_) { }
           var lose = gl.getExtension("WEBGL_lose_context");
           if (lose) lose.loseContext();
         }
       } catch (_) { }
+
+      var rawDpr = window.devicePixelRatio || 1;
+      var minScreen = Math.min(screen.width || window.innerWidth || 0, screen.height || window.innerHeight || 0);
+      var r = info.renderer || "";
+
+      if (info.isSoftware) {
+        info.deviceTier = 0;
+        info.desktopGpuClass = 3;
+        return info;
+      }
+
+      if (isMobileBrowser) {
+        info.desktopGpuClass = 0;
+        if (isIOS) {
+          var isIpad = /iPad/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) || minScreen >= 768;
+          var isLegacyIphone = !isIpad && ((minScreen > 0 && minScreen <= 375 && rawDpr <= 2) || !info.hasAstc);
+          var isMidIphone = !isIpad && !isLegacyIphone && (minScreen <= 389 || rawDpr < 3);
+          info.deviceTier = isIpad ? 3 : (isLegacyIphone ? 0 : (isMidIphone ? 1 : 2));
+        } else {
+          // Android 4-tier classifier: handles Chrome W3C deviceMemory bucket (0.25, 0.5, 1, 2, 4, 8),
+          // ANGLE-wrapped GPU strings, Unisoc Mali-G57 MP1, Adreno 610, PowerVR, and masked WebViews.
+          var entryGpuRe = /Adreno[^0-9]*(3\d\d|4\d\d|5\d\d|610|612|613|702)\b|Mali-(4\d\d|T[678]\d\d|G31|G51|G52)\b|Mali-G57\s*MP1\b|PowerVR\s*(GE8|Rogue|SGX)|IMG8322|Vivante|VideoCore/i;
+          var flagshipGpuRe = /Adreno[^0-9]*(730|740|750|83\d|84\d)\b|Mali-G71[05]|Mali-G720|Immortalis-G|Xclipse\s*(920|940|950)/i;
+          var upperMidGpuRe = /Adreno[^0-9]*(640|642|650|660|720|725|732)\b|Mali-(G77|G78|G610|G615)\b/i;
+          var lowerMidGpuRe = /Adreno[^0-9]*(615|616|618|619|620|710)\b|Mali-(G57|G68|G71|G72|G76)\b|Xclipse\s*530/i;
+          var mem = info.deviceMemory;
+          var cores = info.hardwareConcurrency;
+          var aver = info.androidVersion;
+
+          if (!info.hasAstc || info.maxTextureSize < 4096 || !info.highFloatSupported ||
+              (mem > 0 && mem <= 2) || (cores > 0 && cores <= 4) ||
+              (aver > 0 && aver <= 10) || entryGpuRe.test(r)) {
+            info.deviceTier = 0;
+          } else if (mem >= 8 && flagshipGpuRe.test(r)) {
+            info.deviceTier = 3;
+          } else if (upperMidGpuRe.test(r) && (mem === 0 || mem >= 6 || (mem === 4 && cores >= 8))) {
+            info.deviceTier = 2;
+          } else if (lowerMidGpuRe.test(r)) {
+            info.deviceTier = (mem === 4 && aver > 0 && aver <= 11 && cores <= 6) ? 0 : 1;
+          } else {
+            if (mem >= 8 && cores >= 8) info.deviceTier = 2;
+            else if (mem === 4 && cores >= 8 && (aver === 0 || aver >= 12)) info.deviceTier = 1;
+            else info.deviceTier = 0;
+          }
+        }
+        // In-App Browsers (Zalo/FB/Messenger/TikTok) share host app RAM (~35-40% tighter OOM ceiling)
+        if (isInAppWebView) info.deviceTier = Math.max(0, info.deviceTier - 1);
+        if (iosSafeMode && !isIOS) info.deviceTier = 0;
+      } else {
+        // Desktop PC / Laptop classifier (detects Discrete GPU vs Modern iGPU vs Entry Office iGPU)
+        var discreteRe = /NVIDIA|GeForce|RTX|GTX|Quadro|Radeon\s+RX|Radeon\s+Pro|Arc\s*\(?TM\)?\s*A\d{3}|Intel.*Arc\s*A\d{3}/i;
+        var modernIgpuRe = /Iris\s*\(?R\)?\s*(Plus|Xe)|Intel.*Arc|Radeon[^0-9]*(660M|680M|740M|760M|780M|880M|890M)|Apple\s*M[1-9]/i;
+        var entryIgpuRe = /Intel.*(HD|UHD)\s*Graphics|Radeon[^0-9]*(Vega\s*[3678]|R[2-7])\b|AMD\s*Radeon\(TM\)\s*Graphics/i;
+
+        if (discreteRe.test(r)) {
+          info.desktopGpuClass = 0;
+          info.deviceTier = 3;
+        } else if (modernIgpuRe.test(r)) {
+          info.desktopGpuClass = 1;
+          info.deviceTier = 2;
+        } else if (entryIgpuRe.test(r) || (info.deviceMemory > 0 && info.deviceMemory <= 4) || (info.hardwareConcurrency > 0 && info.hardwareConcurrency <= 4)) {
+          info.desktopGpuClass = 2;
+          info.deviceTier = 1;
+        } else {
+          info.desktopGpuClass = 1;
+          info.deviceTier = 2;
+        }
+      }
       return info;
     }
 
-    var gpuProbe = detectSoftwareWebGl();
+    var gpuProbe = detectDeviceHardwareProfile();
     window.KhiVanIsSoftwareGpu = gpuProbe.isSoftware;
     window.KhiVanWebGlRenderer = gpuProbe.renderer;
+    window.KhiVanDeviceTier = gpuProbe.deviceTier;
+    window.KhiVanDesktopGpuClass = gpuProbe.desktopGpuClass;
+    window.KhiVanIsInAppWebView = gpuProbe.isInAppWebView;
     if (gpuProbe.isSoftware && swGpuBadgeEl) {
       swGpuBadgeEl.style.display = "block";
       swGpuBadgeEl.textContent = "Phát hiện trình duyệt đang tắt GPU · Tự động tối ưu Chế Độ Siêu Nhẹ (có hướng dẫn bật 60 FPS trong game)";
     }
 
-    // iOS Safari enforces a strict ~250-320 MB WebContent+GPU Jetsam ceiling.
-    // Software WebGL (GPU acceleration OFF on laptop browsers) caps DPR to 0.68 to cut CPU pixel rasterization by ~68%!
+    // Tiered DPR & pixel ceiling:
+    // - Keeps iPhone 12 Pro Max (Tier 2) crisp above 540x960 UI ref (~620x1342, ~832K px) well below iOS Jetsam ceiling.
+    // - Protects Low-End Android (Tier 0, <=520K px) and Office Laptops with Entry iGPU (1.0 DPR, <=1600x900).
     function computeOptimalDpr() {
       if (gpuProbe.isSoftware) return isMobileBrowser ? 0.65 : 0.68;
       var raw = window.devicePixelRatio || 1;
-      if (isIOS) return iosSafeMode ? 0.85 : 1.0;
-      if (isMobileBrowser) return iosSafeMode ? 1.0 : Math.min(raw, 1.25);
-      var capped = Math.min(raw, 1.25);
-      var cssW = Math.max(1, window.innerWidth || 1280);
-      var cssH = Math.max(1, window.innerHeight || 720);
+      var cssW = Math.max(1, window.innerWidth || (isMobileBrowser ? 390 : 1280));
+      var cssH = Math.max(1, window.innerHeight || (isMobileBrowser ? 844 : 720));
+      var capped = 1.0;
       var maxPixels = 1920 * 1080;
+      var minFloor = 0.85;
+
+      if (isMobileBrowser) {
+        if (isIOS && iosSafeMode) {
+          capped = Math.min(raw, 1.25);
+          maxPixels = 680000;
+          minFloor = 1.0;
+        } else if (gpuProbe.deviceTier <= 0) {
+          capped = Math.min(raw, 1.10);
+          maxPixels = 520000;
+          minFloor = 0.90;
+        } else if (gpuProbe.deviceTier === 1) {
+          capped = Math.min(raw, 1.35);
+          maxPixels = 760000;
+          minFloor = 1.0;
+        } else if (gpuProbe.deviceTier === 2) {
+          capped = Math.min(raw, 1.50);
+          maxPixels = 920000;
+          minFloor = 1.15;
+        } else {
+          capped = Math.min(raw, 1.65);
+          maxPixels = 1150000;
+          minFloor = 1.20;
+        }
+      } else {
+        if (gpuProbe.desktopGpuClass === 2) {
+          capped = 1.0;
+          maxPixels = 1600 * 900;
+        } else if (gpuProbe.desktopGpuClass === 1) {
+          capped = Math.min(raw, 1.15);
+          maxPixels = 1920 * 1080;
+        } else {
+          capped = Math.min(raw, 1.25);
+          maxPixels = 1920 * 1080;
+        }
+      }
+
       var scaledPixels = (cssW * capped) * (cssH * capped);
       if (scaledPixels > maxPixels) {
-        capped = Math.max(0.85, Math.sqrt(maxPixels / (cssW * cssH)));
+        capped = Math.max(minFloor, Math.sqrt(maxPixels / (cssW * cssH)));
       }
-      return capped;
+      return Math.round(capped * 100) / 100;
     }
     var buildUrl = "Build";
     var loaderUrl = buildUrl + "/{{{ LOADER_FILENAME }}}";
@@ -1429,6 +1575,13 @@
         stopLoadingMiniGame();
         loadingOverlay.style.opacity = "0";
         setTimeout(function () { loadingOverlay.style.display = "none"; }, 310);
+        // Auto-clear transient safe-mode flag after 45s of healthy gameplay so a single glitch never locks low DPR forever
+        if (iosSafeMode) {
+          window.__khivanSafeModeClearTimer = setTimeout(function () {
+            try { sessionStorage.removeItem("khivan-ios-safe-mode"); } catch (_) { }
+            window.__khivanSafeModeClearTimer = null;
+          }, 45000);
+        }
       }).catch(showFriendlyBootRecovery);
     };
     document.body.appendChild(script);

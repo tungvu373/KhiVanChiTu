@@ -57,6 +57,7 @@ namespace KhiVanChiTu.Remake
         public event Action<int, int, string> OnWaveStarted;
         public event Action OnBossShieldStateChanged;
         public event Action<RemakeBossShieldEventKind> OnBossShieldTransition;
+        public event Action<double> OnBossHealRequested;
         public event Action<RemakeRevealRecord> OnRevealReady;
         public event Action<RemakeRevealRecord> OnPendingRevealQueued;
         public event Action<RemakeBossClearChoicePayload> OnBossFirstClearChoiceRequested;
@@ -471,8 +472,12 @@ namespace KhiVanChiTu.Remake
         public string ActiveBossName { get; private set; }
         public double ActiveBossHp { get; private set; }
         public double ActiveBossMaxHp { get; private set; }
+        public int ActiveBossPhase { get; private set; } = 1;
+        public bool IsBossEnraged => HasActiveBoss && ActiveBossPhase >= 3;
+        public int ActiveBossRealmIndex { get; private set; }
+        public double ActiveBossBaseDamage { get; private set; }
         public float ActiveBossTimeRemaining { get; private set; }
-        public const float BossTimeLimit = 60.0f;
+        public const float BossTimeLimit = 120.0f;
         public const float DemonTowerTimeLimit = 180f;   // 3 minutes for 3-stage linear floor (A -> B -> C)
         public const float SecretRealmTimeLimit = 300f;  // 5 minutes for 4-stage linear realm (A -> B -> C -> Boss)
 
@@ -601,6 +606,15 @@ namespace KhiVanChiTu.Remake
         public static void ClearInstanceForTest()
         {
             if (!Application.isPlaying) Instance = null;
+        }
+
+        public void BindInstanceForTest()
+        {
+            if (!Application.isPlaying)
+            {
+                Instance = this;
+                RecomputePlayerVitals(true);
+            }
         }
 #endif
 
@@ -935,7 +949,7 @@ namespace KhiVanChiTu.Remake
                 }
             }
 
-            // Boss 60s timeout & V3 Tactical Boss Shield-Break cycle
+            // Boss 120s timeout (Campaign) & V3/V7 Tactical Boss Shield-Break cycle across ALL 3 arena modes!
             if (ActiveArenaMode == RemakeArenaMode.Campaign && HasActiveBoss)
             {
                 _bossFightElapsedSec += dt;
@@ -943,7 +957,7 @@ namespace KhiVanChiTu.Remake
                 if (ActiveBossTimeRemaining <= 0f)
                 {
                     ResetBossShieldState();
-                    BeginPlayerRespawn("Hết 60 giây khiêu chiến Thủ Lĩnh! Hồi sinh để tái chiến Thủ Lĩnh.");
+                    BeginPlayerRespawn("Hết 120 giây khiêu chiến Thủ Lĩnh! Hồi sinh để tái chiến Thủ Lĩnh.");
                 }
                 else
                 {
@@ -952,6 +966,11 @@ namespace KhiVanChiTu.Remake
             }
             else if (ActiveArenaMode != RemakeArenaMode.Campaign && ActiveArenaMode != RemakeArenaMode.PvpDuel)
             {
+                if (HasActiveBoss)
+                {
+                    _bossFightElapsedSec += dt;
+                    AdvanceBossShieldCycle(dt);
+                }
                 ChallengeModeTimeRemaining -= dt;
                 if (ChallengeModeTimeRemaining <= 0f)
                 {
@@ -1803,6 +1822,8 @@ namespace KhiVanChiTu.Remake
                 save.codexSwordsMask |= (1 << Mathf.Clamp(dropLevel - 1, 0, 9));
                 if (save.codexSwordsMask != prevSwMask) InvalidateStatCache();
                 RemakeAudioService.Instance?.PlayLootRare();
+                if (dropLevel >= 3)
+                    RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.LootRare, save.gender);
                 OnTutorialEmbryoCollected?.Invoke(isTutorialEmbryo, dropLevel);
                 Notify(RemakeNotifyCategory.LootDrop, overflowed
                     ? $"Nhặt Phôi Kiếm Cấp {dropLevel} (Kho đầy → Hòm Lưu Trữ)!"
@@ -1840,6 +1861,7 @@ namespace KhiVanChiTu.Remake
             // - Boss X-10 win -> unlock next linear stage, stay on Boss X-10 & repeat Boss continuously!
             if (wasBoss)
             {
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.BossDefeated, save.gender);
                 if (stage.actIndex == 0 && stage.stageNumber == 10) save.bossAct1Cleared = true;
                 int prevBossMask = save.codexBossesMask;
                 save.codexBossesMask |= (1 << Mathf.Clamp(stage.actIndex, 0, 2));
@@ -1939,19 +1961,33 @@ namespace KhiVanChiTu.Remake
             EmitKillEvents(true, true, true);
         }
 
-        public void SetActiveBoss(bool active, string bossName, double hp, double maxHp)
+        public void SetActiveBoss(bool active, string bossName, double hp, double maxHp, int bossRealmIndex = -1, double bossBaseDamage = -1.0)
         {
             if (active && !HasActiveBoss)
             {
                 _bossFightElapsedSec = 0f;
                 ActiveBossTimeRemaining = BossTimeLimit;
+                ActiveBossPhase = 1;
+                ActiveBossRealmIndex = bossRealmIndex >= 0
+                    ? bossRealmIndex
+                    : (SaveService.Current != null ? SaveService.Current.realmIndex : 0);
+                ActiveBossBaseDamage = bossBaseDamage > 0.0
+                    ? bossBaseDamage
+                    : (GetCurrentStageSpec()?.enemyDamage ?? 10.0);
                 ResetBossShieldState();
                 _bossShieldCooldown = 10f;
                 RemakeAudioService.Instance?.PlayBossMusic();
                 RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.BossEncounter, SaveService.Current.gender);
             }
+            else if (active)
+            {
+                if (bossRealmIndex >= 0) ActiveBossRealmIndex = bossRealmIndex;
+                if (bossBaseDamage > 0.0) ActiveBossBaseDamage = bossBaseDamage;
+            }
             else if (!active && HasActiveBoss)
             {
+                ActiveBossPhase = 1;
+                ActiveBossBaseDamage = 0.0;
                 ResetBossShieldState();
                 if (ActiveArenaMode == RemakeArenaMode.Campaign)
                     RemakeAudioService.Instance?.PlayGameMusic();
@@ -1961,6 +1997,47 @@ namespace KhiVanChiTu.Remake
             ActiveBossHp = Math.Max(0, hp);
             ActiveBossMaxHp = Math.Max(1, maxHp);
             OnBossStatusUpdated?.Invoke(active ? bossName : null, ActiveBossHp, ActiveBossMaxHp);
+        }
+
+        public bool TryTriggerPhaseBossShield(int newPhase, float shieldHpRatio = CultivationTable.BossShieldMaxHpRatio)
+        {
+            if (!HasActiveBoss || ActiveBossMaxHp <= 0) return false;
+            int clampedPhase = Mathf.Clamp(newPhase, 1, 3);
+            if (clampedPhase > ActiveBossPhase)
+                ActiveBossPhase = clampedPhase;
+
+            if (clampedPhase >= 3)
+            {
+                Notify(RemakeNotifyCategory.BossCombat,
+                    $"{ActiveBossName} bước vào CUỒNG BẠO (Pha III)! +28% Công & Tung chiêu nhanh hơn!",
+                    true, RemakeNotifyZone.GrandTop);
+            }
+
+            if (BossShieldActive)
+            {
+                OnBossStatusUpdated?.Invoke(ActiveBossName, ActiveBossHp, ActiveBossMaxHp);
+                OnBossShieldStateChanged?.Invoke();
+                return false;
+            }
+
+            BossBrokenRemaining = 0f;
+            _wasBossStunnedLastTick = false;
+            BossShieldActive = true;
+            float ratio = Mathf.Clamp(shieldHpRatio, 0.10f, 0.40f);
+            BossShieldMaxHp = Math.Max(20.0, Math.Round(ActiveBossMaxHp * ratio));
+            BossShieldHp = BossShieldMaxHp;
+            BossShieldTimeRemaining = 4.0f;
+            _bossShieldCooldown = 14f;
+            RemakeAudioService.Instance?.PlayBossShieldActivate();
+            string phaseTag = clampedPhase >= 3 ? "Pha III Cuồng Bạo" : "Pha II";
+            int absorbPct = Mathf.RoundToInt(CultivationTable.GetBossShieldAbsorption(ActiveBossRealmIndex) * 100f);
+            Notify(RemakeNotifyCategory.BossCombat,
+                $"Thủ Lĩnh chuyển {phaseTag} — mở Hộ Thể Linh Thuẫn (Chặn {absorbPct}% ST trong 4s)! Tung Kỹ Năng để Phá Phòng!",
+                false, RemakeNotifyZone.CombatTicker);
+            OnBossStatusUpdated?.Invoke(ActiveBossName, ActiveBossHp, ActiveBossMaxHp);
+            OnBossShieldTransition?.Invoke(RemakeBossShieldEventKind.Activated);
+            OnBossShieldStateChanged?.Invoke();
+            return true;
         }
 
         private void ResetBossShieldState()
@@ -2001,11 +2078,18 @@ namespace KhiVanChiTu.Remake
                     BossShieldActive = false;
                     BossShieldHp = 0;
                     _bossShieldCooldown = 13f;
-                    // Shield expired naturally -> shards contract inward, Boss slams!
+                    // Shield expired naturally -> shards contract inward, Boss slams & restores 6% Max HP!
                     RemakeAudioService.Instance?.PlayBossShieldExpire();
-                    var stage = GetCurrentStageSpec();
-                    OnPlayerDamaged(stage.enemyDamage * 1.45);
-                    Notify(RemakeNotifyCategory.BossCombat, "Thủ Lĩnh bùng phát Yêu Lực! Hãy dùng Kỹ Năng hoặc Phá Giáp khi Khiên xuất hiện!", true, RemakeNotifyZone.CombatTicker);
+                    double slamBase = ActiveBossBaseDamage > 0.0 ? ActiveBossBaseDamage : (GetCurrentStageSpec()?.enemyDamage ?? 10.0);
+                    OnPlayerDamaged(slamBase * 1.45);
+                    if (ActiveBossMaxHp > 0 && ActiveBossHp > 0)
+                    {
+                        double healAmt = Math.Max(1.0, Math.Round(ActiveBossMaxHp * CultivationTable.BossShieldExpireHealRatio));
+                        ActiveBossHp = Math.Min(ActiveBossMaxHp, ActiveBossHp + healAmt);
+                        OnBossHealRequested?.Invoke(healAmt);
+                        OnBossStatusUpdated?.Invoke(ActiveBossName, ActiveBossHp, ActiveBossMaxHp);
+                    }
+                    Notify(RemakeNotifyCategory.BossCombat, "Hộ Thể bùng phát Yêu Lực (+8% hồi máu Boss)! Hãy dùng Kỹ Năng phá khiên kịp lúc!", true, RemakeNotifyZone.CombatTicker);
                     OnBossShieldTransition?.Invoke(RemakeBossShieldEventKind.Expired);
                     OnBossShieldStateChanged?.Invoke();
                 }
@@ -2015,11 +2099,11 @@ namespace KhiVanChiTu.Remake
             if (_bossShieldCooldown <= 0f && ActiveBossMaxHp > 0 && ActiveBossHp > ActiveBossMaxHp * 0.12)
             {
                 BossShieldActive = true;
-                BossShieldMaxHp = Math.Max(20, Math.Round(ActiveBossMaxHp * 0.11));
+                BossShieldMaxHp = Math.Max(20, Math.Round(ActiveBossMaxHp * CultivationTable.BossShieldMaxHpRatio));
                 BossShieldHp = BossShieldMaxHp;
                 BossShieldTimeRemaining = 4.0f;
                 RemakeAudioService.Instance?.PlayBossShieldActivate();
-                Notify(RemakeNotifyCategory.BossCombat, "Thủ Lĩnh mở Khiên Yêu Lực (4s)! Tung Kỹ Năng để Phá Phòng!", false, RemakeNotifyZone.CombatTicker);
+                Notify(RemakeNotifyCategory.BossCombat, "Thủ Lĩnh mở Hộ Thể Linh Thuẫn (Chặn 88% ST · 4s)! Tung Kỹ Năng để Phá Phòng!", false, RemakeNotifyZone.CombatTicker);
                 OnBossShieldTransition?.Invoke(RemakeBossShieldEventKind.Activated);
                 OnBossShieldStateChanged?.Invoke();
             }
@@ -2370,7 +2454,12 @@ namespace KhiVanChiTu.Remake
                 if (save.mainQuestIndex == 1) save.mainQuestProgress = 1;
 
                 double newSwordDmg = Math.Round(CultivationTable.CalculateSwordDamage(newLevel));
-                if (!holdImmediateFeedback) RemakeAudioService.Instance?.PlayMergeResult(true);
+                if (!holdImmediateFeedback)
+                {
+                    RemakeAudioService.Instance?.PlayMergeResult(true);
+                    if (newLevel >= 2)
+                        RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.SwordMergeSuccess, save.gender);
+                }
                 RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
                 OnSwordMergeResolved?.Invoke(true, newLevel, 0f);
                 if (!holdImmediateFeedback)
@@ -2521,6 +2610,8 @@ namespace KhiVanChiTu.Remake
                 if (!_suppressNestedReveal)
                 {
                     RemakeAudioService.Instance?.PlayMergeResult(true);
+                    if (newLevel >= 2)
+                        RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.SwordMergeSuccess, save.gender);
                     RemakeArenaController.Instance?.SyncPlayerSwordsVisual();
                     Notify(RemakeNotifyCategory.SwordPath, $"Ghép thành công Kiếm Cấp {newLevel}!");
                 }
@@ -2842,6 +2933,8 @@ namespace KhiVanChiTu.Remake
             EmitReveal(rec);
 
             RemakeAudioService.Instance?.PlayAlchemyOutcome(success);
+            if (success)
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.AlchemySuccess, save.gender);
             SaveService.Save();
             OnStatsChanged?.Invoke();
             OnQuestOrTutorialChanged?.Invoke();
@@ -3106,6 +3199,8 @@ namespace KhiVanChiTu.Remake
             if (wasBoss || rarity >= RemakeRarity.Linh)
             {
                 RemakeAudioService.Instance?.PlayLootRare();
+                if (rarity >= RemakeRarity.Huyen)
+                    RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.LootRare, save.gender);
                 Notify(RemakeNotifyCategory.LootDrop, $"Nhặt {CultivationTable.GetEquipSlotName(item.slot)} [{CultivationTable.GetRarityName(rarity)}]!", false, RemakeNotifyZone.CombatTicker);
             }
             return rarity;

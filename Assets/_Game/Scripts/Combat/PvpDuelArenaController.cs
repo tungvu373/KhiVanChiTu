@@ -525,6 +525,8 @@ namespace KhiVanChiTu.Remake
 
         private IEnumerator DuelPlaybackRoutine(PvpBattleReport report)
         {
+            if (SaveService.Current != null)
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.PvpDuelStart, SaveService.Current.gender);
             yield return WaitScaled(0.85f);
 
             for (int i = 0; i < report.turns.Count; i++)
@@ -595,7 +597,7 @@ namespace KhiVanChiTu.Remake
                     vfx?.SpawnSwordHit(defHome + Vector3.up * 0.9f, false, (defHome - strikePos).normalized);
                     RemakeCombatFeelController.EnsureCreated().TriggerWhiteHitFlash(defRoot, 0.048f);
                     RemakeCombatFeelController.Instance?.RequestImpactCallout(defHome + Vector3.up * 1.55f, "XOẸT!", new Color(0.95f, 0.98f, 1f), 1.05f, bypassThrottle: true);
-                    RemakeAudioService.Instance?.PlaySwordHit();
+                    RemakeAudioService.Instance?.PlayMeleeSlash(0);
 
                     yield return WaitScaled(0.30f);
                     if (_skipRequested) break;
@@ -748,6 +750,8 @@ namespace KhiVanChiTu.Remake
                 OnDuelTurnPlayed?.Invoke(report, report.turns[report.turns.Count - 1], Vector3.zero);
 
             IsDuelRunning = false;
+            if (report.playerWon && SaveService.Current != null)
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.PvpDuelWin, SaveService.Current.gender);
             GameplayEngine.Instance?.FinalizePvpDuelResult(report);
             OnDuelFinished?.Invoke(report);
         }
@@ -807,7 +811,7 @@ namespace KhiVanChiTu.Remake
 
             // Clash Spark Impact + Shatter Destroyed Blades!
             var vfx = RemakeVfxPool.Instance;
-            RemakeAudioService.Instance?.PlaySwordHit();
+            RemakeAudioService.Instance?.PlaySwordClash();
             vfx?.TriggerHitStop(0.042f);
             RemakeCombatFeelController.Instance?.RequestImpactCallout(_scratchClashPts[0] + Vector3.up * 0.65f, "KENG!", new Color(0.95f, 0.92f, 0.45f), 1.18f, bypassThrottle: true);
             TriggerShake(0.12f, 0.14f);
@@ -934,7 +938,7 @@ namespace KhiVanChiTu.Remake
             }
             else
             {
-                RemakeAudioService.Instance?.PlaySwordHit();
+                RemakeAudioService.Instance?.PlayMeleeSlash(-1);
                 if (act.actionKind != PvpActionKind.BasicSwordCombo) TriggerShake(0.14f, 0.16f);
             }
             OnDuelTurnPlayed?.Invoke(report, act, hitWorldPos);

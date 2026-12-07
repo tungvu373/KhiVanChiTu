@@ -11,13 +11,16 @@ local COLLECTION_AUTH          = "khivan_accounts"
 local COLLECTION_EMAIL         = "khivan_emails"
 local COLLECTION_USER_META     = "khivan_user_meta"
 
-local CHAT_RATE_LIMIT_MS       = 2500
-local DM_RATE_LIMIT_MS         = 1500
-local MAX_SLOT_BYTES           = 131072
-local SNAPSHOT_INTERVAL_MS     = 30 * 60 * 1000
-local MAX_ROLLING_SNAPSHOTS    = 5
-local TRASH_RETENTION_MS       = 7 * 24 * 60 * 60 * 1000
-local MAX_HOPHAP_DAILY_ASSISTS = 15
+local CHAT_RATE_LIMIT_MS         = 2500
+local DM_RATE_LIMIT_MS           = 1500
+local MAX_SLOT_BYTES             = 131072
+local SNAPSHOT_INTERVAL_MS       = 30 * 60 * 1000
+local MAX_ROLLING_SNAPSHOTS      = 5
+local TRASH_RETENTION_MS         = 7 * 24 * 60 * 60 * 1000
+local MAX_HOPHAP_DAILY_ASSISTS   = 15
+local ONLINE_PRESENCE_TTL_MS     = 35000
+local PRESENCE_WRITE_THROTTLE_MS = 10000
+local DUEL_TARGET_COOLDOWN_GAP_MS = 5000
 
 -- =========================================================
 -- 1. LEADERBOARDS (AUTHORITATIVE SERVER-VALIDATED BOARDS)
@@ -701,45 +704,67 @@ local function rpc_internal_confirm_reset(context, payload)
     local code = tostring(req.code or "")
     local is_rec = req.isRecoveryCode == true
     local new_pw = tostring(req.newPassword or "")
+    local now_ms = nk.time()
 
-    local meta = read_storage(COLLECTION_USER_META, "meta", uid) or {}
-    if is_rec then
-        if not meta.recoveryHash or meta.recoveryHash == "" then
-            return nk.json_encode({ ok = false, code = "AUTH_OTP_INVALID", field = "otp", message = "Tài khoản này chưa có Mã Khôi Phục 1 Lần." })
+    -- Atomic OCC verification & burn: eliminates concurrent OTP brute-force race beyond 5 attempts!
+    -- Return error table via update_storage_atomic's 3rd value so uncommitted OCC retries NEVER leak AUTH_OTP_INVALID!
+    local target_email_hint = nil
+    local atomic_ok, err_or_meta = update_storage_atomic(COLLECTION_USER_META, "meta", uid, 0, function(cur_meta)
+        target_email_hint = nil
+        local m = cur_meta or {}
+        if is_rec then
+            if not m.recoveryHash or m.recoveryHash == "" then
+                return m, false, { ok = false, code = "AUTH_OTP_INVALID", field = "otp", message = "Tài khoản này chưa có Mã Khôi Phục 1 Lần." }
+            end
+            local cand = nk.sha256_hash((m.recoverySalt or "") .. ":" .. code)
+            if cand ~= m.recoveryHash then
+                return m, false, { ok = false, code = "AUTH_OTP_INVALID", field = "otp", message = "Mã Khôi Phục 1 Lần không chính xác." }
+            end
+            m.recoveryHash = ""
+            m.recoverySalt = ""
+            target_email_hint = m.email
+            return m, true, nil
+        else
+            local exp = tonumber(m.otpExpiresAtMs) or 0
+            local left = tonumber(m.otpAttemptsLeft) or 0
+            if not m.otpHash or m.otpHash == "" or exp <= now_ms or left <= 0 then
+                return m, false, { ok = false, code = "AUTH_OTP_EXPIRED", field = "otp", message = "Mã xác nhận 6 số đã hết hạn hoặc vượt quá 5 lần nhập sai. Hãy yêu cầu mã mới." }
+            end
+            local cand = nk.sha256_hash((m.otpSalt or "") .. ":" .. code)
+            if cand ~= m.otpHash then
+                local next_left = math.max(0, left - 1)
+                m.otpAttemptsLeft = next_left
+                if next_left <= 0 then
+                    m.otpHash = ""
+                    m.otpSalt = ""
+                    m.otpExpiresAtMs = 0
+                end
+                -- MUST commit decremented attempt counter via OCC so parallel guesses cannot bypass 5-try cap!
+                return m, true, {
+                    ok = false,
+                    code = "AUTH_OTP_INVALID",
+                    field = "otp",
+                    remainingAttempts = next_left,
+                    message = "Mã xác nhận 6 số chưa đúng (còn " .. tostring(next_left) .. " lần thử)."
+                }
+            end
+            m.otpHash = ""
+            m.otpSalt = ""
+            m.otpExpiresAtMs = 0
+            m.otpAttemptsLeft = 0
+            target_email_hint = m.email
+            return m, true, nil
         end
-        local cand = nk.sha256_hash((meta.recoverySalt or "") .. ":" .. code)
-        if cand ~= meta.recoveryHash then
-            return nk.json_encode({ ok = false, code = "AUTH_OTP_INVALID", field = "otp", message = "Mã Khôi Phục 1 Lần không chính xác." })
-        end
-        -- One-time use: burn recovery code immediately
-        meta.recoveryHash = ""
-        meta.recoverySalt = ""
-    else
-        local now_ms = nk.time()
-        local exp = tonumber(meta.otpExpiresAtMs) or 0
-        local left = tonumber(meta.otpAttemptsLeft) or 0
-        if not meta.otpHash or meta.otpHash == "" or exp <= now_ms or left <= 0 then
-            return nk.json_encode({ ok = false, code = "AUTH_OTP_EXPIRED", field = "otp", message = "Mã xác nhận 6 số đã hết hạn hoặc vượt quá 5 lần nhập sai. Hãy yêu cầu mã mới." })
-        end
-        local cand = nk.sha256_hash((meta.otpSalt or "") .. ":" .. code)
-        if cand ~= meta.otpHash then
-            meta.otpAttemptsLeft = math.max(0, left - 1)
-            write_storage(COLLECTION_USER_META, "meta", meta, uid, 0)
-            return nk.json_encode({
-                ok = false,
-                code = "AUTH_OTP_INVALID",
-                field = "otp",
-                remainingAttempts = meta.otpAttemptsLeft,
-                message = "Mã xác nhận 6 số chưa đúng (còn " .. tostring(meta.otpAttemptsLeft) .. " lần thử)."
-            })
-        end
-        meta.otpHash = ""
-        meta.otpSalt = ""
-        meta.otpExpiresAtMs = 0
-        meta.otpAttemptsLeft = 0
+    end, 16)
+
+    if type(err_or_meta) == "table" then
+        return nk.json_encode(err_or_meta)
+    end
+    if not atomic_ok then
+        return nk.json_encode({ ok = false, code = "AUTH_OTP_EXPIRED", field = "otp", message = "Yêu cầu khôi phục đang xung đột, vui lòng thử lại sau giây lát." })
     end
 
-    local updated, target_email = update_user_email_password(uid, meta.email, new_pw)
+    local updated, target_email = update_user_email_password(uid, target_email_hint, new_pw)
     if not updated then
         return nk.json_encode({ ok = false, code = "AUTH_RESET_FAILED", field = "general", message = "Không thể cập nhật mật khẩu lúc này." })
     end
@@ -753,10 +778,13 @@ local function rpc_internal_confirm_reset(context, payload)
     end)
     pcall(function() nk.session_logout(uid) end)
 
-    meta.email = target_email
-    meta.minSessionEpoch = (tonumber(meta.minSessionEpoch) or 1) + 1
-    meta.updatedAtMs = nk.time()
-    write_storage(COLLECTION_USER_META, "meta", meta, uid, 0)
+    update_storage_atomic(COLLECTION_USER_META, "meta", uid, 0, function(cur_meta)
+        local m = cur_meta or {}
+        m.email = target_email
+        m.minSessionEpoch = (tonumber(m.minSessionEpoch) or 1) + 1
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
 
     return nk.json_encode({ ok = true })
 end
@@ -921,6 +949,15 @@ local function rpc_register_account_meta(context, payload)
     local uname = string.lower(trim_collapse_spaces(tostring(req.username or "")))
     if #uname < 4 or #uname > 20 or string.find(uname, "[^a-z0-9_]") then
         return nk.json_encode({ ok = false, error = "Tên tài khoản cần 4–20 ký tự (a-z, 0-9, _)." })
+    end
+    local compact_uname = string.gsub(uname, "_", "")
+    for _, res in ipairs(RESERVED_NAMES) do
+        if compact_uname == res or string.find(compact_uname, res, 1, true) == 1 then
+            return nk.json_encode({ ok = false, error = "Tên tài khoản này thuộc danh xưng hệ thống, không thể đăng ký." })
+        end
+    end
+    if contains_bad_word(uname) then
+        return nk.json_encode({ ok = false, error = "Tên tài khoản chứa từ ngữ không phù hợp thuần phong mỹ tục." })
     end
 
     local acc_key = "acc_" .. uname
@@ -1095,11 +1132,16 @@ local function build_cloud_summary(rec)
     return { occupiedCount = occupied_count, slots = sums }
 end
 
+local OVERWRITE_SNAPSHOT_COOLDOWN_MS = 60 * 1000
+
 local function push_rolling_snapshot(user_id, rec, reason, now_ms)
     if not rec or type(rec.slots) ~= "table" then return end
-    local hist = read_storage(COLLECTION_CLOUD_HISTORY, "snapshots", user_id) or { items = {}, lastAutoAtMs = 0 }
+    local hist = read_storage(COLLECTION_CLOUD_HISTORY, "snapshots", user_id) or { items = {}, lastAutoAtMs = 0, lastOverwriteAtMs = 0 }
     local items = hist.items or {}
     if reason == "auto" and (now_ms - (tonumber(hist.lastAutoAtMs) or 0)) < SNAPSHOT_INTERVAL_MS then
+        return
+    end
+    if reason == "before_overwrite" and (now_ms - (tonumber(hist.lastOverwriteAtMs) or 0)) < OVERWRITE_SNAPSHOT_COOLDOWN_MS then
         return
     end
     table.insert(items, 1, {
@@ -1116,6 +1158,7 @@ local function push_rolling_snapshot(user_id, rec, reason, now_ms)
         table.remove(items)
     end
     if reason == "auto" then hist.lastAutoAtMs = now_ms end
+    if reason == "before_overwrite" then hist.lastOverwriteAtMs = now_ms end
     hist.items = items
     pcall(function()
         write_storage(COLLECTION_CLOUD_HISTORY, "snapshots", hist, user_id, 0)
@@ -1145,17 +1188,89 @@ local function archive_deleted_slot(user_id, slot_idx_0, prev_json, now_ms)
     end)
 end
 
-local function sanitize_public_profile(raw_profile, user_id, now_ms)
+local function compute_realm_power_ceiling(realm_idx)
+    local r = math.max(0, math.min(8, math.floor(tonumber(realm_idx) or 0)))
+    -- Realistic upper bound per realm (Luyen Khi ~25K -> Dai Thua ~6.45e11) to block forged 1e14..1e15 numbers
+    return math.floor(25000 * (8.5 ^ r))
+end
+
+local function inspect_active_save_plausibility(slot_tbl)
+    if type(slot_tbl) ~= "table" or slot_tbl.hasCreatedCharacter == false then
+        return { hasChar = false, suspect = false, realm = 0, sub = 1, tower = 0, kills = 0, alchLv = 1, alchXp = 0, bestSword = 1 }
+    end
+    local realm = math.max(0, math.min(8, math.floor(tonumber(slot_tbl.realmIndex) or 0)))
+    local sub = math.max(1, math.min(10, math.floor(tonumber(slot_tbl.subStage) or 1)))
+    local tower = math.max(0, math.min(500, math.floor(tonumber(slot_tbl.demonTowerHighestFloor) or 0)))
+    local kills = math.max(0, math.min(100000000, math.floor(tonumber(slot_tbl.totalKills) or 0)))
+    local alch_lv = math.max(1, math.min(100, math.floor(tonumber(slot_tbl.alchemistRank) or 1)))
+    local alch_xp = math.max(0, math.min(100000000, math.floor(tonumber(slot_tbl.alchemistXp) or 0)))
+    local save_rev = math.max(0, math.floor(tonumber(slot_tbl.saveRevision) or 0))
+    local linh_thach = tonumber(slot_tbl.linhThach) or 0
+    local tu_vi = tonumber(slot_tbl.tuVi) or 0
+    local best_sword = 1
+    if type(slot_tbl.equippedSwordLevels) == "table" then
+        for _, lv in ipairs(slot_tbl.equippedSwordLevels) do
+            local n = math.floor(tonumber(lv) or 1)
+            if n > best_sword then best_sword = math.min(10, n) end
+        end
+    end
+
+    -- Detect blatant client-side save tampering (impossible currency/realm at low revision or astronomical numbers)
+    local suspect = false
+    if linh_thach >= 1e11 or tu_vi >= 1e14 or linh_thach < 0 or tu_vi < 0 then
+        suspect = true
+    elseif save_rev <= 8 and (realm >= 4 or tower >= 50 or kills >= 10000) then
+        suspect = true
+    end
+    return {
+        hasChar = true,
+        suspect = suspect,
+        realm = realm,
+        sub = sub,
+        tower = tower,
+        kills = kills,
+        alchLv = alch_lv,
+        alchXp = alch_xp,
+        bestSword = best_sword
+    }
+end
+
+local function sanitize_public_profile(raw_profile, user_id, now_ms, verified_save)
     if type(raw_profile) ~= "table" then return nil end
     local dao_name = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(raw_profile.daoName or "Tu Sĩ"))), 24)
     if dao_name == "" or contains_bad_word(dao_name) then dao_name = "Tu Sĩ" end
     local form_name = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(raw_profile.formationName or "Chưa khai trận"))), 32)
     local stage_code = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(raw_profile.stageCode or "1-1"))), 24)
+
+    local realm = math.max(0, math.min(8, math.floor(tonumber(raw_profile.realmIndex) or 0)))
+    local sub = math.max(1, math.min(10, math.floor(tonumber(raw_profile.subStage) or 1)))
+    local tower = math.max(0, math.min(500, math.floor(tonumber(raw_profile.towerFloor) or 0)))
+    local best_sword = math.max(1, math.min(10, math.floor(tonumber(raw_profile.bestSwordLevel) or 1)))
+    if verified_save and verified_save.hasChar then
+        if verified_save.suspect then
+            -- Clamp suspect/forged saves to starter baseline so they cannot one-shot legitimate players in PvP
+            realm = 0
+            sub = 1
+            tower = 0
+            best_sword = 1
+        else
+            realm = math.min(realm, verified_save.realm)
+            sub = (realm == verified_save.realm) and math.min(sub, verified_save.sub) or sub
+            tower = math.min(tower, verified_save.tower)
+            best_sword = math.min(best_sword, verified_save.bestSword)
+        end
+    end
+
+    local max_pwr = compute_realm_power_ceiling(realm)
+    local power = math.max(100, math.min(max_pwr, tonumber(raw_profile.combatPower) or 100))
+    local max_hp_cap = math.max(500, power * 4.0)
+    local max_atk_cap = math.max(60, power * 0.35)
+
     return {
         userId = user_id,
         daoName = dao_name,
-        realmIndex = math.max(0, math.min(8, math.floor(tonumber(raw_profile.realmIndex) or 0))),
-        subStage = math.max(1, math.min(10, math.floor(tonumber(raw_profile.subStage) or 1))),
+        realmIndex = realm,
+        subStage = sub,
         gender = math.max(0, math.min(1, math.floor(tonumber(raw_profile.gender) or 0))),
         avatarId = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarId) or 0))),
         avatarFrame = math.max(0, math.min(20, math.floor(tonumber(raw_profile.avatarFrame) or 0))),
@@ -1164,13 +1279,13 @@ local function sanitize_public_profile(raw_profile, user_id, now_ms)
         faceStyleId = math.max(0, math.min(10, math.floor(tonumber(raw_profile.faceStyleId) or 0))),
         gearAuraTier = math.max(0, math.min(4, math.floor(tonumber(raw_profile.gearAuraTier) or 0))),
         gearSetId = math.max(0, math.min(3, math.floor(tonumber(raw_profile.gearSetId) or 0))),
-        combatPower = math.max(0, math.min(1e15, tonumber(raw_profile.combatPower) or 0)),
+        combatPower = power,
         stageCode = stage_code,
         formationName = form_name,
-        bestSwordLevel = math.max(1, math.min(10, math.floor(tonumber(raw_profile.bestSwordLevel) or 1))),
-        towerFloor = math.max(0, math.min(500, math.floor(tonumber(raw_profile.towerFloor) or 0))),
-        pvpMaxHp = math.max(100, math.min(1e15, tonumber(raw_profile.pvpMaxHp) or 0)),
-        pvpAtk = math.max(10, math.min(1e15, tonumber(raw_profile.pvpAtk) or 0)),
+        bestSwordLevel = best_sword,
+        towerFloor = tower,
+        pvpMaxHp = math.max(100, math.min(max_hp_cap, tonumber(raw_profile.pvpMaxHp) or 220)),
+        pvpAtk = math.max(10, math.min(max_atk_cap, tonumber(raw_profile.pvpAtk) or 28)),
         pvpDefPct = math.max(0, math.min(0.80, tonumber(raw_profile.pvpDefPct) or 0)),
         pvpCritChance = math.max(0.05, math.min(0.95, tonumber(raw_profile.pvpCritChance) or 0.08)),
         pvpCritMult = math.max(1.2, math.min(5.0, tonumber(raw_profile.pvpCritMult) or 1.6)),
@@ -1202,6 +1317,7 @@ local function rpc_save_cloud_slots(context, payload)
 
     -- Build normalized incoming 3-slot array (accepts both v2 slots[] and legacy slot0/1/2)
     local incoming_slots = {}
+    local decoded_slots = {}
     for i = 1, 3 do
         local src = (type(req.slots) == "table" and type(req.slots[i]) == "table") and req.slots[i] or nil
         local raw_json = src and tostring(src.json or "") or tostring(req["slot" .. tostring(i - 1)] or "")
@@ -1213,6 +1329,7 @@ local function rpc_save_cloud_slots(context, payload)
             if not dec_ok or type(dec_val) ~= "table" then
                 return nk.json_encode({ ok = false, code = "INVALID_SLOT_JSON", error = "invalid_slot_json" })
             end
+            decoded_slots[i] = dec_val
         end
         incoming_slots[i] = {
             rev = math.max(0, math.floor(tonumber(src and src.rev) or 0)),
@@ -1320,7 +1437,9 @@ local function rpc_save_cloud_slots(context, payload)
         end
     end
 
-    local clean_card = sanitize_public_profile(req.publicProfile, context.user_id, now_ms)
+    local active_slot_0 = math.max(0, math.min(2, math.floor(tonumber(req.activeSlot) or 0)))
+    local verified_save = inspect_active_save_plausibility(decoded_slots[active_slot_0 + 1])
+    local clean_card = sanitize_public_profile(req.publicProfile, context.user_id, now_ms, verified_save)
     if clean_card then
         pcall(function()
             write_storage(COLLECTION_PROFILE, "card", clean_card, context.user_id, 2)
@@ -1498,15 +1617,107 @@ local function rpc_restore_deleted_slot(context, payload)
     return nk.json_encode({ ok = true, cloudSeq = next_seq, restoredSlotIndex = target_idx - 1, slots = slots })
 end
 
+local function is_presence_online(last_seen_ms, now_ms)
+    local ts = tonumber(last_seen_ms) or 0
+    return ts > 0 and (now_ms - ts) <= ONLINE_PRESENCE_TTL_MS
+end
+
+local function touch_user_presence(user_id, now_ms, cached_last_ms, force_write)
+    if not is_valid_uuid(user_id) then return end
+    local ts = now_ms or nk.time()
+    local prev_ms = cached_last_ms
+    if not force_write then
+        if prev_ms == nil then
+            local p = read_storage(COLLECTION_SOCIAL, "presence_" .. user_id, SYSTEM_USER_ID)
+            prev_ms = p and tonumber(p.lastSeenMs) or 0
+        end
+        if prev_ms > 0 and (ts - prev_ms) < PRESENCE_WRITE_THROTTLE_MS then
+            return
+        end
+    end
+    pcall(write_storage, COLLECTION_SOCIAL, "presence_" .. user_id, { lastSeenMs = ts }, SYSTEM_USER_ID, 0)
+end
+
+local function read_duel_preference(user_id)
+    if not is_valid_uuid(user_id) then return true end
+    local prefs = read_storage(COLLECTION_USER_META, "social_prefs", user_id)
+    if type(prefs) == "table" and prefs.allowDuelInvites == false then
+        return false
+    end
+    return true
+end
+
+local function rpc_ping_presence(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local now_ms = nk.time()
+    local force = false
+    if payload and payload ~= "" and payload ~= "{}" then
+        local ok, req = pcall(nk.json_decode, payload)
+        if ok and type(req) == "table" and req.force == true then force = true end
+    end
+    touch_user_presence(context.user_id, now_ms, nil, force)
+    local allow_duel = read_duel_preference(context.user_id)
+    return nk.json_encode({ ok = true, serverNowMs = now_ms, online = true, allowDuelInvites = allow_duel })
+end
+
+local function rpc_set_duel_preference(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" then
+        return nk.json_encode({ ok = false, error = "invalid_payload" })
+    end
+    local allow = (req.allowDuelInvites ~= false)
+    local now_ms = nk.time()
+    pcall(write_storage, COLLECTION_USER_META, "social_prefs", { allowDuelInvites = allow, updatedAtMs = now_ms }, context.user_id, 0)
+    touch_user_presence(context.user_id, now_ms, nil, false)
+    return nk.json_encode({ ok = true, allowDuelInvites = allow })
+end
+
+local function rpc_get_duel_preference(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    return nk.json_encode({ ok = true, allowDuelInvites = read_duel_preference(context.user_id) })
+end
+
 local function rpc_get_public_profile(context, payload)
     local ok, req = pcall(nk.json_decode, payload or "{}")
     if not ok or type(req) ~= "table" or not is_valid_uuid(req.targetUserId) then
         return nk.json_encode({ ok = false })
     end
-    local card = read_storage(COLLECTION_PROFILE, "card", req.targetUserId)
+    local now_ms = nk.time()
+    local target_uid = req.targetUserId
+    local objs = nk.storage_read({
+        { collection = COLLECTION_PROFILE, key = "card", user_id = target_uid },
+        { collection = COLLECTION_SOCIAL, key = "presence_" .. target_uid, user_id = SYSTEM_USER_ID },
+        { collection = COLLECTION_USER_META, key = "social_prefs", user_id = target_uid }
+    })
+    local card = nil
+    local last_seen = 0
+    local allow_duel = true
+    if objs then
+        for _, obj in ipairs(objs) do
+            if obj and type(obj.value) == "table" then
+                if obj.collection == COLLECTION_PROFILE and obj.key == "card" then
+                    card = obj.value
+                elseif obj.collection == COLLECTION_SOCIAL and obj.key == ("presence_" .. target_uid) then
+                    last_seen = tonumber(obj.value.lastSeenMs) or 0
+                elseif obj.collection == COLLECTION_USER_META and obj.key == "social_prefs" then
+                    if obj.value.allowDuelInvites == false then allow_duel = false end
+                end
+            end
+        end
+    end
     if not card then
         return nk.json_encode({ ok = false })
     end
+    card.online = is_presence_online(last_seen, now_ms)
+    card.lastSeenMs = last_seen
+    card.allowDuelInvites = allow_duel
     return nk.json_encode({ ok = true, profile = card })
 end
 
@@ -1518,35 +1729,60 @@ local function rpc_get_public_profiles_batch(context, payload)
     if not ok or type(req) ~= "table" or type(req.userIds) ~= "table" then
         return '{"ok":true,"profiles":[]}'
     end
+    local now_ms = nk.time()
+    touch_user_presence(context.user_id, now_ms, nil, false)
     local reads = {}
+    local ordered_uids = {}
     local seen = {}
     for _, uid in ipairs(req.userIds) do
-        if #reads >= 40 then break end
+        if #ordered_uids >= 40 then break end
         if is_valid_uuid(uid) and not seen[uid] then
             seen[uid] = true
+            table.insert(ordered_uids, uid)
             table.insert(reads, { collection = COLLECTION_PROFILE, key = "card", user_id = uid })
+            table.insert(reads, { collection = COLLECTION_SOCIAL, key = "presence_" .. uid, user_id = SYSTEM_USER_ID })
+            table.insert(reads, { collection = COLLECTION_USER_META, key = "social_prefs", user_id = uid })
         end
     end
-    if #reads == 0 then
+    if #ordered_uids == 0 then
         return '{"ok":true,"profiles":[]}'
     end
     local objs = nk.storage_read(reads)
-    local out = {}
+    local cards_by_uid = {}
+    local presence_by_uid = {}
+    local allow_duel_by_uid = {}
     if objs then
         for _, obj in ipairs(objs) do
             if obj and type(obj.value) == "table" then
-                table.insert(out, obj.value)
+                if obj.collection == COLLECTION_PROFILE and obj.key == "card" then
+                    cards_by_uid[obj.user_id] = obj.value
+                elseif obj.collection == COLLECTION_SOCIAL and type(obj.key) == "string" and string.sub(obj.key, 1, 9) == "presence_" then
+                    local puid = string.sub(obj.key, 10)
+                    presence_by_uid[puid] = tonumber(obj.value.lastSeenMs) or 0
+                elseif obj.collection == COLLECTION_USER_META and obj.key == "social_prefs" then
+                    allow_duel_by_uid[obj.user_id] = (obj.value.allowDuelInvites ~= false)
+                end
             end
         end
+    end
+    local out = {}
+    for _, uid in ipairs(ordered_uids) do
+        local card = cards_by_uid[uid] or { userId = uid }
+        if not card.userId or card.userId == "" then card.userId = uid end
+        local last_seen = presence_by_uid[uid] or 0
+        card.online = is_presence_online(last_seen, now_ms)
+        card.lastSeenMs = last_seen
+        card.allowDuelInvites = (allow_duel_by_uid[uid] ~= false)
+        table.insert(out, card)
     end
     if #out == 0 then
         return '{"ok":true,"profiles":[]}'
     end
-    return nk.json_encode({ ok = true, profiles = out })
+    return nk.json_encode({ ok = true, profiles = out, serverNowMs = now_ms })
 end
 
 -- =========================================================
--- 6. AUTHORITATIVE LEADERBOARD SUBMISSION RPC (BOUNDED & VALIDATED)
+-- 6. AUTHORITATIVE LEADERBOARD SUBMISSION RPC (SAVE-VERIFIED & ANTI-CHEAT)
 -- =========================================================
 local function rpc_submit_leaderboards(context, payload)
     if not context.user_id or context.user_id == "" then
@@ -1557,15 +1793,37 @@ local function rpc_submit_leaderboards(context, payload)
         return nk.json_encode({ ok = false, error = "invalid_payload" })
     end
 
-    local realm = math.max(0, math.min(8, math.floor(tonumber(req.realmIndex) or 0)))
-    local sub = math.max(1, math.min(10, math.floor(tonumber(req.subStage) or 1)))
-    local tower_floor = math.max(0, math.min(500, math.floor(tonumber(req.towerFloor) or 0)))
-    local total_kills = math.max(0, math.min(100000000, math.floor(tonumber(req.totalKills) or 0)))
-    local alch_lv = math.max(1, math.min(100, math.floor(tonumber(req.alchemyLevel) or 1)))
-    local alch_xp = math.max(0, math.min(100000000, math.floor(tonumber(req.alchemyXp) or 0)))
+    -- Verify against server-stored cloud save so a fresh Lv.1 account can NEVER forge Top #1 scores!
+    local cloud = read_cloud_v2_or_migrate(context.user_id)
+    local active_slot_tbl = nil
+    if cloud and type(cloud.slots) == "table" then
+        local idx = math.max(0, math.min(2, math.floor(tonumber(cloud.activeSlot) or 0))) + 1
+        local s = cloud.slots[idx]
+        if s and type(s.json) == "string" and s.json ~= "" then
+            local dec_ok, dec = pcall(nk.json_decode, s.json)
+            if dec_ok and type(dec) == "table" then active_slot_tbl = dec end
+        end
+    end
+    local verified = inspect_active_save_plausibility(active_slot_tbl)
+    if not verified.hasChar then
+        return nk.json_encode({ ok = false, error = "save_required", message = "Cần đồng bộ nhân vật lên Đám Mây trước khi lên Bảng Xếp Hạng." })
+    end
+    if verified.suspect then
+        return nk.json_encode({ ok = false, error = "anomalous_save_rejected", message = "Dữ liệu nhân vật bất thường, không đủ điều kiện lên Bảng Xếp Hạng." })
+    end
 
-    -- Physical power ceiling per realm so forged astronomical scores are rejected/clamped
-    local max_power_for_realm = math.floor(500000 * (12 ^ realm))
+    -- Clamp every submitted metric strictly to the server-stored save bounds!
+    local realm = math.min(verified.realm, math.max(0, math.min(8, math.floor(tonumber(req.realmIndex) or 0))))
+    local sub = (realm == verified.realm)
+        and math.min(verified.sub, math.max(1, math.min(10, math.floor(tonumber(req.subStage) or 1))))
+        or math.max(1, math.min(10, math.floor(tonumber(req.subStage) or 1)))
+    local tower_floor = math.min(verified.tower, math.max(0, math.min(500, math.floor(tonumber(req.towerFloor) or 0))))
+    local total_kills = math.min(verified.kills + 200, math.max(0, math.min(100000000, math.floor(tonumber(req.totalKills) or 0))))
+    local alch_lv = math.min(verified.alchLv, math.max(1, math.min(100, math.floor(tonumber(req.alchemyLevel) or 1))))
+    local alch_xp = math.min(verified.alchXp + 500, math.max(0, math.min(100000000, math.floor(tonumber(req.alchemyXp) or 0))))
+
+    -- Realistic power ceiling per verified realm so forged astronomical scores are clamped
+    local max_power_for_realm = compute_realm_power_ceiling(realm)
     local power = math.max(1, math.min(max_power_for_realm, math.floor(tonumber(req.powerScore) or 1)))
 
     local dao_name = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.daoName or context.username or "Tu Sĩ"))), 24)
@@ -1637,15 +1895,59 @@ local function resolve_authoritative_sender_name(user_id, fallback_raw, username
 end
 
 local function are_mutual_friends(uid1, uid2)
-    if uid1 == uid2 then return false end
-    local ok, friends = pcall(function()
-        return nk.friends_list(uid1, 100, 0) -- state 0 = mutual friend
+    if not uid1 or not uid2 or uid1 == uid2 then return false end
+    local u1 = string.lower(tostring(uid1))
+    local u2 = string.lower(tostring(uid2))
+    if u1 == u2 or not is_valid_uuid(u1) or not is_valid_uuid(u2) then return false end
+
+    -- Authoritative O(1) bidirectional check directly against Nakama's user_edge table
+    -- (immune to 100-friend pagination caps and automatically heals rare asymmetric 0 vs 1/2 edges!)
+    local sql_ok, rows = pcall(function()
+        return nk.sql_query(
+            "SELECT source_id::text AS src, destination_id::text AS dst, state FROM user_edge WHERE (source_id = $1::uuid AND destination_id = $2::uuid) OR (source_id = $2::uuid AND destination_id = $1::uuid)",
+            { u1, u2 }
+        )
     end)
-    if not ok or type(friends) ~= "table" then return false end
-    for _, f in ipairs(friends) do
-        if f.user and f.user.id == uid2 then return true end
+    if sql_ok and type(rows) == "table" then
+        local s12, s21 = nil, nil
+        for _, r in ipairs(rows) do
+            local src = string.lower(tostring(r.src or ""))
+            local dst = string.lower(tostring(r.dst or ""))
+            local st = tonumber(r.state)
+            if src == u1 and dst == u2 then s12 = st
+            elseif src == u2 and dst == u1 then s21 = st end
+        end
+        if s12 == 0 and s21 == 0 then
+            return true
+        end
+        -- Auto-heal asymmetric edge where one side is already mutual (0) and the other is still pending (1 or 2, never blocked=3)
+        if (s12 == 0 and (s21 == 1 or s21 == 2)) or (s21 == 0 and (s12 == 1 or s12 == 2)) then
+            pcall(function()
+                nk.sql_exec(
+                    "UPDATE user_edge SET state = 0 WHERE (source_id = $1::uuid AND destination_id = $2::uuid AND state IN (1, 2)) OR (source_id = $2::uuid AND destination_id = $1::uuid AND state IN (1, 2))",
+                    { u1, u2 }
+                )
+            end)
+            return true
+        end
+        if s12 ~= nil or s21 ~= nil then
+            return false
+        end
     end
-    return false
+
+    -- Fallback: check Nakama friends_list symmetrically from both sides
+    local function list_contains_mutual(owner_id, other_id)
+        local ok_l, friends = pcall(function()
+            return nk.friends_list(owner_id, 100, 0) -- state 0 = mutual friend
+        end)
+        if not ok_l or type(friends) ~= "table" then return false end
+        for _, f in ipairs(friends) do
+            local fid = f.user and string.lower(tostring(f.user.user_id or f.user.id or "")) or ""
+            if fid == other_id then return true end
+        end
+        return false
+    end
+    return list_contains_mutual(u1, u2) and list_contains_mutual(u2, u1)
 end
 
 local function rpc_post_world_chat(context, payload)
@@ -1667,6 +1969,7 @@ local function rpc_post_world_chat(context, payload)
     if not allowed then
         return nk.json_encode({ ok = false, error = "rate_limited", message = "Xin chờ 2.5 giây giữa mỗi tin nhắn!" })
     end
+    touch_user_presence(context.user_id, now_ms, nil, false)
 
     local cleaned, blocked, reason = sanitize_chat_message(tostring(req.message or ""))
     if blocked then
@@ -1749,6 +2052,7 @@ local function rpc_post_dm(context, payload)
     if not allowed then
         return nk.json_encode({ ok = false, error = "rate_limited", message = "Xin chờ 1.5 giây giữa mỗi tin nhắn riêng!" })
     end
+    touch_user_presence(context.user_id, now_ms, nil, false)
 
     local cleaned, blocked, reason = sanitize_chat_message(req.message)
     if blocked then
@@ -1916,6 +2220,44 @@ end
 -- PHASE 9: REAL-TIME PVP DUEL INVITE & DETERMINISTIC MATCH SYNC (20s TTL)
 -- =========================================================================
 local DUEL_INVITE_TTL_MS = 20000
+local DUEL_STRANGER_PAIR_COOLDOWN_MS = 60000
+local DUEL_DECLINED_PAIR_COOLDOWN_MS = 120000
+
+local function sanitize_duel_snapshot_json(raw_json, user_id, fallback_name)
+    local card = read_storage(COLLECTION_PROFILE, "card", user_id)
+    local dec_ok, snap = pcall(nk.json_decode, (raw_json and raw_json ~= "") and raw_json or "{}")
+    if not dec_ok or type(snap) ~= "table" then snap = {} end
+
+    local max_realm = (card and tonumber(card.realmIndex)) or 0
+    local realm = math.max(0, math.min(max_realm, math.floor(tonumber(snap.realmIndex) or max_realm)))
+    local max_pwr = (card and tonumber(card.combatPower)) or compute_realm_power_ceiling(realm)
+    local pwr = math.max(100, math.min(max_pwr, tonumber(snap.combatPower) or max_pwr))
+    local max_hp_cap = (card and tonumber(card.pvpMaxHp) and tonumber(card.pvpMaxHp) * 1.15) or math.max(500, pwr * 4.0)
+    local max_atk_cap = (card and tonumber(card.pvpAtk) and tonumber(card.pvpAtk) * 1.15) or math.max(60, pwr * 0.35)
+
+    local clean_name = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(snap.daoName or (card and card.daoName) or fallback_name or "Tu Sĩ"))), 24)
+    if clean_name == "" or contains_bad_word(clean_name) then clean_name = "Tu Sĩ" end
+
+    snap.userId = user_id
+    snap.daoName = clean_name
+    snap.realmText = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(snap.realmText or "Luyện Khí"))), 28)
+    snap.realmIndex = realm
+    snap.subStage = math.max(1, math.min(10, math.floor(tonumber(snap.subStage) or (card and card.subStage) or 1)))
+    snap.gender = math.max(0, math.min(1, math.floor(tonumber(snap.gender) or (card and card.gender) or 0)))
+    snap.avatarId = math.max(0, math.min(20, math.floor(tonumber(snap.avatarId) or 0)))
+    snap.avatarFrame = math.max(0, math.min(20, math.floor(tonumber(snap.avatarFrame) or 0)))
+    snap.combatPower = pwr
+    snap.maxHp = math.max(100, math.min(max_hp_cap, tonumber(snap.maxHp) or (card and card.pvpMaxHp) or 220))
+    snap.atk = math.max(10, math.min(max_atk_cap, tonumber(snap.atk) or (card and card.pvpAtk) or 28))
+    snap.defPct = math.max(0, math.min(0.80, tonumber(snap.defPct) or 0))
+    snap.critChance = math.max(0.05, math.min(0.95, tonumber(snap.critChance) or 0.08))
+    snap.critMult = math.max(1.2, math.min(5.0, tonumber(snap.critMult) or 1.6))
+    snap.speed = math.max(0.5, math.min(5.0, tonumber(snap.speed) or 1.0))
+    snap.armorPen = math.max(0, math.min(0.85, tonumber(snap.armorPen) or 0))
+    snap.bestSwordLevel = math.max(1, math.min(10, math.floor(tonumber(snap.bestSwordLevel) or 1)))
+    snap.swordCount = math.max(1, math.min(8, math.floor(tonumber(snap.swordCount) or 1)))
+    return nk.json_encode(snap), pwr
+end
 
 local function rpc_send_duel_invite(context, payload)
     if not context.user_id or context.user_id == "" then
@@ -1931,42 +2273,123 @@ local function rpc_send_duel_invite(context, payload)
     end
 
     local now_ms = nk.time()
+    touch_user_presence(context.user_id, now_ms, nil, false)
+
+    -- Check target online presence & duel invite preference in a single batch read
+    local target_objs = nk.storage_read({
+        { collection = COLLECTION_SOCIAL, key = "presence_" .. target_uid, user_id = SYSTEM_USER_ID },
+        { collection = COLLECTION_USER_META, key = "social_prefs", user_id = target_uid }
+    })
+    local target_last_seen = 0
+    local target_allows_duel = true
+    if target_objs then
+        for _, obj in ipairs(target_objs) do
+            if obj and type(obj.value) == "table" then
+                if obj.collection == COLLECTION_SOCIAL and obj.key == ("presence_" .. target_uid) then
+                    target_last_seen = tonumber(obj.value.lastSeenMs) or 0
+                elseif obj.collection == COLLECTION_USER_META and obj.key == "social_prefs" then
+                    if obj.value.allowDuelInvites == false then target_allows_duel = false end
+                end
+            end
+        end
+    end
+    if not target_allows_duel then
+        return nk.json_encode({ ok = false, error = "target_duel_disabled", message = "Đạo Hữu này hiện đang tắt nhận lời mời tỷ thí!" })
+    end
+    if not is_presence_online(target_last_seen, now_ms) then
+        return nk.json_encode({ ok = false, error = "target_offline", message = "Đạo Hữu này đang ngoại tuyến, không thể gửi lời mời tỷ thí!" })
+    end
+
+    local is_friend = are_mutual_friends(context.user_id, target_uid)
     local prev_out = read_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, SYSTEM_USER_ID)
     if prev_out and (now_ms - (tonumber(prev_out.createdAtMs) or 0)) < 3000 then
         return nk.json_encode({ ok = false, error = "duel_cooldown", message = "Xin chờ 3 giây giữa các lời mời tỷ thí!" })
     end
+
+    -- Anti-griefing cooldown for unsolicited stranger invites (60s normal, 120s after decline)
+    local pair_key = "duel_pair_" .. context.user_id .. "_" .. target_uid
+    if not is_friend then
+        local pair_rec = read_storage(COLLECTION_SOCIAL, pair_key, SYSTEM_USER_ID)
+        if pair_rec and (tonumber(pair_rec.blockedUntilMs) or 0) > now_ms then
+            return nk.json_encode({ ok = false, error = "duel_pair_cooldown", message = "Xin chờ thêm trước khi mời lại Đạo Hữu này!" })
+        end
+    end
+
     local invite_id = "duel_" .. tostring(now_ms) .. "_" .. string.sub(context.user_id, 1, 8)
-    local snap_json = tostring(req.challengerSnapshotJson or "")
-    if #snap_json > 4096 then
+    local raw_snap_json = tostring(req.challengerSnapshotJson or "")
+    if #raw_snap_json > 4096 then
         return nk.json_encode({ ok = false, error = "snapshot_too_large", message = "Dữ liệu chỉ số tỷ thí vượt giới hạn." })
     end
+    local safe_snap_json, safe_power = sanitize_duel_snapshot_json(raw_snap_json, context.user_id, req.challengerName)
 
     local rec = {
         inviteId = invite_id,
         status = "pending",
+        isMutualFriend = is_friend,
         challengerId = context.user_id,
-        challengerName = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.challengerName or "Đạo Hữu"))), 24),
+        challengerName = resolve_authoritative_sender_name(context.user_id, req.challengerName, context.username),
         challengerRealm = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.challengerRealm or "Luyện Khí"))), 28),
-        challengerPower = math.max(0, math.min(1e15, tonumber(req.challengerPower) or 0)),
+        challengerPower = safe_power,
         challengerGender = math.max(0, math.min(1, math.floor(tonumber(req.challengerGender) or 0))),
         challengerAvatarId = math.max(0, math.min(20, math.floor(tonumber(req.challengerAvatarId) or 0))),
         challengerAvatarFrame = math.max(0, math.min(20, math.floor(tonumber(req.challengerAvatarFrame) or 0))),
-        challengerSnapshotJson = snap_json,
+        challengerSnapshotJson = safe_snap_json,
         targetUserId = target_uid,
         targetName = utf8_truncate(trim_collapse_spaces(strip_rich_text_tags(tostring(req.targetName or "Đạo Hữu"))), 24),
         defenderSnapshotJson = "",
         sharedSeed = 0,
         createdAtMs = now_ms,
-        expiresAtMs = now_ms + DUEL_INVITE_TTL_MS
+        expiresAtMs = now_ms + DUEL_INVITE_TTL_MS,
+        resolvedAtMs = 0
     }
 
-    -- Check if target already has an unexpired pending invite
-    local existing_in = read_storage(COLLECTION_SOCIAL, "duel_in_" .. target_uid, SYSTEM_USER_ID)
-    if existing_in and existing_in.status == "pending" and (tonumber(existing_in.expiresAtMs) or 0) > now_ms and existing_in.challengerId ~= context.user_id then
-        return nk.json_encode({ ok = false, error = "target_busy", message = "Đạo Hữu này đang có lời mời tỷ thí khác, vui lòng thử lại sau vài giây!" })
+    -- Strict atomic 1-at-a-time 20s pending lock + 5s post-expire/post-decline breathing gap (anti-spam!)
+    local lock_err_code = nil
+    local lock_err_msg = nil
+    local lock_ok = update_storage_atomic(COLLECTION_SOCIAL, "duel_in_" .. target_uid, SYSTEM_USER_ID, 0, function(existing_in)
+        lock_err_code = nil
+        lock_err_msg = nil
+        if type(existing_in) == "table" and existing_in.inviteId then
+            local exp = tonumber(existing_in.expiresAtMs) or 0
+            if existing_in.status == "pending" then
+                if exp > now_ms then
+                    if existing_in.challengerId == context.user_id then
+                        lock_err_code = "already_invited"
+                        lock_err_msg = "Bạn đã gửi lời mời tỷ thí tới Đạo Hữu này, vui lòng chờ đối phương phản hồi!"
+                    else
+                        lock_err_code = "target_busy"
+                        lock_err_msg = "Vui lòng thử lại sau do đối phương đang có lời mời tỷ thí từ người khác!"
+                    end
+                    return existing_in, false, nil
+                elseif exp > 0 and (exp + DUEL_TARGET_COOLDOWN_GAP_MS) > now_ms then
+                    local wait_sec = math.max(1, math.ceil((exp + DUEL_TARGET_COOLDOWN_GAP_MS - now_ms) / 1000))
+                    lock_err_code = "target_cooldown_gap"
+                    lock_err_msg = "Vui lòng thử lại sau " .. tostring(wait_sec) .. " giây do đối phương vừa kết thúc lời mời tỷ thí!"
+                    return existing_in, false, nil
+                end
+            else
+                local resolved_at = tonumber(existing_in.resolvedAtMs) or 0
+                if resolved_at > 0 and (resolved_at + DUEL_TARGET_COOLDOWN_GAP_MS) > now_ms then
+                    local wait_sec = math.max(1, math.ceil((resolved_at + DUEL_TARGET_COOLDOWN_GAP_MS - now_ms) / 1000))
+                    lock_err_code = "target_cooldown_gap"
+                    lock_err_msg = "Vui lòng thử lại sau " .. tostring(wait_sec) .. " giây do đối phương vừa xử lý lời mời tỷ thí!"
+                    return existing_in, false, nil
+                end
+            end
+        end
+        return rec, true, nil
+    end)
+
+    if lock_err_code then
+        return nk.json_encode({ ok = false, error = lock_err_code, message = lock_err_msg })
+    end
+    if not lock_ok then
+        return nk.json_encode({ ok = false, error = "target_busy", message = "Vui lòng thử lại sau do đối phương đang có lời mời tỷ thí từ người khác!" })
     end
 
-    write_storage(COLLECTION_SOCIAL, "duel_in_" .. target_uid, rec, SYSTEM_USER_ID, 0)
+    if not is_friend then
+        pcall(write_storage, COLLECTION_SOCIAL, pair_key, { blockedUntilMs = now_ms + DUEL_STRANGER_PAIR_COOLDOWN_MS }, SYSTEM_USER_ID, 0)
+    end
     write_storage(COLLECTION_SOCIAL, "duel_out_" .. context.user_id, rec, SYSTEM_USER_ID, 0)
     return nk.json_encode({ ok = true, inviteId = invite_id, expiresAtMs = rec.expiresAtMs, serverNowMs = now_ms })
 end
@@ -1978,19 +2401,28 @@ local function rpc_poll_duel_invites(context, payload)
     local now_ms = nk.time()
     local in_key = "duel_in_" .. context.user_id
     local out_key = "duel_out_" .. context.user_id
+    local pres_key = "presence_" .. context.user_id
     local objs = nk.storage_read({
         { collection = COLLECTION_SOCIAL, key = in_key, user_id = SYSTEM_USER_ID },
-        { collection = COLLECTION_SOCIAL, key = out_key, user_id = SYSTEM_USER_ID }
+        { collection = COLLECTION_SOCIAL, key = out_key, user_id = SYSTEM_USER_ID },
+        { collection = COLLECTION_SOCIAL, key = pres_key, user_id = SYSTEM_USER_ID },
+        { collection = COLLECTION_USER_META, key = "social_prefs", user_id = context.user_id }
     })
     local incoming = nil
     local outgoing = nil
+    local prev_last_seen = 0
+    local allow_duel = true
     if objs then
         for _, o in ipairs(objs) do
             if o.key == in_key then incoming = o.value
             elseif o.key == out_key then outgoing = o.value
+            elseif o.key == pres_key and type(o.value) == "table" then prev_last_seen = tonumber(o.value.lastSeenMs) or 0
+            elseif o.collection == COLLECTION_USER_META and o.key == "social_prefs" and type(o.value) == "table" then
+                if o.value.allowDuelInvites == false then allow_duel = false end
             end
         end
     end
+    touch_user_presence(context.user_id, now_ms, prev_last_seen, false)
 
     local in_out = nil
     if incoming and type(incoming) == "table" and incoming.inviteId then
@@ -2026,6 +2458,7 @@ local function rpc_poll_duel_invites(context, payload)
     return nk.json_encode({
         ok = true,
         serverNowMs = now_ms,
+        allowDuelInvites = allow_duel,
         incoming = in_out,
         outgoing = out_res
     })
@@ -2053,6 +2486,7 @@ local function rpc_respond_duel_invite(context, payload)
                 update_storage_atomic(COLLECTION_SOCIAL, "duel_in_" .. out_rec.targetUserId, SYSTEM_USER_ID, 0, function(t_in)
                     if t_in and t_in.inviteId == invite_id and t_in.status == "pending" then
                         t_in.status = "cancelled"
+                        t_in.resolvedAtMs = now_ms
                         return t_in, true, nil
                     end
                     return t_in, false, nil
@@ -2062,10 +2496,11 @@ local function rpc_respond_duel_invite(context, payload)
         return nk.json_encode({ ok = true, status = "cancelled" })
     end
 
-    local def_snap = tostring(req.defenderSnapshotJson or "")
-    if accept and #def_snap > 4096 then
+    local raw_def_snap = tostring(req.defenderSnapshotJson or "")
+    if accept and #raw_def_snap > 4096 then
         return nk.json_encode({ ok = false, error = "snapshot_too_large", message = "Dữ liệu chỉ số tỷ thí vượt giới hạn." })
     end
+    local def_snap = accept and select(1, sanitize_duel_snapshot_json(raw_def_snap, context.user_id, context.username)) or ""
     local shared_seed = accept and ((now_ms % 2000000000) + math.random(1, 99999)) or 0
     local err_code = nil
     local err_msg = nil
@@ -2084,8 +2519,10 @@ local function rpc_respond_duel_invite(context, payload)
         end
         if not accept then
             rec.status = "declined"
+            rec.resolvedAtMs = now_ms
         else
             rec.status = "accepted"
+            rec.resolvedAtMs = now_ms
             rec.defenderSnapshotJson = def_snap
             rec.sharedSeed = shared_seed
         end
@@ -2102,6 +2539,9 @@ local function rpc_respond_duel_invite(context, payload)
 
     if committed_rec.challengerId then
         write_storage(COLLECTION_SOCIAL, "duel_out_" .. committed_rec.challengerId, committed_rec, SYSTEM_USER_ID, 0)
+        if not accept and committed_rec.isMutualFriend ~= true then
+            pcall(write_storage, COLLECTION_SOCIAL, "duel_pair_" .. committed_rec.challengerId .. "_" .. context.user_id, { blockedUntilMs = now_ms + DUEL_DECLINED_PAIR_COOLDOWN_MS }, SYSTEM_USER_ID, 0)
+        end
     end
     if not accept then
         return nk.json_encode({ ok = true, status = "declined" })
@@ -2114,6 +2554,44 @@ local function rpc_respond_duel_invite(context, payload)
         challengerSnapshotJson = committed_rec.challengerSnapshotJson,
         defenderSnapshotJson = def_snap
     })
+end
+
+-- =========================================================
+-- 8. SERVER-AUTHORITATIVE ONE-TIME GIFTCODE CLAIM RPC
+-- =========================================================
+local function rpc_redeem_giftcode(context, payload)
+    if not context.user_id or context.user_id == "" then
+        return nk.json_encode({ ok = false, error = "unauthorized" })
+    end
+    local ok, req = pcall(nk.json_decode, payload or "{}")
+    if not ok or type(req) ~= "table" then
+        return nk.json_encode({ ok = false, error = "invalid_payload" })
+    end
+    local code = string.upper(string.gsub(trim_collapse_spaces(tostring(req.code or "")), "%s+", ""))
+    if #code < 2 or #code > 32 or string.find(code, "[^A-Z0-9_%-]") then
+        return nk.json_encode({ ok = false, error = "invalid_code" })
+    end
+
+    local already = false
+    local write_ok = update_storage_atomic(COLLECTION_USER_META, "giftcodes", context.user_id, 0, function(cur_meta)
+        already = false
+        local m = cur_meta or {}
+        if type(m.redeemedGiftCodes) ~= "table" then m.redeemedGiftCodes = {} end
+        if m.redeemedGiftCodes[code] == true then
+            already = true
+            return m, false, nil
+        end
+        m.redeemedGiftCodes[code] = true
+        m.updatedAtMs = nk.time()
+        return m, true, nil
+    end)
+    if already then
+        return nk.json_encode({ ok = false, error = "already_redeemed", message = "Tài khoản này đã nhận mã Giftcode này trên máy chủ rồi!" })
+    end
+    if not write_ok then
+        return nk.json_encode({ ok = false, error = "redeem_conflict" })
+    end
+    return nk.json_encode({ ok = true, code = code })
 end
 
 ensure_leaderboards()
@@ -2154,4 +2632,8 @@ nk.register_rpc(rpc_consume_hophap,        "rpc_consume_hophap")
 nk.register_rpc(rpc_send_duel_invite,      "rpc_send_duel_invite")
 nk.register_rpc(rpc_poll_duel_invites,     "rpc_poll_duel_invites")
 nk.register_rpc(rpc_respond_duel_invite,   "rpc_respond_duel_invite")
-nk.logger_info("[KhiVanChiTu] Nakama Lua v3.1 loaded: Auth/Email/OTP + Authoritative BXH + 5-Layer CloudSave + RealTime PvP Duel Invite (34 RPCs) ready.")
+nk.register_rpc(rpc_ping_presence,         "rpc_ping_presence")
+nk.register_rpc(rpc_set_duel_preference,   "rpc_set_duel_preference")
+nk.register_rpc(rpc_get_duel_preference,   "rpc_get_duel_preference")
+nk.register_rpc(rpc_redeem_giftcode,       "rpc_redeem_giftcode")
+nk.logger_info("[KhiVanChiTu] Nakama Lua v3.3 loaded: Hardened Auth/OTP + Symmetric Friends/Presence + 20s/5s Duel Locks + 5-Layer CloudSave + Giftcode RPC (38 RPCs) ready.")

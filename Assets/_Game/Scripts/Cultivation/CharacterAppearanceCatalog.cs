@@ -246,8 +246,14 @@ namespace KhiVanChiTu.Remake
                     break;
             }
 
-            float pStr = (robeSet == RemakeEquipSet.None && robeRarity == RemakeRarity.Pham) ? 0f : 0.78f;
-            float aStr = (robeSet == RemakeEquipSet.None && robeRarity == RemakeRarity.Pham) ? 0f : 0.72f;
+            bool allowRobeDye = RemakeCharacterAppearanceController.EnableExperimentalRobeDye;
+            float pStr = (!allowRobeDye || (robeSet == RemakeEquipSet.None && robeRarity == RemakeRarity.Pham)) ? 0f : 0.78f;
+            float aStr = (!allowRobeDye || (robeSet == RemakeEquipSet.None && robeRarity == RemakeRarity.Pham)) ? 0f : 0.72f;
+            if (!allowRobeDye)
+            {
+                primary = Color.white;
+                accent = Color.white;
+            }
 
             Color rim = auraTier switch
             {

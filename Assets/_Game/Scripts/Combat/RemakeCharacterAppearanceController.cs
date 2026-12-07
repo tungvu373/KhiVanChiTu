@@ -23,6 +23,12 @@ namespace KhiVanChiTu.Remake
         /// </summary>
         public static bool EnableExperimentalHairAndFace = false;
 
+        /// <summary>
+        /// Disable legacy heuristic UV region-mask robe recoloring so lower long-hair strands and collars
+        /// never get stained by robe dye on NPCs or players (preserves crisp original textures + 3D aura/halo/ribbon).
+        /// </summary>
+        public static bool EnableExperimentalRobeDye = false;
+
         /// <summary>World-meter Z offset behind character root so floating halo rings never clip the torso or hair.</summary>
         public const float AuraBackOffsetZ = -0.64f;
         /// <summary>World-meter height of back-floating halo center relative to character root.</summary>
@@ -106,6 +112,7 @@ namespace KhiVanChiTu.Remake
         private int _sigCrownTier;
         private bool _sigReduceFlash;
         private bool _sigExperimental;
+        private bool _sigRobeDye;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -257,6 +264,7 @@ namespace KhiVanChiTu.Remake
             int clampedFaceStyle = Mathf.Clamp(faceStyleId, 0, CharacterAppearanceCatalog.MaxFaceStyleId);
             bool reduceFlash = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.ReduceFlash;
             bool experimental = EnableExperimentalHairAndFace;
+            bool robeDye = EnableExperimentalRobeDye;
 
             // Dirty-check full visual signature so GameplayEngine.OnStatsChanged on every monster kill does 0 MPB uploads!
             if (_hasAppliedSignature
@@ -270,7 +278,8 @@ namespace KhiVanChiTu.Remake
                 && _sigHasRobe == hasEquippedRobe
                 && _sigCrownTier == crownVisualTier
                 && _sigReduceFlash == reduceFlash
-                && _sigExperimental == experimental)
+                && _sigExperimental == experimental
+                && _sigRobeDye == robeDye)
             {
                 return;
             }
@@ -287,6 +296,7 @@ namespace KhiVanChiTu.Remake
             _sigCrownTier = crownVisualTier;
             _sigReduceFlash = reduceFlash;
             _sigExperimental = experimental;
+            _sigRobeDye = robeDye;
 
             _lastPalette = CharacterAppearanceCatalog.ResolveOutfitPalette(
                 gender, robeRarity, robeSet, highestEquippedRarity, hasEquippedRobe);
@@ -396,16 +406,22 @@ namespace KhiVanChiTu.Remake
 
             if (_smrs != null)
             {
+                bool allowRobeDye = EnableExperimentalRobeDye;
+                Color effPrimary = allowRobeDye ? _lastPalette.robePrimary : Color.white;
+                float effPrimaryStr = allowRobeDye ? _lastPalette.primaryStrength : 0f;
+                Color effAccent = allowRobeDye ? _lastPalette.robeAccent : Color.white;
+                float effAccentStr = allowRobeDye ? _lastPalette.accentStrength : 0f;
+
                 for (int i = 0; i < _smrs.Length; i++)
                 {
                     var smr = _smrs[i];
                     if (smr == null) continue;
                     smr.GetPropertyBlock(_mpb);
                     if (maskTex != null) _mpb.SetTexture(PropRegionMask, maskTex);
-                    _mpb.SetColor(PropRobePrimary, _lastPalette.robePrimary);
-                    _mpb.SetFloat(PropRobePrimaryStr, _lastPalette.primaryStrength);
-                    _mpb.SetColor(PropRobeAccent, _lastPalette.robeAccent);
-                    _mpb.SetFloat(PropRobeAccentStr, _lastPalette.accentStrength);
+                    _mpb.SetColor(PropRobePrimary, effPrimary);
+                    _mpb.SetFloat(PropRobePrimaryStr, effPrimaryStr);
+                    _mpb.SetColor(PropRobeAccent, effAccent);
+                    _mpb.SetFloat(PropRobeAccentStr, effAccentStr);
                     _mpb.SetColor(PropHairColor, hairMeta.tint);
                     _mpb.SetFloat(PropHairTintStr, hairTintStr);
                     if (faceTex != null) _mpb.SetTexture(PropFaceOverlay, faceTex);

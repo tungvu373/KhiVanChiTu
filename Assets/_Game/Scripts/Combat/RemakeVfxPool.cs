@@ -93,6 +93,8 @@ namespace KhiVanChiTu.Remake
 
         private readonly HitCoalesceEntry[] _hitCoalesce = new HitCoalesceEntry[8];
         private int _hitCoalesceCursor;
+        private float _lastNormalPopupTime = -10f;
+        private double _coalescedNormalPopupDamage;
         private VfxVisualPriority _dominantPriority;
         private float _dominantUntilTime;
 
@@ -628,16 +630,37 @@ namespace KhiVanChiTu.Remake
 
         public void RequestDamagePopup(Vector3 worldPos, double amount, bool isCrit)
         {
-            OnDamagePopupRequested?.Invoke(worldPos, amount, isCrit);
+            if (isCrit)
+            {
+                OnDamagePopupRequested?.Invoke(worldPos, amount, true);
+                return;
+            }
+            var budget = RenderQualityBudget.ResolveCurrent();
+            if (budget.damagePopupMinIntervalSec > 0.001f)
+            {
+                float now = Time.unscaledTime;
+                if (now - _lastNormalPopupTime < budget.damagePopupMinIntervalSec)
+                {
+                    _coalescedNormalPopupDamage += amount;
+                    return;
+                }
+                double total = amount + _coalescedNormalPopupDamage;
+                _coalescedNormalPopupDamage = 0;
+                _lastNormalPopupTime = now;
+                OnDamagePopupRequested?.Invoke(worldPos, total, false);
+                return;
+            }
+            OnDamagePopupRequested?.Invoke(worldPos, amount, false);
         }
 
         public void SpawnSwordHit(Vector3 pos, bool isCrit) => SpawnSwordHit(pos, isCrit, null);
 
         public void SpawnSwordHit(Vector3 pos, bool isCrit, Vector3? hitDir)
         {
+            var budget = RenderQualityBudget.ResolveCurrent();
             var tuning = RemakeVisualTuningSO.Active;
             float now = Time.unscaledTime;
-            float mergeWin = tuning != null ? tuning.multiSwordCoalesceWindowSec : 0.10f;
+            float mergeWin = (tuning != null ? tuning.multiSwordCoalesceWindowSec : 0.10f) * budget.hitCoalesceScale;
             int cx = Mathf.RoundToInt(pos.x / 0.75f);
             int cz = Mathf.RoundToInt(pos.z / 0.75f);
 
@@ -658,7 +681,6 @@ namespace KhiVanChiTu.Remake
                 _hitCoalesceCursor = (_hitCoalesceCursor + 1) % _hitCoalesce.Length;
             }
 
-            var budget = RenderQualityBudget.ResolveCurrent();
             float scale = budget.vfxEmitScale;
             bool reduceFlash = budget.reduceFlash;
 

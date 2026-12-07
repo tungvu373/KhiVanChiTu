@@ -21,10 +21,10 @@ MonoBehaviour:
   hpMultiplier: 1
   damageMultiplier: 1
   moveSpeed: 1.9
-  attackRange: 2.95
+  attackRange: 4.1
   hoverHeight: 0
   attackInterval: 1.5
-  armorMitigation: 0
+  armorMitigation: 0.34
   tuViMultiplier: 1
   linhThachMultiplier: 1
   hpBarHeight: 3.4
@@ -33,7 +33,20 @@ MonoBehaviour:
   audioFamily: 5
   isSecretRealmBoss: 1
   secretRealmKind: 1
-  secretRealmHpScale: 2.35
-  secretRealmDamageScale: 1.45
+  secretRealmHpScale: 1
+  secretRealmDamageScale: 1
   eliteHpMultiplier: 2.4
   eliteDamageMultiplier: 1.45
+  bossArmorFloorOverride: -1
+  bossWardReductionOverride: -1
+  bossSingleHitSoftCapPct: 0.035
+  bossEnablePhaseShields: 1
+  bossShieldHpRatio: 0.3
+  bossPhase2Threshold: 0.7
+  bossPhase3Threshold: 0.35
+  bossEnrageDamageMult: 1.28
+  bossEnrageSkillCooldownMult: 0.8
+  bossPreferredCombatDistance: 0
+  bossPhaseAuraPrefab: {fileID: 0}
+  bossShieldPrefab: {fileID: 0}
+  bossDeathBurstPrefab: {fileID: 0}

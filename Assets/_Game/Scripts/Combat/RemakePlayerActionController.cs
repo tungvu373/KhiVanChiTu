@@ -558,6 +558,21 @@ namespace KhiVanChiTu.Remake
                             out float nearestDist,
                             out Vector3 nearestPos);
 
+                        bool bossActive = arena.TryGetActiveBossSpacing(out Vector3 activeBossPos, out float bossMinSep, out float bossPrefDist, out _);
+                        bool targetIsBoss = false;
+                        if (bossActive)
+                        {
+                            float bossDist = Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z), activeBossPos);
+                            // When Boss is the primary/closest target, maintain crisp Xianxia sword-duel standoff!
+                            if (!hasThreat || bossDist <= nearestDist + 0.65f)
+                            {
+                                targetIsBoss = true;
+                                nearestPos = activeBossPos;
+                                nearestDist = bossDist;
+                                hasThreat = true;
+                            }
+                        }
+
                         Vector3 rawAutoDir = ComputeSmartAutoMoveDirection(
                             transform.position,
                             hasThreat,
@@ -566,7 +581,10 @@ namespace KhiVanChiTu.Remake
                             repulsionDir,
                             nearbyCount,
                             _autoOrbitSign,
-                            ridingActive);
+                            ridingActive,
+                            targetIsBoss,
+                            bossMinSep,
+                            bossPrefDist);
 
                         // Smooth exponential steering filter eliminates rapid direction flips & collider ramming jitter
                         if (rawAutoDir.sqrMagnitude < 0.01f)
@@ -594,8 +612,10 @@ namespace KhiVanChiTu.Remake
                             _autoEvadeDashCooldown = 3.2f;
                         }
 
-                        // Engage melee combos immediately whenever a target is within strike range!
+                        // Engage melee combos immediately whenever a target is within strike range (expanded cleanly for Boss dueling spacing!)
                         float strikeRange = ridingActive ? SwordRidingAttackRange : (MeleeEngageRange + 0.30f);
+                        if (targetIsBoss)
+                            strikeRange = Mathf.Max(strikeRange, bossPrefDist + 0.55f);
                         if (hasThreat && nearestDist <= strikeRange)
                         {
                             Vector3 toTarget = nearestPos - transform.position;
@@ -665,8 +685,18 @@ namespace KhiVanChiTu.Remake
                 }
                 else if (prog < 0.35f)
                 {
-                    float lungeSpd = _comboStep == 3 ? 2.2f : 1.3f;
-                    MoveWithinArena(_attackForward * (lungeSpd * dt), dt);
+                    bool tooCloseToBoss = arena != null &&
+                        arena.TryGetActiveBossSpacing(out Vector3 bPos, out float bMinSep, out _, out _) &&
+                        Vector3.Distance(new Vector3(transform.position.x, 0f, transform.position.z), bPos) <= bMinSep + 0.55f;
+                    if (!tooCloseToBoss)
+                    {
+                        float lungeSpd = _comboStep == 3 ? 2.2f : 1.3f;
+                        MoveWithinArena(_attackForward * (lungeSpd * dt), dt);
+                    }
+                    else
+                    {
+                        MoveWithinArena(Vector3.zero, dt);
+                    }
                 }
 
                 if (!_attackHitApplied && prog >= _attackImpactNormalized)
@@ -677,7 +707,7 @@ namespace KhiVanChiTu.Remake
                         int swordLv = Mathf.Max(1, _boundSwordLevel);
                         RemakeVfxPool.Instance?.SpawnMeleeSlashArc(transform.position, transform.rotation, _comboStep, swordLv);
                         SetHandSwordTrailEmitting(true);
-                        RemakeAudioService.Instance?.PlaySwordHit();
+                        RemakeAudioService.Instance?.PlayMeleeSlash(_comboStep - 1);
                     }
                     ExecuteComboHitDamage(arena);
                 }
@@ -713,6 +743,13 @@ namespace KhiVanChiTu.Remake
             {
                 _moveContinuousTimer = 0f;
                 _velocity = Vector3.Lerp(_velocity, Vector3.zero, 1f - Mathf.Exp(-18f * dt));
+                // Even when idle, gently maintain Boss personal-space separation if Boss just landed/stepped close
+                if (arena != null && arena.TryGetActiveBossSpacing(out Vector3 bPosIdle, out float bMinIdle, out _, out _))
+                {
+                    Vector3 flatMe = new Vector3(transform.position.x, 0f, transform.position.z);
+                    if ((flatMe - bPosIdle).sqrMagnitude < bMinIdle * bMinIdle)
+                        MoveWithinArena(Vector3.zero, dt);
+                }
             }
 
             UpdateClipAnimatorLocomotionAndSheathe(dt, ridingActive);
@@ -789,7 +826,7 @@ namespace KhiVanChiTu.Remake
             Vector3 projectedDest = RemakeArenaBounds.SlideMove(originPos, _dashDir * DashDistance, 0.45f);
             RemakeVfxPool.Instance?.SpawnDashAfterimage(originPos, projectedDest, Quaternion.LookRotation(_dashDir, Vector3.up));
             RemakeCombatFeelController.Instance?.RequestImpactCallout(originPos + Vector3.up * 1.45f, "VÚT!", new Color(0.45f, 1.00f, 0.88f), 0.96f);
-            RemakeAudioService.Instance?.PlaySwordHit();
+            RemakeAudioService.Instance?.PlayFlyingSwordHit(false);
             SetHandSwordTrailEmitting(true);
             if (_activeRig != null && _activeRig.useAnimatorClips)
                 PlayAnimatorState(_activeRig, "Walk", 0.06f, forceRestart: false);
@@ -822,12 +859,12 @@ namespace KhiVanChiTu.Remake
             _skillAnimTimer = 0f;
             UpdateSwordAttachmentVisibility();
 
-            // Gentle aim-assist toward nearest monster (Boss or Horde) within 4.5m!
+            // Gentle aim-assist toward nearest monster (Boss or Horde) within 6.0m (supports Boss dueling range!)
             if (arena != null && arena.TryFindNearestAnyTargetPos(transform.position, out Vector3 nearPos))
             {
                 Vector3 toM = nearPos - transform.position;
                 toM.y = 0f;
-                if (toM.sqrMagnitude > 0.01f && toM.sqrMagnitude <= 4.5f * 4.5f)
+                if (toM.sqrMagnitude > 0.01f && toM.sqrMagnitude <= 6.0f * 6.0f)
                 {
                     Quaternion aimRot = Quaternion.LookRotation(toM.normalized, Vector3.up);
                     transform.rotation = Quaternion.RotateTowards(transform.rotation, aimRot, 85f);
@@ -847,7 +884,7 @@ namespace KhiVanChiTu.Remake
                 int swordLv = Mathf.Max(1, _boundSwordLevel);
                 RemakeVfxPool.Instance?.SpawnMeleeSlashArc(transform.position, transform.rotation, _comboStep, swordLv);
                 SetHandSwordTrailEmitting(true);
-                RemakeAudioService.Instance?.PlaySwordHit();
+                RemakeAudioService.Instance?.PlayMeleeSlash(_comboStep - 1);
             }
         }
 
@@ -897,6 +934,14 @@ namespace KhiVanChiTu.Remake
             prev.y = 0f;
             Vector3 resolved = RemakeArenaBounds.SlideMove(prev, delta, 0.45f);
             resolved.y = 0f;
+
+            // Solid Boss personal-space separation: prevents Player from ever hugging/clipping into Boss torso!
+            var arena = RemakeArenaController.Instance;
+            if (arena != null && arena.TryGetActiveBossSpacing(out Vector3 bossPos, out float minSep, out _, out _))
+            {
+                resolved = EnforceBossPersonalSpace(resolved, bossPos, minSep);
+            }
+
             transform.position = resolved;
 
             // Project velocity onto actual slid displacement to eliminate collider ramming jitter
@@ -909,6 +954,20 @@ namespace KhiVanChiTu.Remake
                     _velocity = Vector3.Lerp(_velocity, slidVel, 0.75f);
                 }
             }
+        }
+
+        public static Vector3 EnforceBossPersonalSpace(Vector3 candidatePos, Vector3 bossPos, float minSepRadius)
+        {
+            if (minSepRadius <= 0.1f) return candidatePos;
+            Vector3 diff = new Vector3(candidatePos.x - bossPos.x, 0f, candidatePos.z - bossPos.z);
+            float distSq = diff.sqrMagnitude;
+            if (distSq >= minSepRadius * minSepRadius) return candidatePos;
+
+            Vector3 pushDir = distSq > 0.0004f ? (diff / Mathf.Sqrt(distSq)) : Vector3.back;
+            Vector3 pushed = new Vector3(bossPos.x + pushDir.x * minSepRadius, 0f, bossPos.z + pushDir.z * minSepRadius);
+            Vector3 clamped = RemakeArenaBounds.ClampAndSlide(pushed, 0.45f);
+            clamped.y = 0f;
+            return clamped;
         }
 
         private void SmoothFaceDirection(Vector3 flatDir, float dt)
@@ -1136,7 +1195,10 @@ namespace KhiVanChiTu.Remake
             Vector3 repulsionDir,
             int nearbyCount,
             float orbitSign,
-            bool ridingActive)
+            bool ridingActive,
+            bool targetIsBoss = false,
+            float bossMinSep = 3.35f,
+            float bossPreferredDist = 4.05f)
         {
             Vector3 safety = ComputeArenaSafetySteer(playerPos);
             Vector3 flatPos = new Vector3(playerPos.x, 0f, playerPos.z);
@@ -1173,7 +1235,30 @@ namespace KhiVanChiTu.Remake
                 return PickBestContextDirection(playerPos, recenter, preferOpenCenter: true);
             }
 
-            // 4. Combat-First Pursuit & Engage: walk straight (context-steered around pillars/edges) into melee strike range,
+            // 4. Dedicated Boss Dueling Spacing Band (~3.60m .. ~4.40m, or ~4.00m .. ~4.80m on Sword Riding):
+            //    keeps Boss & Player at a clear, cinematic sword-dueling gap instead of hugging face-to-face!
+            if (targetIsBoss)
+            {
+                float rideOffset = ridingActive ? 0.35f : 0f;
+                float minBand = Mathf.Max(3.45f, bossMinSep + 0.20f) + rideOffset;
+                float maxBand = Mathf.Max(minBand + 0.60f, bossPreferredDist + 0.30f) + rideOffset;
+
+                if (nearestDist < minBand)
+                {
+                    Vector3 away = -towardDir;
+                    float sign = orbitSign >= 0f ? 1f : -1f;
+                    Vector3 tangent = new Vector3(-away.z * sign, 0f, away.x * sign);
+                    Vector3 stepBack = away * 1.25f + tangent * 0.45f + safety * 0.65f;
+                    return PickBestContextDirection(playerPos, stepBack, preferOpenCenter: true);
+                }
+                if (nearestDist > maxBand)
+                {
+                    return PickBestContextDirection(playerPos, towardDir, preferOpenCenter: false);
+                }
+                return Vector3.zero;
+            }
+
+            // 5. Normal Mob Pursuit & Engage: walk straight (context-steered around pillars/edges) into melee strike range,
             //    then hold steady fighting stance to land full 3-hit combos + skills cleanly!
             float engageStopDist = ridingActive ? (SwordRidingAttackRange * 0.84f) : (MeleeEngageRange * 0.84f);
             if (nearestDist > engageStopDist)

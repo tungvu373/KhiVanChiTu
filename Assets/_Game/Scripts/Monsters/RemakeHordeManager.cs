@@ -16,6 +16,9 @@ namespace KhiVanChiTu.Remake
         public const int DefaultMaxConcurrentAlive = 68;
         public const int LowPresetMaxConcurrentAlive = 48;
         public const int SoftwareGpuMaxConcurrentAlive = 26;
+        public const int LowEndMobileMaxConcurrentAlive = 28;
+        public const int MidMobileMaxConcurrentAlive = 38;
+        public const int UpperMidMobileMaxConcurrentAlive = 54;
         public const float MaxHordeAttacksPerSecond = 3.0f;
 
         public static int ResolveEffectiveConcurrentCap(int requestedCap)
@@ -25,8 +28,23 @@ namespace KhiVanChiTu.Remake
                 : GraphicsSettingsService.IsSoftwareWebGlRenderer();
             if (isSoftwareGpu)
                 return Mathf.Clamp(Mathf.Min(requestedCap, SoftwareGpuMaxConcurrentAlive), 4, MaxPoolCapacity);
+
+            int tierCap = requestedCap;
+            if (PlatformWebBridge.IsMobileTouchWebGl())
+            {
+                int tier = PlatformWebBridge.GetDeviceTier();
+                if (tier <= 0) tierCap = Mathf.Min(tierCap, LowEndMobileMaxConcurrentAlive);
+                else if (tier == 1) tierCap = Mathf.Min(tierCap, MidMobileMaxConcurrentAlive);
+                else if (tier == 2) tierCap = Mathf.Min(tierCap, UpperMidMobileMaxConcurrentAlive);
+            }
+            else if (PlatformWebBridge.IsWebGlRuntime && PlatformWebBridge.GetDesktopGpuClass() == 2)
+            {
+                // Entry Office Laptop iGPU (Intel HD/UHD, AMD Vega)
+                tierCap = Mathf.Min(tierCap, LowPresetMaxConcurrentAlive);
+            }
+
             bool isLowPreset = SaveService.Current != null && SaveService.Current.graphics != null && SaveService.Current.graphics.preset == RemakeGraphicsPreset.Low;
-            int cap = isLowPreset ? Mathf.Min(requestedCap, LowPresetMaxConcurrentAlive) : requestedCap;
+            int cap = isLowPreset ? Mathf.Min(tierCap, LowPresetMaxConcurrentAlive) : tierCap;
             return Mathf.Clamp(cap, 4, MaxPoolCapacity);
         }
 

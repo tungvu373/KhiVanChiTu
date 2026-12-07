@@ -934,7 +934,7 @@ namespace KhiVanChiTu.Remake.Editor
                         UnityEngine.Object.DestroyImmediate(chevL.GetComponent<Collider>());
                         chevL.transform.SetParent(guideGo.transform, false);
                         chevL.transform.localPosition = new Vector3(-0.55f, 0f, cz);
-                        chevL.transform.localRotation = Quaternion.Euler(0f, 38f, 0f);
+                        chevL.transform.localRotation = Quaternion.Euler(0f, -38f, 0f);
                         chevL.transform.localScale = new Vector3(1.55f, 0.04f, 0.26f);
                         chevL.GetComponent<MeshRenderer>().sharedMaterial = guideMat;
                         StripShadowsRecursive(chevL);
@@ -944,7 +944,7 @@ namespace KhiVanChiTu.Remake.Editor
                         UnityEngine.Object.DestroyImmediate(chevR.GetComponent<Collider>());
                         chevR.transform.SetParent(guideGo.transform, false);
                         chevR.transform.localPosition = new Vector3(0.55f, 0f, cz);
-                        chevR.transform.localRotation = Quaternion.Euler(0f, -38f, 0f);
+                        chevR.transform.localRotation = Quaternion.Euler(0f, 38f, 0f);
                         chevR.transform.localScale = new Vector3(1.55f, 0.04f, 0.26f);
                         chevR.GetComponent<MeshRenderer>().sharedMaterial = guideMat;
                         StripShadowsRecursive(chevR);

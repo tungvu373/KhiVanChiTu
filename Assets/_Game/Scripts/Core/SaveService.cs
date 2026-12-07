@@ -23,10 +23,17 @@ namespace KhiVanChiTu.Remake
         public const string BaseSaveFileName = "KhiVanChiTu_RemakeSave.json";
         public const string SlotsManifestFileName = "KhiVanChiTu_SlotsManifest.json";
         public const string TestAllProfileId = "test_all";
+#if UNITY_EDITOR
         public const string DebugUnlimitedUsername = "debug_pvp";
         public const string DebugUnlimitedPassword = "Kvct@Debug2026!";
         public const string DebugUnlimitedEmail = "debug_pvp@khivanchitu.local";
         public const string DebugUnlimitedProfileId = "acc_debug_pvp";
+#else
+        public const string DebugUnlimitedUsername = "";
+        public const string DebugUnlimitedPassword = "";
+        public const string DebugUnlimitedEmail = "";
+        public const string DebugUnlimitedProfileId = "";
+#endif
         public const int CurrentSchemaVersion = 8;
         public const int MaxCharacterSlots = 3;
         private static string _profileOverride;
@@ -45,20 +52,34 @@ namespace KhiVanChiTu.Remake
 
         public static bool IsActiveSaveFromNewerVersion { get; private set; }
         public static int ActiveSlotIndex => _activeSlotIndex;
+        public static bool HasLoadedCreatedCharacter => _cached != null && _cached.hasCreatedCharacter;
         public static event Action OnSaveWritten;
 
         public static bool IsTestAllProfileActive => string.Equals(_profileOverride, TestAllProfileId, StringComparison.Ordinal);
 
-        public static bool IsDebugUnlimitedProfileActive =>
-            string.Equals(_profileOverride, DebugUnlimitedProfileId, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(_profileOverride, DebugUnlimitedUsername, StringComparison.OrdinalIgnoreCase);
+        public static bool IsDebugUnlimitedProfileActive
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return string.Equals(_profileOverride, DebugUnlimitedProfileId, StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(_profileOverride, DebugUnlimitedUsername, StringComparison.OrdinalIgnoreCase);
+#else
+                return false;
+#endif
+            }
+        }
 
         public static bool IsDebugUnlimitedCredentials(string identifier, string password)
         {
+#if UNITY_EDITOR
             if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrEmpty(password)) return false;
             string norm = identifier.Trim().ToLowerInvariant();
             bool userMatch = norm == DebugUnlimitedUsername || norm == DebugUnlimitedEmail;
             return userMatch && string.Equals(password, DebugUnlimitedPassword, StringComparison.Ordinal);
+#else
+            return false;
+#endif
         }
 
         public static string BuildAccountProfileId(string username) => RemakeTextSanitizer.BuildSafeAccountProfileId(username);
@@ -182,13 +203,95 @@ namespace KhiVanChiTu.Remake
             return Path.Combine(Application.persistentDataPath, fileName);
         }
 
+        private static string BuildSlotMirrorKey(int slotIndex)
+        {
+            int clamped = Mathf.Clamp(slotIndex, 0, MaxCharacterSlots - 1);
+            string profile = ResolveProfileId();
+            string profTag = string.IsNullOrEmpty(profile) ? "guest" : profile;
+            return $"kvct_mirror_v1:{profTag}:slot{clamped}";
+        }
+
+        private static string BuildManifestMirrorKey()
+        {
+            string profile = ResolveProfileId();
+            string profTag = string.IsNullOrEmpty(profile) ? "guest" : profile;
+            return $"kvct_mirror_v1:{profTag}:manifest";
+        }
+
+        private static RemakeSaveData TryReadMirrorSlot(int slotIndex)
+        {
+            if (!PlatformWebBridge.IsWebMirrorAvailable) return null;
+            string mirrorKey = BuildSlotMirrorKey(slotIndex);
+            string raw = PlatformWebBridge.TryGetWebMirror(mirrorKey);
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            try
+            {
+                var parsed = new RemakeSaveData { schemaVersion = 0 };
+                JsonUtility.FromJsonOverwrite(raw, parsed);
+                if (parsed.schemaVersion <= 0) return null;
+                if (parsed.schemaVersion <= CurrentSchemaVersion &&
+                    (parsed.hasCreatedCharacter ? string.IsNullOrWhiteSpace(parsed.daoName) : parsed.createdUtcTicks <= 0))
+                    return null;
+                if (parsed.schemaVersion >= 8)
+                {
+                    // Reject tampered or checksum-stripped localStorage mirror entries!
+                    if (parsed.hasCreatedCharacter && string.IsNullOrEmpty(parsed.integrityChecksum))
+                    {
+                        Debug.LogWarning($"[SaveService] Mirror slot {slotIndex} missing integrity checksum; rejecting tampered mirror.");
+                        PlatformWebBridge.TryRemoveWebMirror(mirrorKey);
+                        return null;
+                    }
+                    if (!string.IsNullOrEmpty(parsed.integrityChecksum) && !VerifyIntegrityChecksum(parsed))
+                    {
+                        Debug.LogWarning($"[SaveService] Mirror slot {slotIndex} integrity checksum mismatch; rejecting tampered mirror.");
+                        PlatformWebBridge.TryRemoveWebMirror(mirrorKey);
+                        return null;
+                    }
+                }
+                return parsed;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsCandidateStrictlyNewer(RemakeSaveData candidate, RemakeSaveData baseline)
+        {
+            if (candidate == null) return false;
+            if (baseline == null) return true;
+            if (candidate.hasCreatedCharacter != baseline.hasCreatedCharacter)
+                return candidate.hasCreatedCharacter;
+            if (candidate.saveRevision != baseline.saveRevision)
+                return candidate.saveRevision > baseline.saveRevision;
+            return candidate.lastSavedUtcTicks > baseline.lastSavedUtcTicks;
+        }
+
         public static RemakeSaveData PeekSlot(int slotIndex)
         {
             string path = GetSaveFilePathForSlot(slotIndex);
-            RemakeSaveData loaded = TryReadJson(path) ?? TryReadJson(path + ".bak");
+            RemakeSaveData disk = TryReadJson(path) ?? TryReadJson(path + ".bak");
+            RemakeSaveData mirror = TryReadMirrorSlot(slotIndex);
+            bool usedMirror = false;
+            RemakeSaveData loaded = disk;
+            if (IsCandidateStrictlyNewer(mirror, disk))
+            {
+                loaded = mirror;
+                usedMirror = true;
+            }
             if (loaded == null) return null;
             if (loaded.schemaVersion > CurrentSchemaVersion) return loaded;
             Migrate(loaded, PlatformWebBridge.IsTouchPlatform());
+            if (usedMirror)
+            {
+                // Heal MEMFS/IDBFS from synchronous localStorage mirror after Safari Jetsam / Android OOM reload
+                if (WriteFileAtomic(path, JsonUtility.ToJson(loaded), keepBackup: File.Exists(path)))
+                {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    WebGLBridge_SyncIndexedDb();
+#endif
+                }
+            }
             return loaded;
         }
 
@@ -217,6 +320,20 @@ namespace KhiVanChiTu.Remake
                 }
                 catch { }
             }
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+            {
+                string rawMirror = PlatformWebBridge.TryGetWebMirror(BuildManifestMirrorKey());
+                if (!string.IsNullOrWhiteSpace(rawMirror))
+                {
+                    try
+                    {
+                        var pm = JsonUtility.FromJson<RemakeSlotsManifest>(rawMirror);
+                        if (pm != null && (m == null || pm.lastCloudSeq > m.lastCloudSeq || pm.lastSyncedUtcTicks > m.lastSyncedUtcTicks))
+                            m = pm;
+                    }
+                    catch { }
+                }
+            }
             if (m == null) m = new RemakeSlotsManifest();
             if (m.slotDeletedAtMs == null || m.slotDeletedAtMs.Length != MaxCharacterSlots)
                 m.slotDeletedAtMs = new long[MaxCharacterSlots];
@@ -231,10 +348,13 @@ namespace KhiVanChiTu.Remake
         {
             if (manifest == null) return;
             string path = GetSlotsManifestPath();
-            if (WriteFileAtomic(path, JsonUtility.ToJson(manifest), keepBackup: true))
+            string json = JsonUtility.ToJson(manifest);
+            if (WriteFileAtomic(path, json, keepBackup: true))
             {
                 _manifestCached = manifest;
                 _manifestPathCached = path;
+                if (PlatformWebBridge.IsWebMirrorAvailable)
+                    PlatformWebBridge.TrySetWebMirror(BuildManifestMirrorKey(), json);
 #if UNITY_WEBGL && !UNITY_EDITOR
                 WebGLBridge_SyncIndexedDb();
 #endif
@@ -257,6 +377,12 @@ namespace KhiVanChiTu.Remake
                     File.Delete(candidate);
                     deleted = true;
                 }
+            }
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+            {
+                if (!string.IsNullOrEmpty(PlatformWebBridge.TryGetWebMirror(BuildSlotMirrorKey(clamped))))
+                    deleted = true;
+                PlatformWebBridge.TryRemoveWebMirror(BuildSlotMirrorKey(clamped));
             }
             if (recordTombstone && (deleted || (existing != null && existing.hasCreatedCharacter)))
             {
@@ -325,6 +451,8 @@ namespace KhiVanChiTu.Remake
             }
             _manifestCached = null;
             _manifestPathCached = null;
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+                PlatformWebBridge.TryRemoveWebMirror(BuildManifestMirrorKey());
             ClearLoadedSave();
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (deletedManifest) WebGLBridge_SyncIndexedDb();
@@ -354,11 +482,19 @@ namespace KhiVanChiTu.Remake
         {
             string path = GetSaveFilePath();
             RemakeSaveData primary = TryReadJson(path);
-            RemakeSaveData loaded = primary ?? TryReadJson(path + ".bak");
+            RemakeSaveData disk = primary ?? TryReadJson(path + ".bak");
+            RemakeSaveData mirror = TryReadMirrorSlot(_activeSlotIndex);
+            bool usedMirror = false;
+            RemakeSaveData loaded = disk;
+            if (IsCandidateStrictlyNewer(mirror, disk))
+            {
+                loaded = mirror;
+                usedMirror = true;
+            }
             bool isTouch = PlatformWebBridge.IsTouchPlatform();
 
             _loadedSavePath = path;
-            _primaryIsKnownGood = primary != null;
+            _primaryIsKnownGood = primary != null || usedMirror;
             IsActiveSaveFromNewerVersion = loaded != null && loaded.schemaVersion > CurrentSchemaVersion;
             if (IsActiveSaveFromNewerVersion)
                 Debug.LogWarning("[SaveService] Save data requires a newer game version.");
@@ -366,7 +502,18 @@ namespace KhiVanChiTu.Remake
             if (loaded == null || IsActiveSaveFromNewerVersion)
                 loaded = RemakeSaveData.CreateDefault(isTouch);
             else
+            {
                 Migrate(loaded, isTouch);
+                if (usedMirror)
+                {
+                    if (WriteFileAtomic(path, JsonUtility.ToJson(loaded), keepBackup: File.Exists(path)))
+                    {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                        WebGLBridge_SyncIndexedDb();
+#endif
+                    }
+                }
+            }
 
             if (IsDebugUnlimitedProfileActive && loaded.hasCreatedCharacter)
                 RemakeSaveData.ApplyDebugUnlimitedTopUp(loaded);
@@ -432,7 +579,8 @@ namespace KhiVanChiTu.Remake
             target.saveRevision = previousRev + 1;
             target.integrityChecksum = ComputeIntegrityChecksum(target);
 
-            if (!WriteFileAtomic(path, JsonUtility.ToJson(target), _primaryIsKnownGood))
+            string serializedJson = JsonUtility.ToJson(target);
+            if (!WriteFileAtomic(path, serializedJson, _primaryIsKnownGood))
             {
                 target.lastSavedUtcTicks = previousSavedAt;
                 target.lastTickUtcTicks = previousTick;
@@ -440,6 +588,10 @@ namespace KhiVanChiTu.Remake
                 target.integrityChecksum = previousChecksum;
                 return;
             }
+
+            // Synchronous <1ms localStorage mirror on WebGL — survives iOS Safari Jetsam / Android OOM kills even before IDBFS finishes!
+            if (PlatformWebBridge.IsWebMirrorAvailable)
+                PlatformWebBridge.TrySetWebMirror(BuildSlotMirrorKey(_activeSlotIndex), serializedJson);
 
             if (target.hasCreatedCharacter)
             {
@@ -509,15 +661,34 @@ namespace KhiVanChiTu.Remake
             }
         }
 
-        public static string ComputeIntegrityChecksum(RemakeSaveData d)
+        private static string ComputeChecksumTag()
         {
-            if (d == null) return "";
+            // Derived at runtime to avoid static plaintext salt signature in WASM binary
+            unchecked
+            {
+                uint h = 0x9E3779B9u;
+                const string seed = "KhiVanChiTu.Remake.SaveGuard";
+                for (int i = 0; i < seed.Length; i++)
+                    h = (h * 16777619u) ^ seed[i];
+                return h.ToString("x8");
+            }
+        }
+
+        private static string ComputeLegacyV8Checksum(RemakeSaveData d)
+        {
+            // Backward-compatibility verification for existing legitimate v8 saves before hard-sign upgrade
+            string legacyTag = string.Concat("|", "kvct", "-", "v", "8");
             string canonical = string.Concat(
                 d.schemaVersion, "|", d.saveRevision, "|", d.daoName ?? "", "|",
                 d.realmIndex, "|", d.subStage, "|",
                 Math.Round(d.tuVi, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
                 Math.Round(d.linhThach, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
-                d.coDuyen, "|", d.daoPoints, "|", d.highestUnlockedLinearStage, "|kvct-v8");
+                d.coDuyen, "|", d.daoPoints, "|", d.highestUnlockedLinearStage, legacyTag);
+            return ComputeShortSha256Hex(canonical);
+        }
+
+        private static string ComputeShortSha256Hex(string canonical)
+        {
             byte[] h;
             lock (ShaLock)
             {
@@ -527,6 +698,41 @@ namespace KhiVanChiTu.Remake
             var sb = new StringBuilder(16);
             for (int i = 0; i < 8; i++) sb.Append(h[i].ToString("x2"));
             return sb.ToString();
+        }
+
+        public static string ComputeIntegrityChecksum(RemakeSaveData d)
+        {
+            if (d == null) return "";
+            int eqSwordSum = 0;
+            int eqSwordCnt = d.equippedSwordLevels != null ? d.equippedSwordLevels.Count : 0;
+            for (int i = 0; i < eqSwordCnt; i++) eqSwordSum += d.equippedSwordLevels[i];
+            int bagSwordSum = 0;
+            int bagSwordCnt = d.swordInventoryLevels != null ? d.swordInventoryLevels.Count : 0;
+            for (int i = 0; i < bagSwordCnt; i++) bagSwordSum += d.swordInventoryLevels[i];
+            int gearCnt = (d.equippedGear != null ? d.equippedGear.Count : 0) + (d.equipmentBag != null ? d.equipmentBag.Count : 0);
+            int giftCnt = d.redeemedGiftCodes != null ? d.redeemedGiftCodes.Count : 0;
+
+            string canonical = string.Concat(
+                d.schemaVersion, "|", d.saveRevision, "|", d.daoName ?? "", "|",
+                d.realmIndex, "|", d.subStage, "|",
+                Math.Round(d.tuVi, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
+                Math.Round(d.linhThach, 2).ToString(System.Globalization.CultureInfo.InvariantCulture), "|",
+                d.coDuyen, "|", d.daoPoints, "|", d.highestUnlockedLinearStage, "|",
+                d.demonTowerHighestFloor, "|", d.ore, "|", d.herbDust, "|", d.fairyDust, "|",
+                d.forgeTalismanCount, "|", d.reforgeStoneCount, "|",
+                eqSwordCnt, ":", eqSwordSum, "|", bagSwordCnt, ":", bagSwordSum, "|",
+                gearCnt, "|", giftCnt, "|", ComputeChecksumTag());
+            return ComputeShortSha256Hex(canonical);
+        }
+
+        public static bool VerifyIntegrityChecksum(RemakeSaveData d)
+        {
+            if (d == null || string.IsNullOrEmpty(d.integrityChecksum)) return false;
+            if (string.Equals(d.integrityChecksum, ComputeIntegrityChecksum(d), StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (d.schemaVersion <= 8 && string.Equals(d.integrityChecksum, ComputeLegacyV8Checksum(d), StringComparison.OrdinalIgnoreCase))
+                return true;
+            return false;
         }
 
         public static string ExportSlotJsonWithRevision(int slotIndex, out long revision)
@@ -585,9 +791,11 @@ namespace KhiVanChiTu.Remake
                     return false;
                 if (incoming.schemaVersion >= 8 && !string.IsNullOrEmpty(incoming.integrityChecksum))
                 {
-                    string expected = ComputeIntegrityChecksum(incoming);
-                    if (!string.Equals(incoming.integrityChecksum, expected, StringComparison.OrdinalIgnoreCase))
-                        Debug.LogWarning($"[SaveService] Cloud slot {clamped} checksum mismatch (re-signing after sanitization).");
+                    if (!VerifyIntegrityChecksum(incoming))
+                    {
+                        Debug.LogWarning($"[SaveService] Cloud slot {clamped} checksum mismatch — rejecting tampered import.");
+                        return false;
+                    }
                 }
 
                 Migrate(incoming, PlatformWebBridge.IsTouchPlatform());
@@ -603,8 +811,11 @@ namespace KhiVanChiTu.Remake
 
                 incoming.integrityChecksum = ComputeIntegrityChecksum(incoming);
                 string path = GetSaveFilePathForSlot(clamped);
-                if (!WriteFileAtomic(path, JsonUtility.ToJson(incoming), keepBackup: File.Exists(path)))
+                string importedJson = JsonUtility.ToJson(incoming);
+                if (!WriteFileAtomic(path, importedJson, keepBackup: File.Exists(path)))
                     return false;
+                if (PlatformWebBridge.IsWebMirrorAvailable)
+                    PlatformWebBridge.TrySetWebMirror(BuildSlotMirrorKey(clamped), importedJson);
 
                 var manifest = LoadSlotsManifest();
                 if (manifest.slotDeletedAtMs[clamped] != 0)
@@ -729,8 +940,7 @@ namespace KhiVanChiTu.Remake
                     return null;
                 if (parsed.schemaVersion >= 8 && !string.IsNullOrEmpty(parsed.integrityChecksum))
                 {
-                    string expected = ComputeIntegrityChecksum(parsed);
-                    if (!string.Equals(expected, parsed.integrityChecksum, StringComparison.Ordinal))
+                    if (!VerifyIntegrityChecksum(parsed))
                     {
                         Debug.LogWarning($"[SaveService] Integrity checksum mismatch at {filePath}; trying fallback.");
                         return null;

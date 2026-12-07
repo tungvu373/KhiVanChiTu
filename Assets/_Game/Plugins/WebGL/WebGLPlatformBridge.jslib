@@ -78,6 +78,9 @@ mergeInto(LibraryManager.library, {
     window.addEventListener("pagehide", function () {
       notify("pagehide");
     });
+    document.addEventListener("freeze", function () {
+      notify("pagehide");
+    });
   },
 
   WebGLBridge_HydrateIndexedDb__deps: ["$FS"],
@@ -120,6 +123,74 @@ mergeInto(LibraryManager.library, {
       var noHover = (window.matchMedia && window.matchMedia("(hover: none)").matches) ? true : false;
       // Do NOT misclassify Windows touchscreen laptops (pointer: fine, hover: hover) as mobile touch!
       return (mobileUa || (coarse && noHover)) ? 1 : 0;
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  WebGLBridge_GetDeviceTier: function () {
+    try {
+      var t = Number(window.KhiVanDeviceTier);
+      return isNaN(t) ? 2 : Math.max(0, Math.min(3, Math.round(t)));
+    } catch (e) {
+      return 2;
+    }
+  },
+
+  WebGLBridge_GetDesktopGpuClass: function () {
+    try {
+      var c = Number(window.KhiVanDesktopGpuClass);
+      return isNaN(c) ? 0 : Math.max(0, Math.min(3, Math.round(c)));
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  WebGLBridge_IsInAppWebView: function () {
+    try {
+      return window.KhiVanIsInAppWebView ? 1 : 0;
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  WebGLBridge_LocalStorageSet: function (keyPtr, valPtr) {
+    try {
+      var key = UTF8ToString(keyPtr);
+      var val = UTF8ToString(valPtr);
+      if (window.KhiVanLocalMirror && typeof window.KhiVanLocalMirror.set === "function")
+        return window.KhiVanLocalMirror.set(key, val) ? 1 : 0;
+      window.localStorage.setItem(key, val);
+      return 1;
+    } catch (e) {
+      return 0;
+    }
+  },
+
+  WebGLBridge_LocalStorageGet: function (keyPtr) {
+    var result = "";
+    try {
+      var key = UTF8ToString(keyPtr);
+      if (window.KhiVanLocalMirror && typeof window.KhiVanLocalMirror.get === "function")
+        result = String(window.KhiVanLocalMirror.get(key) || "");
+      else
+        result = String(window.localStorage.getItem(key) || "");
+    } catch (e) {
+      result = "";
+    }
+    var bufSize = lengthBytesUTF8(result) + 1;
+    var ptr = _malloc(bufSize);
+    stringToUTF8(result, ptr, bufSize);
+    return ptr;
+  },
+
+  WebGLBridge_LocalStorageRemove: function (keyPtr) {
+    try {
+      var key = UTF8ToString(keyPtr);
+      if (window.KhiVanLocalMirror && typeof window.KhiVanLocalMirror.remove === "function")
+        return window.KhiVanLocalMirror.remove(key) ? 1 : 0;
+      window.localStorage.removeItem(key);
+      return 1;
     } catch (e) {
       return 0;
     }

@@ -360,6 +360,8 @@ namespace KhiVanChiTu.Remake
             ApplyWorldAudioForScene(worldSceneName);
             GraphicsSettingsService.Instance?.ApplyFromSave();
             GameplayEngine.Instance?.NotifyArenaReady();
+            if (SaveService.Current != null && SaveService.Current.hasCreatedCharacter)
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.EnterWorld, SaveService.Current.gender);
 
             OnLoadingOverlayChanged?.Invoke(false, 1f, string.Empty);
             CompleteTransitionAndDrainPending();

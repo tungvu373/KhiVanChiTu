@@ -13,7 +13,9 @@ import proxyFactory from 'http-proxy-3';
 import {
   AuthRateLimiter,
   createAuthGateway,
-  resolveSafeGameFile
+  readJsonBody,
+  resolveSafeGameFile,
+  sanitizeAccountDisplayName
 } from './auth-gateway.mjs';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
@@ -73,7 +75,7 @@ if (!useExternalPg) {
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
   pg = new EmbeddedPostgres({
     databaseDir: pgDir, user: 'postgres', password: keys.database, port: ports.postgres,
-    onLog: () => {}, onError: console.error
+    onLog: () => { }, onError: console.error
   });
 }
 const databaseDsn = process.env.KHIVANTU_PG_DSN || `postgres:${keys.database}@127.0.0.1:${ports.postgres}/postgres`;
@@ -91,6 +93,7 @@ const nakamaConfigYaml = [
   '  address: "127.0.0.1"',
   `  port: ${ports.nakama}`,
   `  server_key: ${yamlQuote(keys.api)}`,
+  '  max_request_size_bytes: 524288',
   'session:',
   `  encryption_key: ${yamlQuote(keys.session)}`,
   `  refresh_encryption_key: ${yamlQuote(keys.refresh)}`,
@@ -122,13 +125,13 @@ async function stop(code) {
   stopping = true;
   for (const socket of liveSockets) socket.destroy();
   for (const server of servers) server.close();
-  try { proxy.close(); } catch {}
+  try { proxy.close(); } catch { }
   if (processNakama && processNakama.exitCode === null) {
     const exited = new Promise(accept => processNakama.once('exit', accept));
     processNakama.kill();
     const settled = await Promise.race([exited.then(() => true), delay(3000).then(() => false)]);
     if (!settled && processNakama.exitCode === null) {
-      try { processNakama.kill('SIGKILL'); } catch {}
+      try { processNakama.kill('SIGKILL'); } catch { }
       await Promise.race([exited, delay(500)]);
     }
   }
@@ -142,7 +145,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 
 function send(res, code, type, body, extraHeaders = {}) {
   if (res.headersSent || res.writableEnded) {
-    try { res.destroy(); } catch {}
+    try { res.destroy(); } catch { }
     return;
   }
   res.writeHead(code, {
@@ -222,11 +225,34 @@ proxy.on('error', (_error, _req, endpoint) => {
       message: 'Máy chủ Nakama tạm thời chưa sẵn sàng.'
     }));
   } else {
-    try { endpoint.destroy(); } catch {}
+    try { endpoint.destroy(); } catch { }
   }
 });
 
 let cachedBuildStamp = { value: '', checkedAt: 0 };
+let cachedGameHtml = { file: '', stamp: '', buf: null };
+let cachedHealth = { ok: false, checkedAt: 0 };
+
+const GAME_HTML_CSP = [
+  "default-src 'self' blob: data:",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' wss: ws: https:",
+  "media-src 'self' data: blob:",
+  "worker-src 'self' blob:",
+  "frame-ancestors 'self'"
+].join('; ');
+
+async function getCachedHealthOk() {
+  const now = Date.now();
+  if (now - cachedHealth.checkedAt < 2000) return cachedHealth.ok;
+  const ok = await fetch(backend + '/healthcheck', { signal: AbortSignal.timeout(2500) }).then(r => r.ok).catch(() => false);
+  cachedHealth = { ok, checkedAt: now };
+  return ok;
+}
+
 async function getWebBuildStamp() {
   const now = Date.now();
   if (cachedBuildStamp.value && now - cachedBuildStamp.checkedAt < 10_000) {
@@ -243,7 +269,7 @@ async function getWebBuildStamp() {
         hash = (hash * 31 + st.size + Math.trunc(st.mtimeMs / 1000)) >>> 0;
       }
     }
-  } catch {}
+  } catch { }
   const val = hash ? hash.toString(36) : String(Math.trunc(now / 1000));
   cachedBuildStamp = { value: val, checkedAt: now };
   return val;
@@ -266,15 +292,25 @@ async function serveGame(req, rawPathname, res) {
   const hasVersionQuery = String(req.url || '').includes('?v=');
   if (isHtml) {
     const stamp = await getWebBuildStamp();
-    let html = await readFile(file, 'utf8');
-    // Append synchronized ?v=<stamp> to every Unity Build asset so returning browsers & Cloudflare edge NEVER mix stale WASM/loader with fresh .data!
-    html = html.replace(/(\.(?:loader\.js|data\.unityweb|framework\.js\.unityweb|wasm\.unityweb))(["'])/g, `$1?v=${stamp}$2`);
-    const buf = Buffer.from(html, 'utf8');
+    let buf;
+    if (cachedGameHtml.buf && cachedGameHtml.file === file && cachedGameHtml.stamp === stamp) {
+      buf = cachedGameHtml.buf;
+    } else {
+      let html = await readFile(file, 'utf8');
+      // Append synchronized ?v=<stamp> to every Unity Build asset so returning browsers & Cloudflare edge NEVER mix stale WASM/loader with fresh .data!
+      html = html.replace(/(\.(?:loader\.js|data\.unityweb|framework\.js\.unityweb|wasm\.unityweb))(["'])/g, `$1?v=${stamp}$2`);
+      buf = Buffer.from(html, 'utf8');
+      cachedGameHtml = { file, stamp, buf };
+    }
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': buf.length,
       'Cache-Control': 'no-store, no-cache, must-revalidate, no-transform',
-      'X-Content-Type-Options': 'nosniff'
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'same-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'Content-Security-Policy': GAME_HTML_CSP
     });
     if (req.method === 'HEAD') return res.end();
     return res.end(buf);
@@ -304,34 +340,41 @@ async function serveGame(req, rawPathname, res) {
   if (req.method === 'HEAD') return res.end();
   const stream = createReadStream(file);
   res.on('close', () => stream.destroy());
-  stream.on('error', () => { try { res.destroy(); } catch {} }).pipe(res);
+  stream.on('error', () => { try { res.destroy(); } catch { } }).pipe(res);
 }
 
-function readCappedBodyBuffer(req, maxBytes) {
+function readCappedBodyBuffer(req, maxBytes, timeoutMs = 15000) {
   return new Promise((accept, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
+    const finishErr = err => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      try { req.destroy(); } catch { }
+      finishErr(Object.assign(new Error('REQUEST_TIMEOUT'), { statusCode: 408 }));
+    }, timeoutMs);
     req.on('data', chunk => {
       if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        settled = true;
         req.pause();
-        return reject(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
+        return finishErr(Object.assign(new Error('PAYLOAD_TOO_LARGE'), { statusCode: 413 }));
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       accept(Buffer.concat(chunks));
     });
-    req.on('error', err => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    });
+    req.on('error', finishErr);
+    req.on('aborted', () => finishErr(Object.assign(new Error('REQUEST_ABORTED'), { statusCode: 400 })));
   });
 }
 
@@ -376,7 +419,12 @@ try {
   if (!ready) throw new Error('Nakama health check failed.');
 
   for (const host of interfaces) {
-    const server = http.createServer(async (req, res) => {
+    const server = http.createServer({
+      connectionsCheckingInterval: 2000,
+      headersTimeout: 10000,
+      requestTimeout: 20000,
+      keepAliveTimeout: 5000
+    }, async (req, res) => {
       if (!isLocal(req)) return send(res, 403, 'text/plain', 'LAN only');
 
       const corsHeaders = isAllowedOrigin(req)
@@ -410,7 +458,9 @@ try {
           return;
         }
 
-        // Static Unity WebGL bundle (strict canonical path guard — runs before generic decode)
+        const clientIp = getClientIp(req);
+
+        // Static Unity WebGL bundle (strict canonical path guard + rate limit)
         if (rawPathname === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) {
           const fav = join(gameDir, 'icon-192.png');
           if (existsSync(fav)) return await serveGame(req, '/game/icon-192.png', res);
@@ -423,6 +473,13 @@ try {
         }
         if (rawPathname.startsWith('/game/')) {
           if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
+          const isStaticAsset = rawPathname.startsWith('/game/Build/') || rawPathname.endsWith('.png') || rawPathname.endsWith('.webmanifest');
+          const gameLim = isStaticAsset
+            ? limiter.allowRequest(`game-asset:${clientIp}`, 180, 60_000)
+            : limiter.allowRequest(`game-html:${clientIp}`, 35, 60_000);
+          if (!gameLim.allowed) {
+            return send(res, 429, 'text/plain; charset=utf-8', 'Too many requests', { 'Retry-After': String(gameLim.retryAfterSec) });
+          }
           return await serveGame(req, rawPathname, res);
         }
 
@@ -431,7 +488,6 @@ try {
           return send(res, 400, 'text/plain', 'Invalid path');
         }
         const path = decodeURIComponent(rawPathname);
-        const clientIp = getClientIp(req);
 
         // Structured Auth Gateway (/api/auth/*)
         if (path.startsWith('/api/auth/')) {
@@ -446,6 +502,17 @@ try {
           if (!apiLim.allowed) {
             return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: 'Quá nhiều yêu cầu, vui lòng chờ giây lát.', retryAfterSec: apiLim.retryAfterSec }, corsHeaders);
           }
+          if (pathLo === '/v2/rpc/rpc_save_cloud_slots') {
+            const cloudLim = limiter.allowRequest(`v2-cloud:${clientIp}`, 12, 60_000);
+            if (!cloudLim.allowed) {
+              return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', message: 'Đồng bộ Đám Mây quá nhanh, vui lòng chờ giây lát.', retryAfterSec: cloudLim.retryAfterSec }, corsHeaders);
+            }
+          }
+          // Immediately reject JWTs revoked via /api/auth/logout, /api/auth/logout-all, change-password, or reset-password
+          const authHdr = String(req.headers.authorization || '');
+          if (authHdr.startsWith('Bearer ') && limiter.isTokenRevoked(authHdr.slice(7).trim())) {
+            return sendJson(res, 401, { ok: false, code: 'AUTH_SESSION_EXPIRED', message: 'Phiên đăng nhập đã bị thu hồi, vui lòng đăng nhập lại.' }, corsHeaders);
+          }
           const contentLen = Number(req.headers['content-length'] || 0);
           const maxLen = pathLo === '/v2/rpc/rpc_save_cloud_slots' ? 524288 : 32768;
           if (contentLen > maxLen) {
@@ -459,8 +526,18 @@ try {
           if (pathLo.startsWith('/v2/storage')) {
             return sendJson(res, 403, { ok: false, code: 'FORBIDDEN', message: 'Truy cập trực tiếp storage đã bị tắt.' }, corsHeaders);
           }
+          // Block direct Nakama email/custom/link auth routes in public mode (forces all email/account auth through hardened /api/auth/*)
+          if (publicTunnel && (
+            pathLo === '/v2/account/authenticate/email' ||
+            pathLo === '/v2/account/authenticate/custom' ||
+            pathLo === '/v2/account/link/email' ||
+            pathLo === '/v2/account/link/custom' ||
+            pathLo === '/v2/account/unlink/device'
+          )) {
+            return sendJson(res, 403, { ok: false, code: 'USE_AUTH_GATEWAY', message: 'Vui lòng sử dụng cổng đăng nhập chuẩn /api/auth/*.' }, corsHeaders);
+          }
           // Enforce body size cap even on Transfer-Encoding: chunked uploads (e.g. Cloudflare HTTP/2 -> HTTP/1.1)
-          if (req.headers['transfer-encoding'] && (req.method === 'POST' || req.method === 'PUT')) {
+          if (req.headers['transfer-encoding'] && (req.method === 'POST' || req.method === 'PUT') && !(pathLo === '/v2/account' && req.method === 'PUT')) {
             try {
               const buf = await readCappedBodyBuffer(req, maxLen);
               delete req.headers['transfer-encoding'];
@@ -470,26 +547,50 @@ try {
               if (e?.statusCode === 413) {
                 return sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Gói dữ liệu vượt quá giới hạn cho phép.' }, corsHeaders);
               }
+              if (e?.statusCode === 408) {
+                return sendJson(res, 408, { ok: false, code: 'REQUEST_TIMEOUT', message: 'Kết nối gửi dữ liệu quá chậm.' }, corsHeaders);
+              }
               return sendJson(res, 400, { ok: false, code: 'INVALID_BODY', message: 'Gói dữ liệu không hợp lệ.' }, corsHeaders);
             }
           }
         }
 
         if ((path === '/v2/account/authenticate/device' ||
-             path === '/v2/account/authenticate/email' ||
-             path === '/v2/account/authenticate/custom' ||
-             path === '/v2/account/link/custom' ||
-             path === '/v2/account/link/email' ||
-             path === '/v2/account/unlink/device' ||
-             path === '/v2/account/session/refresh' ||
-             path === '/v2/session/logout') && req.method === 'POST') {
+          path === '/v2/account/authenticate/email' ||
+          path === '/v2/account/authenticate/custom' ||
+          path === '/v2/account/link/custom' ||
+          path === '/v2/account/link/email' ||
+          path === '/v2/account/unlink/device' ||
+          path === '/v2/account/session/refresh' ||
+          path === '/v2/session/logout') && req.method === 'POST') {
           const authLim = limiter.allowRequest(`v2-auth:${clientIp}`, 30, 60_000);
           if (!authLim.allowed) {
             return sendJson(res, 429, { ok: false, code: 'AUTH_RATE_LIMITED', retryAfterSec: authLim.retryAfterSec }, corsHeaders);
           }
           return proxy.web(req, res, proxyOpts);
         }
-        if (path === '/v2/account' && (req.method === 'GET' || req.method === 'PUT')) return proxy.web(req, res, proxyOpts);
+        if (path === '/v2/account' && req.method === 'GET') return proxy.web(req, res, proxyOpts);
+        // Hardened PUT /v2/account: forbid username mutation & sanitize display_name against GM impersonation / Rich Text
+        if (path === '/v2/account' && req.method === 'PUT') {
+          let accBody;
+          try {
+            accBody = await readJsonBody(req, 2048);
+          } catch (e) {
+            const st = e?.statusCode || 400;
+            return sendJson(res, st, { ok: false, code: st === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BODY', message: 'Dữ liệu cập nhật tài khoản không hợp lệ.' }, corsHeaders);
+          }
+          if (accBody.username !== undefined && accBody.username !== null && String(accBody.username).trim() !== '') {
+            return sendJson(res, 403, { ok: false, code: 'FORBIDDEN_USERNAME_CHANGE', message: 'Không được phép tự ý đổi tên đăng nhập tài khoản.' }, corsHeaders);
+          }
+          const dnCheck = sanitizeAccountDisplayName(accBody.display_name ?? '');
+          if (!dnCheck.ok) {
+            return sendJson(res, 400, { ok: false, code: 'INVALID_DISPLAY_NAME', message: dnCheck.message }, corsHeaders);
+          }
+          const safeBuf = Buffer.from(JSON.stringify({ display_name: dnCheck.value }), 'utf8');
+          delete req.headers['transfer-encoding'];
+          req.headers['content-length'] = String(safeBuf.length);
+          return proxy.web(req, res, { buffer: Readable.from([safeBuf]) });
+        }
         // Leaderboards are READ-ONLY over REST (authoritative writes go strictly through rpc_submit_leaderboards)
         if (path.startsWith('/v2/leaderboard/') && req.method === 'GET') return proxy.web(req, res, proxyOpts);
         if (path.startsWith('/v2/friend') && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) return proxy.web(req, res, proxyOpts);
@@ -499,8 +600,20 @@ try {
         if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Method not allowed');
         if (!publicTunnel && path === '/') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.html'] }), res.end()) : send(res, 200, contentTypes['.html'], page);
         if (!publicTunnel && path === '/client.js') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.js'] }), res.end()) : send(res, 200, contentTypes['.js'], browserBundle);
-        if (path === '/api/config') return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.json'] }), res.end()) : send(res, 200, contentTypes['.json'], JSON.stringify({ key: keys.api }), corsHeaders);
-        if (path === '/healthcheck') return proxy.web(req, res);
+        if (path === '/api/config') {
+          const cfgLim = limiter.allowRequest(`cfg:${clientIp}`, 30, 60_000);
+          if (!cfgLim.allowed) return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', retryAfterSec: cfgLim.retryAfterSec }, corsHeaders);
+          return req.method === 'HEAD' ? (res.writeHead(200, { 'Content-Type': contentTypes['.json'] }), res.end()) : send(res, 200, contentTypes['.json'], JSON.stringify({ key: keys.api }), corsHeaders);
+        }
+        if (path === '/healthcheck') {
+          const isLocalProbe = isLoopbackAddr(req.socket.remoteAddress) && !req.headers['cf-connecting-ip'];
+          if (!isLocalProbe) {
+            const hcLim = limiter.allowRequest(`hc:${clientIp}`, 30, 60_000);
+            if (!hcLim.allowed) return sendJson(res, 429, { ok: false, code: 'RATE_LIMITED', retryAfterSec: hcLim.retryAfterSec }, corsHeaders);
+          }
+          const ok = await getCachedHealthOk();
+          return ok ? send(res, 200, 'application/json; charset=utf-8', '{}', corsHeaders) : sendJson(res, 503, { ok: false }, corsHeaders);
+        }
         return send(res, 404, 'text/plain', 'Not found');
       } catch {
         return send(res, 400, 'text/plain', 'Invalid request');
@@ -508,7 +621,10 @@ try {
     });
     server.requestTimeout = 20000;
     server.headersTimeout = 10000;
+    server.keepAliveTimeout = 5000;
+    server.maxConnections = publicTunnel ? 512 : 256;
     server.on('connection', socket => {
+      socket.setTimeout(22000, () => { try { socket.destroy(); } catch { } });
       liveSockets.add(socket);
       socket.on('close', () => liveSockets.delete(socket));
     });

@@ -64,6 +64,8 @@ namespace KhiVanChiTu.Remake
                 FpsMonitorService.Instance.OnFpsUpdated += UpdateFpsLabel;
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged += ApplyActiveUiTheme;
+            if (PlatformWebBridge.Instance != null)
+                PlatformWebBridge.Instance.OnLifecycleSignal += HandleWebLifecycleSignal;
         }
 
         private void OnDisable()
@@ -73,6 +75,17 @@ namespace KhiVanChiTu.Remake
                 FpsMonitorService.Instance.OnFpsUpdated -= UpdateFpsLabel;
             if (GraphicsSettingsService.Instance != null)
                 GraphicsSettingsService.Instance.OnGraphicsChanged -= ApplyActiveUiTheme;
+            if (PlatformWebBridge.Instance != null)
+                PlatformWebBridge.Instance.OnLifecycleSignal -= HandleWebLifecycleSignal;
+        }
+
+        private void HandleWebLifecycleSignal(string reason)
+        {
+            if (reason == "idb-hydrated")
+            {
+                _selectedSlot = SaveService.FindFirstOccupiedSlotOrDefault();
+                RefreshAll();
+            }
         }
 
         private void ApplyActiveUiTheme()
@@ -387,8 +400,10 @@ namespace KhiVanChiTu.Remake
         {
             GameplayEngine.Instance?.ReloadFromActiveProfile();
             GameplayEngine.Instance?.CreateOrSelectCharacter(canonicalName, _draftGender, _draftHairStyleId, _draftHairColorId, _draftFaceStyleId);
+            SaveService.Save();
             RemakeOnlineService.Instance?.SwitchAccountProfile();
             RemakeOnlineService.Instance?.ForceCloudSyncNow(null);
+            RemakeOnlineService.Instance?.FlushKeepaliveCloudSave();
             ShowCharacterCreatedReveal(canonicalName, _draftGender);
         }
 

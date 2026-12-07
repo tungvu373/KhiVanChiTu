@@ -574,10 +574,27 @@ namespace KhiVanChiTu.Remake
             }
         }
 
+        public static bool ShouldLockRearCamera(bool isInTribulation, bool isInInjurySeclusion, bool isMeditating)
+        {
+            return isInTribulation || isInInjurySeclusion || isMeditating;
+        }
+
+        public static bool IsCameraRearViewLockedByMeditation()
+        {
+            var eng = GameplayEngine.Instance;
+            bool inTrib = eng != null && eng.IsInTribulation;
+            bool inSeclusion = eng != null && eng.IsInInjurySeclusion;
+            bool meditating = RemakePlayerActionController.Instance != null && RemakePlayerActionController.Instance.IsMeditating;
+            return ShouldLockRearCamera(inTrib, inSeclusion, meditating);
+        }
+
         public bool TryToggleCombatCamera()
         {
             if (arenaCamera == null || RemakeArenaController.Instance == null ||
                 SceneFlowController.Instance?.IsTransitioning == true)
+                return false;
+
+            if (!IsRearCombatView && IsCameraRearViewLockedByMeditation())
                 return false;
 
             IsRearCombatView = !IsRearCombatView;
@@ -608,7 +625,7 @@ namespace KhiVanChiTu.Remake
 
         public void ApplyRearCameraDrag(float deltaScreenX, float deltaScreenY)
         {
-            if (!IsRearCombatView) return;
+            if (!IsRearCombatView || IsCameraRearViewLockedByMeditation()) return;
             // Free 360-degree yaw orbit (GAM202-style) without hard +/-58 deg wall!
             _targetRearYawDeg = Mathf.Repeat(_targetRearYawDeg + deltaScreenX * 0.22f + 180f, 360f) - 180f;
             _targetRearPitchDeg = Mathf.Clamp(_targetRearPitchDeg - deltaScreenY * 0.16f, MinRearPitchDeg, MaxRearPitchDeg);
@@ -616,13 +633,14 @@ namespace KhiVanChiTu.Remake
 
         public void ApplyRearCameraZoom(float wheelDeltaY)
         {
-            if (!IsRearCombatView) return;
+            if (!IsRearCombatView || IsCameraRearViewLockedByMeditation()) return;
             _targetRearDistance = Mathf.Clamp(_targetRearDistance - wheelDeltaY * 0.35f, MinRearDistance, MaxRearDistance);
         }
 
         private void PollGam202ThirdPersonInput()
         {
             if (!IsRearCombatView ||
+                IsCameraRearViewLockedByMeditation() ||
                 BootOverlayController.IsTextInputFocused() ||
                 (SceneFlowController.Instance != null && (!SceneFlowController.Instance.IsInGame || SceneFlowController.Instance.IsTransitioning)))
             {
@@ -692,6 +710,12 @@ namespace KhiVanChiTu.Remake
         private void UpdateCameraPose(float dt)
         {
             if (arenaCamera == null) return;
+            if (IsRearCombatView && IsCameraRearViewLockedByMeditation())
+            {
+                IsRearCombatView = false;
+                SetCursorLookLocked(false);
+                ResetRearCameraOrbit();
+            }
             PollGam202ThirdPersonInput();
 
             float unscaledDt = Time.unscaledDeltaTime;

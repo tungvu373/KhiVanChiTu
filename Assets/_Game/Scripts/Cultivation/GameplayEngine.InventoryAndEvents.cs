@@ -943,6 +943,11 @@ namespace KhiVanChiTu.Remake
             }
             bool next = explicitState ?? !save.swordRidingActive;
             save.swordRidingActive = next;
+            if (next)
+            {
+                RemakeAudioService.Instance?.PlaySwordRiding();
+                RemakeAudioService.Instance?.TryPlayVoice(RemakeVoiceLineId.SwordRidingStart, save.gender);
+            }
             InvalidateStatCache();
             SaveService.RequestDeferredSave();
             OnStatsChanged?.Invoke();

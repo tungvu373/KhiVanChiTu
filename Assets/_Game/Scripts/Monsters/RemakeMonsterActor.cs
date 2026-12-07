@@ -68,6 +68,48 @@ namespace KhiVanChiTu.Remake
         private Transform _telegraphMeshTr;
         private MeshRenderer _telegraphRenderer;
 
+        // Multi-Phase Boss Durability & Asset-Ready Prefab Hook State
+        private int _bossPhase = 1;
+        private int _bossRealmIndex;
+        private bool _phase2Triggered;
+        private bool _phase3Triggered;
+        private double _bossDpsWindowTaken;
+        private Material _bossAuraMat;
+        private GameObject _customBossShieldObj;
+        private GameObject _customBossPhaseAuraObj;
+
+        public int BossPhase => _bossPhase;
+        public bool IsBossEnraged => _bossPhase >= 3;
+        public int BossRealmIndex => _bossRealmIndex;
+
+        public float GetBossPreferredCombatDistance()
+        {
+            if (Definition == null || !Definition.isBoss) return 2.25f;
+            if (Definition.bossPreferredCombatDistance > 0.5f)
+                return Mathf.Clamp(Definition.bossPreferredCombatDistance, 3.2f, 7.5f);
+            float sc = Mathf.Clamp(Definition.visualScale, 1.0f, 3.0f);
+            return Mathf.Clamp(3.30f + sc * 0.55f, 3.85f, 4.65f);
+        }
+
+        public float GetBossMinSeparationRadius()
+        {
+            if (Definition == null || !Definition.isBoss) return 0f;
+            return Mathf.Max(3.15f, GetBossPreferredCombatDistance() - 0.65f);
+        }
+
+        public void AdvanceBossDpsWindowForTest(float dt)
+        {
+            DecayBossDpsWindow(dt, GameplayEngine.Instance);
+        }
+
+        private void DecayBossDpsWindow(float dt, GameplayEngine engine)
+        {
+            if (dt <= 0f || _bossDpsWindowTaken <= 0.0 || MaxHp <= 0.0) return;
+            bool isBroken = engine != null && engine.BossBrokenRemaining > 0f;
+            double drainRate = MaxHp * (isBroken ? CultivationTable.BossDpsWindowBrokenHardCapPct : CultivationTable.BossDpsWindowHardCapPct);
+            _bossDpsWindowTaken = Math.Max(0.0, _bossDpsWindowTaken - drainRate * dt);
+        }
+
         public bool HasActiveBossHazard => IsAlive && Definition != null && Definition.isBoss && _activeHazard != BossHazardKind.None;
         public BossHazardKind ActiveHazardKind => _activeHazard;
         public Vector3 ActiveHazardOrigin => _hazardOrigin;
@@ -178,13 +220,17 @@ namespace KhiVanChiTu.Remake
 
             if (_bossAuraRing != null && _bossAuraRing.activeSelf)
             {
-                _bossAuraRing.transform.Rotate(0f, 55f * dt, 0f, Space.Self);
+                float spinSpeed = _bossPhase >= 3 ? 120f : (_bossPhase == 2 ? 80f : 55f);
+                _bossAuraRing.transform.Rotate(0f, spinSpeed * dt, 0f, Space.Self);
             }
 
             UpdateBossShieldVisual(dt);
 
-            if (_playerTarget == null) return;
             var engine = GameplayEngine.Instance;
+            if (Definition != null && Definition.isBoss)
+                DecayBossDpsWindow(dt, engine);
+
+            if (_playerTarget == null) return;
             if (engine != null && (engine.IsRespawning || engine.IsInTribulation))
             {
                 SetMovingParam(false);
@@ -239,7 +285,14 @@ namespace KhiVanChiTu.Remake
             Vector3 currentPos = transform.position;
             Vector3 flatOffset = new Vector3(targetGround.x - currentPos.x, 0f, targetGround.z - currentPos.z);
             float dist = flatOffset.magnitude;
+            bool isBossActor = Definition != null && Definition.isBoss;
             float range = Definition != null ? Definition.attackRange : 1.9f;
+            float minBossSep = 0f;
+            if (isBossActor)
+            {
+                range = Mathf.Max(range, GetBossPreferredCombatDistance());
+                minBossSep = GetBossMinSeparationRadius();
+            }
 
             if (flatOffset.sqrMagnitude > 0.001f)
             {
@@ -247,12 +300,23 @@ namespace KhiVanChiTu.Remake
                 transform.rotation = Quaternion.Slerp(transform.rotation, look, 6.5f * dt);
             }
 
-            if (dist > range)
+            if (isBossActor && dist < minBossSep - 0.08f)
+            {
+                // Maintain dignified Boss-Player dueling spacing instead of overlapping meshes!
+                Vector3 awayDir = dist > 0.01f ? (-flatOffset / dist) : -transform.forward;
+                float backSpd = (Definition != null ? Definition.moveSpeed : 2.0f) * 0.52f;
+                Vector3 stepped = RemakeArenaBounds.ClampAndSlide(new Vector3(currentPos.x, _definitionHover, currentPos.z) + awayDir * (backSpd * dt), 0.72f);
+                stepped.y = _definitionHover;
+                transform.position = stepped;
+                _lungeTimer = 0f;
+                SetMovingParam(false);
+            }
+            else if (dist > range)
             {
                 _lungeTimer = 0f;
                 float speed = (Definition != null ? Definition.moveSpeed : 2.2f) * 0.72f;
                 Vector3 next = Vector3.MoveTowards(currentPos, targetGround, speed * dt);
-                next = RemakeArenaBounds.ClampAndSlide(next, 0.58f);
+                next = RemakeArenaBounds.ClampAndSlide(next, isBossActor ? 0.72f : 0.58f);
                 next.y = _definitionHover + (Definition != null && Definition.hoverHeight > 0.05f ? Mathf.Sin(Time.time * 2.4f) * 0.16f : 0f);
                 transform.position = next;
                 SetMovingParam(true);
@@ -262,10 +326,13 @@ namespace KhiVanChiTu.Remake
                 if (_lungeTimer > 0f)
                 {
                     _lungeTimer -= dt;
-                    float lu = Mathf.Sin((Mathf.Max(0f, _lungeTimer) / 0.22f) * Mathf.PI) * 0.22f;
-                    Vector3 fwd = flatOffset.sqrMagnitude > 0.001f ? flatOffset.normalized : transform.forward;
-                    Vector3 lunged = RemakeArenaBounds.ClampAndSlide(new Vector3(currentPos.x, _definitionHover, currentPos.z) + fwd * (lu * dt * 6.5f), 0.58f);
-                    transform.position = new Vector3(lunged.x, _definitionHover, lunged.z);
+                    if (!isBossActor || dist > minBossSep + 0.30f)
+                    {
+                        float lu = Mathf.Sin((Mathf.Max(0f, _lungeTimer) / 0.22f) * Mathf.PI) * 0.22f;
+                        Vector3 fwd = flatOffset.sqrMagnitude > 0.001f ? flatOffset.normalized : transform.forward;
+                        Vector3 lunged = RemakeArenaBounds.ClampAndSlide(new Vector3(currentPos.x, _definitionHover, currentPos.z) + fwd * (lu * dt * 6.5f), isBossActor ? 0.72f : 0.58f);
+                        transform.position = new Vector3(lunged.x, _definitionHover, lunged.z);
+                    }
                 }
                 SetMovingParam(false);
                 _attackTimer -= dt;
@@ -277,7 +344,10 @@ namespace KhiVanChiTu.Remake
                     if (_hasAttackParam && _animator != null) _animator.SetTrigger(_hashAttack);
                     if (Definition != null)
                         RemakeAudioService.Instance?.PlayMonsterAttack(Definition.ResolveAudioFamily());
-                    engine?.OnPlayerDamaged(_attackDamage);
+                    double hitDmg = _attackDamage;
+                    if (isBossActor && _bossPhase >= 3)
+                        hitDmg = Math.Round(hitDmg * Mathf.Max(1f, Definition.bossEnrageDamageMult));
+                    engine?.OnPlayerDamaged(hitDmg);
                 }
             }
         }
@@ -366,7 +436,8 @@ namespace KhiVanChiTu.Remake
             {
                 ResolveBossHazardImpact(engine);
                 CancelActiveBossHazard();
-                _bossSkillCooldown = UnityEngine.Random.Range(7.8f, 9.6f);
+                float enrageCdMult = (Definition != null && _bossPhase >= 3) ? Mathf.Clamp(Definition.bossEnrageSkillCooldownMult, 0.5f, 1f) : 1f;
+                _bossSkillCooldown = UnityEngine.Random.Range(7.8f, 9.6f) * enrageCdMult;
             }
             return true;
         }
@@ -474,7 +545,10 @@ namespace KhiVanChiTu.Remake
             }
 
             if (hitPlayer)
-                engine?.OnPlayerDamaged(_attackDamage * mult);
+            {
+                double enrageMult = (Definition != null && _bossPhase >= 3) ? Mathf.Max(1f, Definition.bossEnrageDamageMult) : 1.0;
+                engine?.OnPlayerDamaged(_attackDamage * mult * enrageMult);
+            }
         }
 
         private void CancelActiveBossHazard()
@@ -552,6 +626,11 @@ namespace KhiVanChiTu.Remake
                 : _bossLandingPos;
             _knockbackVel = Vector3.zero;
             _bossSkillCooldown = 4.5f;
+            _bossPhase = 1;
+            _phase2Triggered = false;
+            _phase3Triggered = false;
+            _bossDpsWindowTaken = 0.0;
+            _bossRealmIndex = SaveService.Current != null ? SaveService.Current.realmIndex : 0;
             CancelActiveBossHazard();
 
             Vector3 faceDir = (playerTarget != null ? playerTarget.position - transform.position : Vector3.back);
@@ -571,8 +650,13 @@ namespace KhiVanChiTu.Remake
             bool useFakeShadow = GraphicsSettingsService.Instance != null && GraphicsSettingsService.Instance.UseFakeBlobShadows;
             if (_shadowDisc != null) _shadowDisc.SetActive(useFakeShadow);
             bool isBossSpawn = def != null && def.isBoss;
-            if (isBossSpawn) EnsureBossVisualsCreated();
+            if (isBossSpawn)
+            {
+                EnsureBossVisualsCreated();
+                SyncBossPhaseVisuals();
+            }
             if (_bossAuraRing != null) _bossAuraRing.SetActive(isBossSpawn);
+            if (_customBossPhaseAuraObj != null) _customBossPhaseAuraObj.SetActive(false);
 
             if (_hpBarRoot != null)
             {
@@ -592,6 +676,53 @@ namespace KhiVanChiTu.Remake
             SetMovingParam(true);
             if (def != null)
                 RemakeAudioService.Instance?.PlayMonsterSpawn(def.ResolveAudioFamily(), def.monsterId);
+        }
+
+        public void ConfigureBossEncounter(int bossRealmIndex)
+        {
+            _bossRealmIndex = Mathf.Clamp(bossRealmIndex, 0, 8);
+        }
+
+        public void HealBossFromShieldExpire(double healAmount)
+        {
+            if (!IsAlive || healAmount <= 0.0 || Definition == null || !Definition.isBoss) return;
+            CurrentHp = Math.Min(MaxHp, CurrentHp + Math.Round(healAmount));
+            UpdateWorldHpBar();
+            var eng = GameplayEngine.Instance;
+            string bName = (eng != null && !string.IsNullOrEmpty(eng.ActiveBossName)) ? eng.ActiveBossName : Definition.displayName;
+            eng?.SetActiveBoss(true, bName, CurrentHp, MaxHp);
+        }
+
+        private void SyncBossPhaseVisuals()
+        {
+            if (_bossAuraMat != null)
+            {
+                Color auraCol = _bossPhase >= 3
+                    ? new Color(1.00f, 0.56f, 0.08f, 0.96f) // Blazing Enrage Gold-Crimson
+                    : _bossPhase == 2
+                        ? new Color(0.98f, 0.28f, 0.20f, 0.92f)
+                        : new Color(0.95f, 0.22f, 0.16f, 0.85f);
+                _bossAuraMat.color = auraCol;
+                if (_bossAuraMat.HasProperty("_BaseColor")) _bossAuraMat.SetColor("_BaseColor", auraCol);
+            }
+            if (_bossAuraRing != null)
+            {
+                float ringScale = _bossPhase >= 3 ? 1.24f : (_bossPhase == 2 ? 1.10f : 1.0f);
+                _bossAuraRing.transform.localScale = Vector3.one * ringScale;
+            }
+            if (Definition != null && Definition.bossPhaseAuraPrefab != null && _bossPhase >= 3)
+            {
+                if (_customBossPhaseAuraObj == null)
+                {
+                    _customBossPhaseAuraObj = Instantiate(Definition.bossPhaseAuraPrefab, transform, false);
+                    _customBossPhaseAuraObj.name = "CustomBossEnrageAura";
+                }
+                _customBossPhaseAuraObj.SetActive(true);
+            }
+            else if (_customBossPhaseAuraObj != null)
+            {
+                _customBossPhaseAuraObj.SetActive(false);
+            }
         }
 
         public void SetHerbGuardInvader(bool isInvader)
@@ -720,6 +851,8 @@ namespace KhiVanChiTu.Remake
             _bossShieldBurstTimer = 0f;
             CancelActiveBossHazard();
             if (_bossShieldRoot != null) _bossShieldRoot.gameObject.SetActive(false);
+            if (_customBossShieldObj != null) _customBossShieldObj.SetActive(false);
+            if (_customBossPhaseAuraObj != null) _customBossPhaseAuraObj.SetActive(false);
             if (_herbInvaderMark != null) _herbInvaderMark.SetActive(false);
             gameObject.SetActive(false);
         }
@@ -733,24 +866,136 @@ namespace KhiVanChiTu.Remake
         {
             if (!IsAlive) return 0.0;
             var engine = GameplayEngine.Instance;
-            float armor = Definition != null ? Definition.armorMitigation : 0f;
             bool isBoss = Definition != null && Definition.isBoss;
+            float pen = engine != null ? engine.GetArmorPenetration() : 0f;
+            double actualDealt;
+
             if (isBoss)
             {
-                int rIdx = SaveService.Current != null ? SaveService.Current.realmIndex : 0;
-                armor = Mathf.Max(armor, CultivationTable.GetBossIntrinsicArmorReduction(rIdx));
+                int effRealm = Mathf.Max(_bossRealmIndex, engine != null ? engine.ActiveBossRealmIndex : 0);
+                float baseArmor = Definition.bossArmorFloorOverride >= 0f
+                    ? Definition.bossArmorFloorOverride
+                    : CultivationTable.GetBossIntrinsicArmorReduction(effRealm);
+                float baseWard = Definition.bossWardReductionOverride >= 0f
+                    ? Definition.bossWardReductionOverride
+                    : CultivationTable.GetBossInnateWardReduction(effRealm);
+                bool shieldActive = engine != null && engine.BossShieldActive;
+                bool isBroken = engine != null && engine.BossBrokenRemaining > 0f;
+                CultivationTable.GetBossSingleHitCaps(effRealm, isBroken, out float realmSoftCap, out float realmHardCap);
+                float softCap = (effRealm >= 3 && Definition.bossSingleHitSoftCapPct > 0f)
+                    ? Definition.bossSingleHitSoftCapPct
+                    : realmSoftCap;
+                float shieldAbsorb = CultivationTable.GetBossShieldAbsorption(effRealm);
+
+                actualDealt = CultivationTable.ComputeBossMitigatedDamage(
+                    amount,
+                    MaxHp,
+                    baseArmor,
+                    baseWard,
+                    pen,
+                    shieldActive,
+                    isBroken,
+                    out double shieldImpact,
+                    softCap,
+                    shieldAbsorb,
+                    realmHardCap);
+
+                // Progressive 1s DPS Damper ("Bat Diet Chan Khi"): gentle early, strict 11.5%/s in late realms!
+                actualDealt = CultivationTable.ApplyBossWindowDpsCap(actualDealt, MaxHp, isBroken, ref _bossDpsWindowTaken, effRealm);
+
+                if (shieldActive && engine != null)
+                {
+                    engine.ApplyBossShieldDamage(shieldImpact, fromActiveSkill);
+                    RemakeAudioService.Instance?.PlayBossShieldHit();
+                }
+
+                double nextHp = Math.Max(0.0, CurrentHp - actualDealt);
+
+                // Progressive Phase Gate Shield Clamping:
+                // Early Bosses (effRealm <= 1: Act 1-10, 2-10, Tower F5-F15, SR T1) use 1 friendly Phase Shield at 50% HP!
+                // Mid/Late Bosses (effRealm >= 2: Kim Dan+ / Tower F20+ / SR T2+) use full 2-Phase Shields (70% Phase II, 35% Phase III Enrage)!
+                if (Definition.bossEnablePhaseShields && MaxHp > 0.0)
+                {
+                    float effShieldRatio = CultivationTable.GetBossShieldHpRatio(effRealm);
+                    if (effRealm <= 1)
+                    {
+                        double singleGateHp = Math.Round(MaxHp * 0.50);
+                        if (!_phase2Triggered && CurrentHp > singleGateHp && nextHp <= singleGateHp)
+                        {
+                            _phase2Triggered = true;
+                            _phase3Triggered = true; // Early Boss stays 2-phase (no punishing Enrage wall for newcomers)
+                            _bossPhase = 2;
+                            nextHp = singleGateHp;
+                            actualDealt = Math.Max(1.0, Math.Round(CurrentHp - nextHp));
+                            CurrentHp = nextHp;
+                            SyncBossPhaseVisuals();
+                            RemakeVfxPool.Instance?.SpawnBossSlamExplosion(transform.position, 2.8f, false);
+                            if (engine != null)
+                            {
+                                string bName = !string.IsNullOrEmpty(engine.ActiveBossName) ? engine.ActiveBossName : Definition.displayName;
+                                engine.SetActiveBoss(true, bName, CurrentHp, MaxHp);
+                                engine.TryTriggerPhaseBossShield(2, effShieldRatio);
+                            }
+                        }
+                        else
+                        {
+                            CurrentHp = nextHp;
+                        }
+                    }
+                    else
+                    {
+                        double p2Hp = Math.Round(MaxHp * Mathf.Clamp(Definition.bossPhase2Threshold, 0.50f, 0.85f));
+                        double p3Hp = Math.Round(MaxHp * Mathf.Clamp(Definition.bossPhase3Threshold, 0.15f, 0.50f));
+                        if (!_phase2Triggered && CurrentHp > p2Hp && nextHp <= p2Hp)
+                        {
+                            _phase2Triggered = true;
+                            _bossPhase = 2;
+                            nextHp = p2Hp;
+                            actualDealt = Math.Max(1.0, Math.Round(CurrentHp - nextHp));
+                            CurrentHp = nextHp;
+                            SyncBossPhaseVisuals();
+                            RemakeVfxPool.Instance?.SpawnBossSlamExplosion(transform.position, 3.2f, false);
+                            if (engine != null)
+                            {
+                                string bName = !string.IsNullOrEmpty(engine.ActiveBossName) ? engine.ActiveBossName : Definition.displayName;
+                                engine.SetActiveBoss(true, bName, CurrentHp, MaxHp);
+                                engine.TryTriggerPhaseBossShield(2, effShieldRatio);
+                            }
+                        }
+                        else if (!_phase3Triggered && CurrentHp > p3Hp && nextHp <= p3Hp)
+                        {
+                            _phase3Triggered = true;
+                            _bossPhase = 3;
+                            nextHp = p3Hp;
+                            actualDealt = Math.Max(1.0, Math.Round(CurrentHp - nextHp));
+                            CurrentHp = nextHp;
+                            SyncBossPhaseVisuals();
+                            RemakeVfxPool.Instance?.SpawnBossSlamExplosion(transform.position, 4.2f, true);
+                            if (engine != null)
+                            {
+                                string bName = !string.IsNullOrEmpty(engine.ActiveBossName) ? engine.ActiveBossName : Definition.displayName;
+                                engine.SetActiveBoss(true, bName, CurrentHp, MaxHp);
+                                engine.TryTriggerPhaseBossShield(3, effShieldRatio);
+                            }
+                        }
+                        else
+                        {
+                            CurrentHp = nextHp;
+                        }
+                    }
+                }
+                else
+                {
+                    CurrentHp = nextHp;
+                }
             }
-            float pen = engine != null ? engine.GetArmorPenetration() : 0f;
-            double mitigated = amount * (1.0 - armor * (1f - pen));
-            if (isBoss && engine != null)
+            else
             {
-                if (engine.BossBrokenRemaining > 0f)
-                    mitigated *= 1.35;
-                else if (engine.BossShieldActive)
-                    engine.ApplyBossShieldDamage(mitigated, fromActiveSkill);
+                float armor = Definition != null ? Definition.armorMitigation : 0f;
+                double mitigated = amount * (1.0 - armor * (1f - pen));
+                actualDealt = Math.Max(1.0, Math.Round(mitigated));
+                CurrentHp = Math.Max(0, CurrentHp - actualDealt);
             }
-            double actualDealt = Math.Max(1.0, Math.Round(mitigated));
-            CurrentHp = Math.Max(0, CurrentHp - actualDealt);
             // @vibeggvn 2-3 frame pure white HDR hit-flash (55ms) + directional squash/stretch + exponential knockback burst
             _flashTimer = RemakeCombatFeelController.StandardWhiteFlashSec;
             _scalePunchTimer = 0.13f;
@@ -765,7 +1010,8 @@ namespace KhiVanChiTu.Remake
 
             if (isBoss)
             {
-                engine?.SetActiveBoss(true, Definition.displayName, CurrentHp, MaxHp);
+                string bName = (engine != null && !string.IsNullOrEmpty(engine.ActiveBossName)) ? engine.ActiveBossName : Definition.displayName;
+                engine?.SetActiveBoss(true, bName, CurrentHp, MaxHp);
             }
             else if (_hpBarRoot != null && !_hpBarRoot.gameObject.activeSelf && CurrentHp < MaxHp)
             {
@@ -796,6 +1042,11 @@ namespace KhiVanChiTu.Remake
             SetMovingParam(false);
             if (_hasDieParam && _animator != null) _animator.SetTrigger(_hashDie);
             bool wasBoss = Definition != null && Definition.isBoss;
+            if (wasBoss && Definition.bossDeathBurstPrefab != null)
+            {
+                var customDeath = Instantiate(Definition.bossDeathBurstPrefab, transform.position + Vector3.up * 0.8f, Quaternion.identity);
+                Destroy(customDeath, 3.0f);
+            }
             RemakeVfxPool.Instance?.SpawnDeathDissolve(transform.position + Vector3.up * 0.8f, wasBoss);
             if (Definition != null)
                 RemakeAudioService.Instance?.PlayMonsterDeath(Definition.ResolveAudioFamily());
@@ -993,6 +1244,7 @@ namespace KhiVanChiTu.Remake
                     auraMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
                 }
                 _ownedRuntimeMaterials.Add(auraMat);
+                _bossAuraMat = auraMat;
                 lr.sharedMaterial = auraMat;
                 for (int i = 0; i < 24; i++)
                 {
@@ -1004,41 +1256,49 @@ namespace KhiVanChiTu.Remake
 
             if (_bossShieldRoot == null)
             {
-                // Boss X-10 3-Shard Jade Barrier Ring (lazily instantiated only for Bosses!)
+                // Boss X-10 / Tower / Secret Realm Barrier Ring (uses optional custom bossShieldPrefab if assigned!)
                 var shieldGo = new GameObject("BossJadeShieldRing");
                 shieldGo.transform.SetParent(transform, false);
                 shieldGo.transform.localPosition = new Vector3(0f, 1.05f, 0f);
                 _bossShieldRoot = shieldGo.transform;
-                Texture2D shardArt = CodexArtLoader.LoadCodexTexture("VFX/vfx_jade_shield_shard");
-                if (shardArt == null)
+                if (Definition != null && Definition.bossShieldPrefab != null)
                 {
-                    _bossShieldTex = CreateProceduralShieldShardTexture(64, 64);
-                    shardArt = _bossShieldTex;
+                    _customBossShieldObj = Instantiate(Definition.bossShieldPrefab, _bossShieldRoot, false);
+                    _customBossShieldObj.name = "CustomBossShieldMesh";
                 }
-                Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? unlit;
-                _bossShieldMat = new Material(pShader) { mainTexture = shardArt, color = Color.white };
-                if (_bossShieldMat.HasProperty("_BaseMap")) _bossShieldMat.SetTexture("_BaseMap", shardArt);
-                if (_bossShieldMat.HasProperty("_Surface"))
+                else
                 {
-                    _bossShieldMat.SetFloat("_Surface", 1f);
-                    _bossShieldMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                    _bossShieldMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                    _bossShieldMat.SetInt("_ZWrite", 0);
-                    _bossShieldMat.SetInt("_Cull", 0);
-                    _bossShieldMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    _bossShieldMat.renderQueue = 3010;
-                }
-                for (int i = 0; i < 3; i++)
-                {
-                    var q = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
-                    q.name = $"ShieldShard_{i}";
-                    q.transform.SetParent(_bossShieldRoot, false);
-                    var mr = q.GetComponent<MeshRenderer>();
-                    mr.sharedMaterial = _bossShieldMat;
-                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
-                    _bossShieldShards[i] = q.transform;
-                    _bossShieldRenderers[i] = mr;
+                    Texture2D shardArt = CodexArtLoader.LoadCodexTexture("VFX/vfx_jade_shield_shard");
+                    if (shardArt == null)
+                    {
+                        _bossShieldTex = CreateProceduralShieldShardTexture(64, 64);
+                        shardArt = _bossShieldTex;
+                    }
+                    Shader pShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? unlit;
+                    _bossShieldMat = new Material(pShader) { mainTexture = shardArt, color = Color.white };
+                    if (_bossShieldMat.HasProperty("_BaseMap")) _bossShieldMat.SetTexture("_BaseMap", shardArt);
+                    if (_bossShieldMat.HasProperty("_Surface"))
+                    {
+                        _bossShieldMat.SetFloat("_Surface", 1f);
+                        _bossShieldMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        _bossShieldMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        _bossShieldMat.SetInt("_ZWrite", 0);
+                        _bossShieldMat.SetInt("_Cull", 0);
+                        _bossShieldMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _bossShieldMat.renderQueue = 3010;
+                    }
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var q = RemakeRenderPrimitive.Create(PrimitiveType.Quad);
+                        q.name = $"ShieldShard_{i}";
+                        q.transform.SetParent(_bossShieldRoot, false);
+                        var mr = q.GetComponent<MeshRenderer>();
+                        mr.sharedMaterial = _bossShieldMat;
+                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        mr.receiveShadows = false;
+                        _bossShieldShards[i] = q.transform;
+                        _bossShieldRenderers[i] = mr;
+                    }
                 }
                 shieldGo.SetActive(false);
             }
